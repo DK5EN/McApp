@@ -55,6 +55,7 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "mcproxy" ]; then
   step mcproxy-ruff-format "$REPO" uvx ruff format --check .
   step mcproxy-mypy "$REPO" uv run mypy src/mcapp ble_service/src
   step mcproxy-startup-tests "$REPO" uv run python scripts/run_startup_tests.py
+  step mcproxy-file-sizes "$REPO" uv run python scripts/check_file_sizes.py
 fi
 
 if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "webapp" ]; then
@@ -66,6 +67,7 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "webapp" ]; then
     step webapp-lint "$WEBAPP" npm run lint
     step webapp-format "$WEBAPP" npm run format:check
     step webapp-test "$WEBAPP" npm test
+    step webapp-file-sizes "$WEBAPP" npm run check:filesize
   fi
 fi
 

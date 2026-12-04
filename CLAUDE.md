@@ -21,7 +21,7 @@ uv run python scripts/run_startup_tests.py      # tests
 ./scripts/release.sh                            # release (interactive, from development branch)
 ```
 
-All four must be clean before committing. CI's `tests` workflow runs again since 2026-11-22, mainly to gate and auto-merge Dependabot PRs (`dev-release.yml` then cuts a dev pre-release daily after such merges); `./scripts/gate.sh` stays the gate both release skills require. It ends with `GATE: PASS` or `GATE: FAIL (<steps>)`; read its exit code directly, never through `| tail`.
+All four must be clean before committing. `gate.sh` also runs the file-length ratchet (`scripts/check_file_sizes.py`, webapp `npm run check:filesize`): warn above 400 lines, fail above 600 (tests 600 / 1000). Files already over the limit are pinned in `scripts/file_size_baseline.json` and may not grow; after one shrinks, run `--update` to lower its entry. Excluded: the vendored subtrees and `migrations.py` (append-only). A new regression test that would push a pinned test file over its entry goes into a new suite file (registered in `run_startup_tests.py`). CI's `tests` workflow runs again since 2026-11-22, mainly to gate and auto-merge Dependabot PRs (`dev-release.yml` then cuts a dev pre-release daily after such merges); `./scripts/gate.sh` stays the gate both release skills require. It ends with `GATE: PASS` or `GATE: FAIL (<steps>)`; read its exit code directly, never through `| tail`.
 
 Branches: `development` (default), `main` (production). Commit format: `[type] description` (feat, fix, perf, refactor, chore, docs, test).
 
