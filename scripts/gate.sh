@@ -53,6 +53,10 @@ echo "gate: scope=$SCOPE logs=$LOG_DIR"
 if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "mcproxy" ]; then
   step mcproxy-ruff-check "$REPO" uvx ruff check
   step mcproxy-ruff-format "$REPO" uvx ruff format --check .
+  # --all-packages is load-bearing: the root package does not depend on the
+  # ble_service workspace member, so a fresh checkout (dev-release.yml) has no
+  # dbus-next and mypy + the startup tests fail on import.
+  step mcproxy-sync "$REPO" uv sync --all-packages
   step mcproxy-mypy "$REPO" uv run mypy src/mcapp ble_service/src
   step mcproxy-startup-tests "$REPO" uv run python scripts/run_startup_tests.py
   step mcproxy-file-sizes "$REPO" uv run python scripts/check_file_sizes.py
