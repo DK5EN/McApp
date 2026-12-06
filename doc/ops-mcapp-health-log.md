@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §63, 2026-11-26 23:41 CET, pre-release sweep of v2.1.28-dev.1 before the v2.1.28 promotion, green, zero findings.
+**Newest run:** §65, 2026-12-06 10:47 CET, pre-release sweep of production v2.1.28 before the v2.1.29 promotion, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3506,3 +3506,66 @@ predicate.
 standalone `ble_service` lock, `npm update`) and the ICSSW label refresh (two new groups).
 
 **Not measured:** a soak of HEAD on the box; stall rows; W27 (`mcapp` RSS at matched load).
+
+## 64. 2026-11-26 23:53 CET — post-release sweep of production v2.1.28 (2 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp Update page.
+
+- **Runner:** `Finished: {"status": "success", "version": "v2.1.28", "slot": 0, "converge": "ok", "duration_s": 121}`.
+  Version and slot match the release and `current`.
+- **Running:** `webapp/version.html` v2.1.28, active slot-0. `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active,
+  `mcapp` restarted 23:51:11, `NRestarts` 0.
+- **Versions:** `LATEST_SCHEMA_VERSION` 46 in the active slot, equal to the DB. System epoch 10, classifier 10 (marker
+  present, so no reclassify ran on this box; it already had contract v10 from dev.1). Auto-beacon backfill promoted 9
+  templates at startup.
+- **The fix is in the artefact:** `is_addressed_to_own` in the active slot's `storage/suppression.py`,
+  `own_base=my_base` in `storage/query.py`, and "Hide machine-generated messages" in the served webapp bundle.
+- **Packaging:** exactly the three runtime data files, no test modules.
+- **Journal:** `mcapp -p warning` over the 10 min after the restart: no entries.
+- **Host:** 198 MB RAM available.
+
+**Absent:** restarts, journal warnings, a version or slot mismatch in the runner's result.
+
+**Not measured:** Helmut's (OE5HWN-12) box after his update; the one-time reclassify on a box coming from v2.1.27
+(contract v9 to v10).
+
+## 65. 2026-12-06 10:47 CET — pre-release sweep of production v2.1.28 before the v2.1.29 promotion (no soak)
+
+**Verdict: green, zero findings.** The box runs production v2.1.28, not a v2.1.29 dev tag: v2.1.29-dev.1
+(cut 2026-12-05 by `dev-release.yml` after webapp Dependabot PR #15, `cross-spawn` 7.1.2, build-only) was never
+deployed, and the promoted tree adds hardware labels 59-64 (webapp `1eab7f8`) plus a dependency refresh on top of
+it. Promoting without a dev deploy and soak is the operator's decision (2026-12-06).
+
+| Anchor      | Value                                                                        |
+| ----------- | ---------------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.28, slot-0, `mcapp` up since 2026-12-03 08:23 CET |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble` (box rebooted 2026-12-03)           |
+| Versions    | schema 46 = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 10          |
+| Rate window | last hour unless stated                                                      |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `/health` 200.
+- **`/api/status`:** `udp_target_kind` `identified`, `udp_multiple_sources` false, no untrusted IPs, 0 suppressed
+  target changes.
+- **Database:** 14456 rows, 492 stations, 10499 `signal_log` rows. 85 MB, WAL 5.9 MB. 0 `{CET}` rows. All 9398 chat
+  rows at `classifier_ver` 10, `backfill_done:v10` present, 0 unclassified in the last hour.
+- **Rates:** 10 msg, 16 pos, 31 signal rows in the last hour; 510 msg and 769 pos over 24 h.
+- **Uptime ledger:** last `{CET}` beacon 431 s ago (under the 12 min tolerance), heartbeat 29 s, 183 gap/dark rows.
+- **Journal:** `mcapp -p warning` over 24 h: no entries.
+- **Host:** 207 MB RAM available of 462, swap 63 MB used of 462 MB, disk 12% (50 G free), 40.8 C, load 0.08, uptime
+  3 days. `mcapp` RSS 77.5 MB, `caddy` 25.8 MB.
+- **Hygiene:** `vapid.json` 0600 (raw key, not PEM), `config.json` 0640. TLS leaf from the Caddy internal CA,
+  06:33 to 18:33 UTC, mid-life.
+
+**Absent:** restarts, journal warnings, untrusted UDP sources, `{CET}` rows, schema or epoch mismatch, unclassified
+rows.
+
+**Relevant to this release:** 3 stations in `station_positions` carry `hw_id` 61 (T-Watch S3), shown as the bare
+number on v2.1.28; none with 62-64 yet (firmware test builds only).
+
+**Gate for this promotion:** `./scripts/gate.sh` PASS after the dependency refresh (uv lock --upgrade incl.
+cryptography 50 to 51, the standalone `ble_service` lock, `npm update`). ICSSW label refresh: no change.
+
+**Instrument note:** the skill's Phase 4 query on `messages.category` fails since schema 46 dropped the column;
+`classifier_ver IS NULL` is the equivalent check.
+
+**Not measured:** a soak of v2.1.29 on the box; stall rows; W27 (`mcapp` RSS at matched load).

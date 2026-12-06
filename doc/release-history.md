@@ -1,55 +1,45 @@
 # Release History
 
-## v2.1.28 (2026-11-26)
+## v2.1.29 (2026-12-06)
 
-**Bot answers to your commands show up again.** In v2.1.27, replies to `!time`, `!help`, `!mheard`,
-`!pos`, `!dice` and similar commands could be hidden even though they arrived: the new classifier
-labels them as automated (Bot) with a low info score, and the spam filter hid them when "Hide
-auto-detected beacons" or a minimum info score was set. A direct message to your own callsign is now
-never hidden by the spam filter.
+**Board names for the newest MeshCom hardware.** Nodes with hardware IDs 59 to 64 showed only their
+number in the station lists, the map popups, the chat and the RF monitor. They now show the board
+name, including the three IDs the MeshCom firmware assigned on 2026-12-06.
 
-> Update from the Update page as usual. Schema goes from 44 to 46, `SYSTEM_EPOCH` stays at 10. After
-> the update McApp re-sorts every stored message once (about 4 minutes on a Pi Zero 2W), while the app
-> stays usable.
+> Update from the Update page as usual. No schema change (stays 46), `SYSTEM_EPOCH` stays at 10, no
+> re-sort of stored messages.
 
 ### Highlights
 
-- **Direct messages to you are always shown.** The spam filter (topics, Bot, minimum info score) no
-  longer applies to messages addressed to your callsign, whatever the SSID. Your blocked-texts list
-  still applies. Unread badges count the same way, so no badge gets stuck.
-- **Clearer filter wording.** The toggle is now called "Hide machine-generated messages": it hides
-  everything classified as automated (beacons, bot replies, telemetry), the same as hiding the Bot
-  chip. The minimum-score preview no longer counts direct messages to you.
-- **First names from QRZ.com without titles.** "Dr. Ralph" or "Ing. Wolfgang" now show as Ralph and
-  Wolfgang.
+- **New hardware names.** 59 ESP32 LoRaPRS E22, 60 ESP32 LoRaPRS RA01, 61 T-Watch S3 (all three were
+  already on the air), and the newly assigned 62 FakeTec v4, 63 Ebyte EoRa-S3 and 64 KFR-LR2012-V1.
+- **Current dependencies** in the backend and the webapp.
 
 ### Backend (MCProxy)
 
-- The server's unread count applies the new rule, through the shared suppression test corpus (v5,
-  from mc-chat).
-- Schema 45 re-derives stored QRZ first names; schema 46 removes the old `category` column. Messages
-  now carry only topics and origin; the classifier's compatibility layer for older settings is gone.
-- ICSSW group labels refreshed (Portugal, Corrèze).
-- Dependencies refreshed (httpx 0.29, sse-starlette 3.7.1, regex).
+- Dependencies refreshed (cryptography 51, uvicorn 0.55, idna, regex).
+- The release gate now also limits file length (warn above 400 lines, fail above 600) and syncs every
+  workspace package, so a fresh checkout can run it.
 
 ### Frontend (webapp)
 
-- The spam filter takes your callsign into account in the chat, the sidebar and the unread badges.
-- New label and description for the machine-generated toggle in Settings > Filters.
-- Topics and origin come straight from the server; the old category fallback is gone.
-- Dependencies refreshed.
+- The hardware name table moved into its own module and gained IDs 59 to 64.
+- Dependencies refreshed (Vue 3.5.47, MapLibre GL 6.21, Vite 8.4.1, the on-device AI runtime
+  `@litert-lm/core` 0.20).
 
 ### Upgrade notes
 
-- Allow about 4 minutes after the update for the one-time re-sort of stored messages.
 - Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
-- A hidden topic saved under a name from before v2.1.27 (qso, time, node, software) no longer hides
-  anything. If something you had hidden shows again, hide it in Settings > Filters.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.1.28 (2026-11-26)
+
+- Direct messages to your own callsign are never hidden by the spam filter; bot replies show again.
+- Schema 46 (old `category` column removed, QRZ first names re-derived); suppression corpus v5.
 
 ### v2.1.27 (2026-11-22)
 
