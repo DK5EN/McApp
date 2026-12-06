@@ -216,3 +216,12 @@ Finding F14 (health log §59: the update runner reported success without deployi
 ## B23 — P6: confirm auto mode respects the `release.sh 2` allow rule
 
 `fc58264` allows `./scripts/release.sh 2` in the project settings. Whether auto mode honours it is untested: it shows only on the next real production release. Check it then; if it still prompts, the rule's pattern is wrong. The gitignored `.claude/settings.local.json` also allows `./scripts/release.sh:*`, which would mask the test: the check only means something where that local entry is absent.
+
+## B26 — two short blips right after an update restart (v2.1.29 deploy)
+
+Seen in the post-release sweep of v2.1.29 (health log §66, 2026-12-06), both cleared without action:
+
+- **`/health` 502 for about 40 s** while `mcapp` started (Caddy got no answer from the app; 200 from 11:01:47, the runner's health phase).
+- **`udp_target_kind` read `config` for about 6 min** after the restart, until the node's first UDP datagram arrived (`identified` from 11:07:30).
+
+Check at a later release whether both are just startup timing: how long the 502 window lasts and whether anything (the webapp, the runner's health check, a client reconnect) treats it as an outage; and whether `config` until first traffic is the intended state or the identification should come back faster (for example from the BLE link or a persisted target).
