@@ -5,6 +5,52 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.28 (2026-11-26)
+
+**Bot answers to your commands show up again.** In v2.1.27, replies to `!time`, `!help`, `!mheard`,
+`!pos`, `!dice` and similar commands could be hidden even though they arrived: the new classifier
+labels them as automated (Bot) with a low info score, and the spam filter hid them when "Hide
+auto-detected beacons" or a minimum info score was set. A direct message to your own callsign is now
+never hidden by the spam filter.
+
+> Update from the Update page as usual. Schema goes from 44 to 46, `SYSTEM_EPOCH` stays at 10. After
+> the update McApp re-sorts every stored message once (about 4 minutes on a Pi Zero 2W), while the app
+> stays usable.
+
+### Highlights
+
+- **Direct messages to you are always shown.** The spam filter (topics, Bot, minimum info score) no
+  longer applies to messages addressed to your callsign, whatever the SSID. Your blocked-texts list
+  still applies. Unread badges count the same way, so no badge gets stuck.
+- **Clearer filter wording.** The toggle is now called "Hide machine-generated messages": it hides
+  everything classified as automated (beacons, bot replies, telemetry), the same as hiding the Bot
+  chip. The minimum-score preview no longer counts direct messages to you.
+- **First names from QRZ.com without titles.** "Dr. Ralph" or "Ing. Wolfgang" now show as Ralph and
+  Wolfgang.
+
+### Backend (MCProxy)
+
+- The server's unread count applies the new rule, through the shared suppression test corpus (v5,
+  from mc-chat).
+- Schema 45 re-derives stored QRZ first names; schema 46 removes the old `category` column. Messages
+  now carry only topics and origin; the classifier's compatibility layer for older settings is gone.
+- ICSSW group labels refreshed (Portugal, Corrèze).
+- Dependencies refreshed (httpx 0.29, sse-starlette 3.7.1, regex).
+
+### Frontend (webapp)
+
+- The spam filter takes your callsign into account in the chat, the sidebar and the unread badges.
+- New label and description for the machine-generated toggle in Settings > Filters.
+- Topics and origin come straight from the server; the old category fallback is gone.
+- Dependencies refreshed.
+
+### Upgrade notes
+
+- Allow about 4 minutes after the update for the one-time re-sort of stored messages.
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
+- A hidden topic saved under a name from before v2.1.27 (qso, time, node, software) no longer hides
+  anything. If something you had hidden shows again, hide it in Settings > Filters.
+
 ## v2.1.27 (2026-11-22)
 
 **Every message now says what it is about and whether a person or a bot sent it, and the chat

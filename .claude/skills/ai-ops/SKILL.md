@@ -88,7 +88,7 @@ print('messages    :', q('SELECT COUNT(*) FROM messages')[0], 'newest', f(q('SEL
 print('stations    :', q('SELECT COUNT(*) FROM station_positions')[0])
 print('signal_log  :', q('SELECT COUNT(*) FROM signal_log')[0])
 print('classifier  :', q(\"SELECT value FROM classifier_meta WHERE key='classifier_version'\"))
-print('unclassified:', q(\"SELECT COUNT(*) FROM messages WHERE category IS NULL AND type='msg' AND timestamp > (SELECT MAX(timestamp)-3600000 FROM messages)\")[0], '(last 1h, expect 0)')
+print('unclassified:', q(\"SELECT COUNT(*) FROM messages WHERE classifier_ver IS NULL AND type='msg' AND timestamp > (SELECT MAX(timestamp)-3600000 FROM messages)\")[0], '(last 1h, expect 0)')
 PYEOF
 python3 /tmp/q.py; rm -f /tmp/q.py"
 ```
