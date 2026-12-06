@@ -25,3 +25,9 @@ MCProxy engine is a port of mc-chat's), bump the pinned sha256 in the tests, and
 defaults in MCProxy's `SuppressionPolicy`. The webapp's drift check (`has not drifted from MCProxy`)
 stays red until this is done, which is the intended signal.
 Source: owner decisions of 2026-11-11 (mcmap classifier taxonomy v7, mc-chat migration).
+
+## B22 — close F14 on the box: drive one update through the runner (CLOSED 2026-12-06)
+
+**Outcome:** closed by the v2.1.29 production release. The webapp Update page drove the update through the runner on mcapp.local; the runner logged `Finished: {"status": "success", "version": "v2.1.29", "slot": 2, ...}`, and both version and slot matched the release and the active `current` (health log §66). B22's condition is met. The F14 items the health-log header still lists as not implemented (the runner pins no `--tag`; the health check compares against the bootstrap's own resolved version, not the runner's request) are outside B22 and stay open there.
+
+Finding F14 (health log §59: the update runner reported success without deploying v2.1.26) is fixed in `539ed0e` (fail closed when the bootstrap did not deploy the target) and `36e29b9` (health check warns when the webapp version is not the deploy target), but stays **open** until a release has driven an update through the runner on mcapp.local. The v2.1.27-dev.1 deploy (2026-11-08) ran the bootstrap directly, so it does not count. Close it with the next webapp Update-page run, then record the result in the health log.
