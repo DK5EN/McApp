@@ -42,3 +42,14 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
   of McApp (backend + Node Admin page) against the spec; implementation waves get planned from the audit and
   need operator approval. Known already: registers `IS2`, `SN2`, `AL` and many new keys are unhandled; CLAUDE.md's
   MH section is stale (firmware sends up to 20 keys again, `GW` with a new meaning).
+
+## Phone interface campaign (plan doc/plans/2026-12-12_0000-phone-interface-gap-plan.md)
+
+- W8 clock sync committed 7e4f158. Spec + audits aabf99d. Decisions D1-D5 approved 2026-12-12 (D2 without PIN reveal).
+- Wave 1 done 2026-12-12: MCProxy c763b72 (register table, sweep adds `--applink`), webapp 51a9c76 (register slots,
+  board caps, builders, danger guard, sections). Two advisor rework rounds; full gate PASS, e2e layout 10/10. Not pushed.
+- Wave 2 next: P3 (2 backend writers: MH register per D1, back-pressure notices as send_failed, secret stripping per D2)
+  - P4 (3 webapp writers fixing existing cards; use `nodeSetting()`, `autoUpdateNotify`, `setBtCode`). Then P5 (5 new
+    cards, App Link card per D5), then P6 (docs, campaign-end review, dev release, read-only bench).
+- Open question to the operator: fix the three firmware WiFi TX power findings? (config import accepts 0..100,
+  apply clamp 21 vs 20, no reply on a rejected value). Not started.
