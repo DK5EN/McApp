@@ -1,40 +1,72 @@
 # Release History
 
-## v2.1.29 (2026-12-06)
+## v2.1.30 (2026-12-11)
 
-**Board names for the newest MeshCom hardware.** Nodes with hardware IDs 59 to 64 showed only their
-number in the station lists, the map popups, the chat and the RF monitor. They now show the board
-name, including the three IDs the MeshCom firmware assigned on 2026-12-06.
+**McApp can now reach the node over the LAN instead of Bluetooth.** Firmware from 4.41a offers App
+Link, a WebSocket on the node's WiFi; pick it in the connect dialog and McApp works exactly as over
+BLE. Nothing changes for boxes that keep using Bluetooth.
 
-> Update from the Update page as usual. No schema change (stays 46), `SYSTEM_EPOCH` stays at 10, no
-> re-sort of stored messages.
+> Update from the Update page as usual. Schema 46 → 47 (one new table for the App Link password),
+> `SYSTEM_EPOCH` stays at 10, no re-sort of stored messages.
 
 ### Highlights
 
-- **New hardware names.** 59 ESP32 LoRaPRS E22, 60 ESP32 LoRaPRS RA01, 61 T-Watch S3 (all three were
-  already on the air), and the newly assigned 62 FakeTec v4, 63 Ebyte EoRa-S3 and 64 KFR-LR2012-V1.
+- **App Link as a second node connection.** The connect dialog has a Bluetooth and an App Link tab.
+  App Link lists the nodes it finds on the LAN, takes the node's App Link password once and then
+  connects, reconnects and survives a node reboot like BLE.
+  - Needs MeshCom firmware 4.41a or later with App Link switched on and a password set on the node.
+  - Bench on mcapp.local with DK5EN-98 (Heltec V3, 4.41a, 2026-12-11): connect, node settings, chat
+    in and out, reconnect after a node reboot (back in 20 s).
 - **Current dependencies** in the backend and the webapp.
 
 ### Backend (MCProxy)
 
-- Dependencies refreshed (cryptography 51, uvicorn 0.55, idna, regex).
-- The release gate now also limits file length (warn above 400 lines, fail above 600) and syncs every
-  workspace package, so a fresh checkout can run it.
+- **App Link transport in the BLE service.** Messages, positions and node settings arrive in the same
+  form as over BLE, so chat, maps, Node Admin and the RF monitor work unchanged.
+- **Wrong password, lockout and takeover are stops, not retry loops.** A wrong password is never
+  retried, because the node locks a repeating address out. When a phone takes the node over, McApp
+  stops and says so instead of fighting back.
+- **The password is stored encrypted** on the box (same scheme as the QRZ password) and never shown
+  or logged.
+- **LAN only.** McApp connects only to private or link-local IPv4 addresses on port 8002, and the App
+  Link routes refuse requests from outside the LAN.
+- **Meshmap identity** over App Link uses the node's last known Bluetooth address for the same
+  callsign.
+- Dependencies refreshed (uvicorn 0.56, uvloop 0.24, regex); new: `websockets`.
 
 ### Frontend (webapp)
 
-- The hardware name table moved into its own module and gained IDs 59 to 64.
-- Dependencies refreshed (Vue 3.5.47, MapLibre GL 6.21, Vite 8.4.1, the on-device AI runtime
-  `@litert-lm/core` 0.20).
+- **App Link tab in the connect dialog**: node search, password, connect and disconnect. Nodes whose
+  App Link is off or has no password are marked and cannot be picked.
+- **Connection chip and dialog show the transport** and plain-language stop reasons (wrong password,
+  taken over, node busy, locked out).
+- Dependencies refreshed (Vite 8.4.2, MapLibre GL 6.22, Vue Router 5.7).
+
+### Known gaps
+
+- **RAK4631 with an Ethernet module:** App Link switches the node's Extern-UDP off, so no RSSI/SNR on
+  positions and no UDP fallback. The dialog warns before connecting.
+- **Not on the bench:** a phone taking the node over while McApp is connected.
+- **Accepted behaviour:** a McApp box on Bluetooth takes the node back from a phone on App Link. After
+  McApp reconnects, messages the node received in between are not replayed.
+- **Open, not new in this release:** McApp does not set the node clock after a connect on either
+  transport (backlog B29).
 
 ### Upgrade notes
 
 - Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
+- To use App Link: update the node to 4.41a or later, switch App Link on and set its password on the
+  node, then pick the node in the App Link tab.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.1.29 (2026-12-06)
+
+- Board names for hardware IDs 59 to 64 (incl. 62 FakeTec v4, 63 Ebyte EoRa-S3, 64 KFR-LR2012-V1).
+- Release gate limits file length. No schema change (46), `SYSTEM_EPOCH` 10.
 
 ### v2.1.28 (2026-11-26)
 
