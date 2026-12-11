@@ -13,7 +13,8 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
 - W7 step 2 done: ADR-0023, configuration.md (`BLE_MODE`), CLAUDE.md App Link section, backlog B27 (resume) + B28 (review follow-ups, W6 follow-ups).
 - W7 step 3a done: v2.1.30-dev.2 released and live on mcapp.local (slot-1, 2026-12-11 21:41); BLE auto-connect to DK5EN-98 unchanged, no mcapp warnings. mDNS on mcapp.local sees only DK5EN-14 (TDECK+, fw 4.41a, `al: off`); DK5EN-98 is not advertised; no App Link password stored yet.
 - W7 step 3b partly done (2026-12-11, DK5EN-98 on fw 4.41a build 20261211-222054, mDNS ok): App Link connect from the GUI ok (login 22:29:50); node settings over App Link ok (I register with the new build arrived while BLE was down); chat IN ok (OE5HWN-12 group message stored as ble_remote); mcapp-ble PSS 40.4 MB with App Link (BLE baseline ~43 MB). Fixed: the dialog did not close after an App Link connect (webapp 67f0e40, not yet released). Found: no clock sync after any connect, pre-existing (backlog B29).
-- NEXT: operator-run checks: chat OUT (transmits), phone takeover (4409 stop, no fight-back), node reboot -> App Link reconnects; then release the dialog fix with the next dev release.
+- Operator checks done 2026-12-11: chat OUT ok (operator); node reboot via `--reboot` -> close 1001, reconnect ladder logged in on attempt 1 (15 s), connected 22:41:25. Takeover by phone not run.
+- NEXT: dev release with the dialog fix (webapp 67f0e40), deploy, then production when the operator decides.
 
 - W7 step 1 done (2026-12-11): end review, verdict + fix wave R1 in `doc/plans/applink-review-verdict.md` (F1 high: ble_service now enforces private IPv4 on every dial; F2-F7 medium fixed). Committed in both repos.
 
