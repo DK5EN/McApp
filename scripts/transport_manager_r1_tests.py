@@ -119,7 +119,12 @@ async def _test_concurrent_switch(rec: Record) -> None:
         )
         await asyncio.sleep(0.3)
         codes = sorted([first.status_code, second.status_code])
-        rec("concurrent ensure: one 200 and one 409", codes == [200, 409])
+        # 409 if the second request finds the first still connecting; 200 if the first already
+        # finished (already connected, no second login). The invariants are the checks below.
+        rec(
+            f"concurrent ensure: 200 + 409 or 200 + 200 (got {codes})",
+            codes in ([200, 409], [200, 200]),
+        )
         rec("concurrent ensure: one App Link backend built", len(built) == 1)
         rec("concurrent ensure: exactly one login", node.logins_ok == 1)
         rec("concurrent ensure: no taken_over stop", ble_main.state.stop_reason is None)
