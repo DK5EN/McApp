@@ -239,3 +239,7 @@ Deferred from `doc/plans/applink-review-verdict.md`:
 - **App Link tab on an old McApp:** hide it until a status frame with the transport keys arrived.
 - **Raw BLE connect timeout text:** a BLE connect race still shows "BLE connect request exceeded 45000ms" (predates App Link).
 - **Dev server proxy setting:** an empty `wsProxyIP` is filled with the hostname without its port (webapp `userSettings.ts:203`), so a local dev stack needs `localhost:<port>` set by hand.
+
+## B29 — no node clock sync after a connect (BLE and App Link)
+
+Found on the App Link bench (2026-12-11). Only the legacy `connect BLE` command path (`main.py` `_settle_hello_and_sync_time`) sends `--settime`. The connect dialog's route (`/api/ble/ensure_connected` -> `schedule_ble_register_hydration`, which calls `_query_ble_registers(wait_for_hello=False)` and so skips the sync) and ble_service's startup auto-connect and reconnect ladder never call `set_time()`. mcapp.local logged no `/api/ble/settime` in three days. CLAUDE.md's Node Time Zone section ("`set_time()` runs ~4.4 s after hello on the HTTP connect route") describes the legacy route. Fix: run the time sync after a successful ensure connect (and decide whether ble_service's own reconnects should too); a node without GPS or RTC battery otherwise keeps a wrong clock.
