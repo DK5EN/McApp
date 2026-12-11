@@ -60,11 +60,8 @@ from .ble_types import (
     build_hello_bytes,
 )
 from .config_routes import build_config_router, build_node_router
-from .register_json import (
-    _json_frame_looks_truncated,
-    _repair_truncated_json_object,
-    _typ_hint,
-)
+from .post_connect import query_and_sync_clock
+from .register_json import _json_frame_looks_truncated, _repair_truncated_json_object, _typ_hint
 from .transport_manager import (
     ERROR_CODE_CONNECT_FAILED,
     StopTarget,
@@ -639,7 +636,7 @@ async def _connect_and_initialize(mac: str) -> bool:
         await asyncio.sleep(HELLO_SETTLE_DELAY_S)
         await adapter.send_hello()
         await asyncio.sleep(POST_CONNECT_SETTLE_S)
-        await adapter.query_extended_registers()
+        await query_and_sync_clock(adapter)
     return success
 
 
@@ -700,7 +697,7 @@ async def _ensure_connected_post_init(adapter: BleBackend) -> None:
     await adapter.send_hello()
     await asyncio.sleep(POST_CONNECT_SETTLE_S)
     if adapter.is_connected:
-        await adapter.query_extended_registers()
+        await query_and_sync_clock(adapter)
 
 
 # --- Auto-reconnect / auto-connect ---
