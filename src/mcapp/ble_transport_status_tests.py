@@ -133,6 +133,11 @@ async def _test_snapshot(record: Record) -> None:
         and snap2["awaiting_credentials"] is True
         and snap2["transport"] == "applink",
     )
+    st3 = BLEStatus(mode=BLEMode.DISABLED)
+    record(
+        "snapshot disconnected carries the BLE mode (webapp hides the BLE scan)",
+        build_ble_connect_status(st3).get("mode") == "disabled",
+    )
 
 
 async def _test_hook(record: Record) -> None:

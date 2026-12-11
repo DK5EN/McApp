@@ -27,6 +27,7 @@ def build_ble_connect_status(status: BLEStatus) -> dict[str, Any]:
         "command": "disconnect",
         "result": "ok",
         "msg": "BLE not connected",
+        "mode": status.mode.value,
         "timestamp": now_ms(),
         **status.transport_fields(),
     }

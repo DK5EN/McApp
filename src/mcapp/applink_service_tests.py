@@ -27,6 +27,7 @@ import httpx
 from mcapp.weblite import FastAPI
 
 from .applink_service import AAD, ApplinkService, normalize_password
+from .ble_client import BLEStatus
 from .ble_client_applink import ApplinkClientMixin
 from .ble_client_disabled import BLEClientDisabled
 from .commands.constants import has_console
@@ -370,6 +371,38 @@ async def _route_cases(env: _Env, rec: Any) -> None:
         == [
             {"device_address": "AA:BB", "pin": 123456},
             {"device_address": _NODE_IP, "transport": "applink"},
+        ],
+    )
+
+    # A successful connect publishes no stale stop from the cached status.
+    seen: list[dict[str, Any]] = []
+
+    class _Stale(ApplinkClientMixin):
+        def __init__(self) -> None:
+            self._status = BLEStatus(stop_reason="auth_failed", stop_detail=None)
+            self._last_connect_attempt = 0.0
+
+        async def _request(self, method: str, endpoint: str, data: Any = None, **_: Any) -> Any:
+            return {"success": True, "message": "ok", "error_code": None}
+
+        async def _publish_status(self, *a: Any, **k: Any) -> None:
+            seen.append(self._status.transport_fields())
+
+        def _arm_ble_register_reconciler(self, *, reason: str) -> None:
+            return None
+
+    await _Stale().ensure_connected(_NODE_IP, None, "applink")
+    rec(
+        "connect ok clears a cached stop and names the App Link peer",
+        seen[-1:]
+        == [
+            {
+                "transport": "applink",
+                "peer": _NODE_IP,
+                "stop_reason": None,
+                "stop_detail": None,
+                "awaiting_credentials": False,
+            }
         ],
     )
 

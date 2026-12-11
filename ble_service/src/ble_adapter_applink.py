@@ -237,6 +237,7 @@ class ApplinkAdapter(BleSessionBase):
                 max_size=MAX_OUT,
                 ping_interval=None,
                 open_timeout=CONNECT_TIMEOUT_S,
+                proxy=None,  # a LAN node is reached directly, never via HTTP(S)_PROXY
             )
         except ConnectionRefusedError as e:
             raise _LoginError(DisconnectInfo("refused", stop=False), "connection refused") from e

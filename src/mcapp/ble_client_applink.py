@@ -163,8 +163,14 @@ class ApplinkClientMixin:
         error_code = cast("str | None", response.get("error_code"))
 
         if success:
-            self._status.state = ConnectionState.CONNECTED
-            self._status.device_address = device_address
+            st = self._status
+            st.state = ConnectionState.CONNECTED
+            st.device_address = device_address
+            # The cached stop belongs to the link that just got replaced; publishing it
+            # with this "ok" would read as stopped in the webapp.
+            st.transport, st.peer = transport, device_address
+            st.stop_reason = st.stop_detail = None
+            st.awaiting_credentials = False
             self._last_connect_attempt = 0
             await self._publish_status("connect BLE result", "ok", f"Connected to {device_address}")
             self._arm_ble_register_reconciler(reason="BLEClientRemote.ensure_connected succeeded")

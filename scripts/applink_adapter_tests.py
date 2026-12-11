@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import pathlib
 import socket
 import subprocess
@@ -17,6 +18,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
+from unittest.mock import patch
 
 _HERE = pathlib.Path(__file__).resolve().parent
 _REPO_ROOT = _HERE.parent
@@ -622,6 +624,21 @@ async def _test_no_subprotocol_rejected(rec: Record) -> None:
     )
 
 
+async def _test_ignores_env_proxy(rec: Record) -> None:
+    """A node on the LAN is reached directly, never through HTTP(S)_PROXY from the env."""
+    dead = f"http://{HOST}:{_free_port()}"
+    env = dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"), dead)
+    env |= {"NO_PROXY": "", "no_proxy": ""}
+    rig = Rig(FakeApplinkNode())
+    ad = await rig.start()
+    try:
+        with patch.dict(os.environ, env):
+            ok = await ad.connect(HOST)
+        rec("env proxy set (closed port): login still goes direct", ok and rig.node.logins_ok == 1)
+    finally:
+        await rig.stop()
+
+
 async def _test_disconnect_cancel_safe(rec: Record) -> None:
     class HangingWs:
         async def close(self, code: int = 1000) -> None:
@@ -675,6 +692,7 @@ async def run_applink_adapter_tests() -> bool:
         _test_unsupported,
         _test_no_subprotocol_rejected,
         _test_disconnect_cancel_safe,
+        _test_ignores_env_proxy,
     ]
     for case in cases:
         try:
