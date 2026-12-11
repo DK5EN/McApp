@@ -1032,8 +1032,8 @@ def _push_status_event(conn_state: str, **kwargs: int | str) -> None:
     logger.info("Status event pushed: %s", conn_state)
 
 
-def _on_adapter_disconnect() -> None:
-    """Called by BLEAdapter when an unexpected disconnect is detected"""
+def _on_adapter_disconnect(_info: object = None) -> None:
+    """Called by the backend on an unexpected disconnect (reason: W4a App Link)"""
     _push_status_event(STATUS_DISCONNECTED)
     _log_activity("disconnect", "Unexpected connection loss", "warn")
     if state.user_disconnected:
