@@ -728,7 +728,7 @@ wheels = [
 
 [[package]]
 name = "mcapp"
-version = "2.1.30"
+version = "2.1.31"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -776,7 +776,7 @@ dev = [
 
 [[package]]
 name = "mcapp-ble-service"
-version = "2.1.30"
+version = "2.1.31"
 source = { editable = "ble_service" }
 dependencies = [
     { name = "bleak", marker = "sys_platform == 'darwin'" },
