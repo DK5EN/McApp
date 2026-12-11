@@ -173,6 +173,56 @@ class EnsureConnectedResult:
     error_text: str | None = None
 
 
+# Wire and firmware-storage limits used by BleSessionBase's setters (moved
+# here from ble_session.py; framing lives in this module).
+# Firmware storage bound, not an arbitrary MCProxy choice: `node_call` is a
+# fixed `char[10]` on every platform (nrf52/WisBlock-API.h, esp32/esp32_flash.h)
+# and is filled via `snprintf(..., sizeof(node_call), ...)`, so anything past 9
+# characters is silently truncated in flash rather than rejected. The old
+# value here (15) was looser than that real ceiling -- a 10-15 char callsign
+# would have been accepted here only to come back truncated from the device.
+_MAX_CALLSIGN_LEN = 9
+_BLE_MTU_LIMIT = 247
+_MAX_SSID_LEN = 32
+_MAX_WIFI_PASSWORD_LEN = 63
+# The wire format's inner length-prefix byte (set_callsign, set_wifi) is a
+# single unsigned byte -- this is the hard ceiling that field can express,
+# independent of any single field's own MTU/firmware-storage bound.
+_INNER_LENGTH_BYTE_MAX = 0xFF
+# `_frame()`'s length prefix is a SINGLE byte: length = len(payload) + 2 must
+# fit in it, i.e. the largest value `int.to_bytes(1, "big")` can represent.
+# This is a different, larger boundary than `_BLE_MTU_LIMIT` (247) -- that one
+# is a real ATT-MTU-derived cap enforced only for set_callsign/set_wifi; this
+# one is the hard ceiling the wire framing itself cannot exceed no matter what
+# the negotiated MTU is. Exceeding it used to raise a bare `OverflowError`
+# from deep inside `int.to_bytes()`, with no indication at the call site of
+# what went wrong -- see `BLEAdapter.send_command`'s length pre-check.
+_FRAME_LENGTH_PREFIX_MAX = 255
+
+
+@dataclass(frozen=True)
+class DisconnectInfo:
+    """Why a link ended, handed to the backend's disconnect callback.
+
+    `code` is a stable machine word the webapp maps to text: `lost` (link
+    dropped, reconnect), `user` (explicit disconnect), `auth_failed` (App Link
+    4401), `applink_off` (4403), `taken_over` (4409), `locked_out` (4429),
+    `refused` (TCP refused: no App Link or it is off), `protocol` (malformed
+    login or oversized frame). `stop` True means no automatic reconnect at all
+    (the operator must reconnect); `retry_after_s` delays the next attempt.
+    `detail` is free text for the UI (e.g. `lan 192.168.1.20`, `ble`); it
+    never carries a secret.
+    """
+
+    code: str
+    stop: bool
+    retry_after_s: float | None = None
+    detail: str | None = None
+
+
+DISCONNECT_LOST = DisconnectInfo(code="lost", stop=False)
+
+
 class BackendUnsupportedError(Exception):
     """Raised by a backend for an operation its platform cannot do (pair/unpair)."""
 
@@ -180,8 +230,12 @@ class BackendUnsupportedError(Exception):
 class BleBackend(Protocol):
     """The adapter surface `main.py` uses; implemented by every BLE backend."""
 
-    name: Literal["bluez", "bleak"]
-    address_kind: Literal["mac", "uuid"]
+    # Read-only members (properties) so each backend may narrow the Literal.
+    @property
+    def name(self) -> Literal["bluez", "bleak", "applink"]: ...
+    @property
+    def address_kind(self) -> Literal["mac", "uuid", "ip"]: ...
+
     capabilities: Mapping[str, bool]
     hello_bytes: bytes
     pairing_passkey: int

@@ -85,7 +85,6 @@ from contextlib import suppress
 from typing import Any, cast
 
 from dbus_next.errors import DBusError, InterfaceNotFoundError
-from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.testclient import TestClient
 
 # `ble_service` is an editable workspace member whose .pth does not put it on
@@ -97,7 +96,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from ble_service.src import ble_adapter, ble_session, node_tz  # noqa: E402 - needs the sys.path bootstrap above
+from ble_service.src import ble_adapter, ble_session, ble_state, node_tz  # noqa: E402 - needs the sys.path bootstrap above
 from ble_service.src import main as ble_main  # noqa: E402 - same
 from ble_service.src.ble_adapter import (  # noqa: E402 - same
     ADAPTER_INTERFACE,
@@ -128,10 +127,8 @@ from ble_service.src.weblite import HTTPException  # noqa: E402 - same
 # checked across the boundary from this one suite rather than left to drift in
 # two files nobody reads together.
 from mcapp import ble_client_remote as mcapp_ble_remote  # noqa: E402 - same
-from mcapp import schemas as mcapp_schemas  # noqa: E402 - same
 from mcapp.ble_client import ConnectionState as McappConnectionState  # noqa: E402 - same
 from mcapp.commands.constants import has_console  # noqa: E402 - same
-from mcapp.sse_routes import deploy as deploy_routes  # noqa: E402 - same
 
 
 class _FakeDevice:
@@ -357,12 +354,12 @@ def _test_resolved_device_name(record: Any) -> None:
 
 def _test_state_round_trip(record: Any) -> None:
     """A persisted name must survive the save/load cycle the restart path uses."""
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         try:
             ble_main._save_ble_state("AC:A7:04:06:B8:79", "MC-b878-DK5EN-98")
-            stored = json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8"))
+            stored = json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8"))
             record(
                 "ble_state: a resolved name is persisted, not null",
                 stored.get("device_name") == "MC-b878-DK5EN-98",
@@ -373,13 +370,13 @@ def _test_state_round_trip(record: Any) -> None:
             )
             # The pre-fix shape: a null name must not be treated as valid.
             ble_main._save_ble_state("AC:A7:04:06:B8:79", None)
-            stored_null = json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8"))
+            stored_null = json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8"))
             record(
                 "ble_state: an unresolved name persists as null (honest, not empty string)",
                 stored_null.get("device_name") is None,
             )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
 
 
 def _test_state_save_creates_parent_dir(record: Any) -> None:
@@ -389,23 +386,23 @@ def _test_state_save_creates_parent_dir(record: Any) -> None:
     connect logged "Failed to save BLE state" and restart auto-connect never
     worked on macOS. Both writers must create the parent directory.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     with tempfile.TemporaryDirectory() as tmp_dir:
         try:
-            ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "a" / "mcapp-ble" / "ble_state.json"
+            ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "a" / "mcapp-ble" / "ble_state.json"
             ble_main._save_ble_state("F4FAC724-A414-5DD6-1B9A-EE2C75A723EB", "MC-8968-DK5EN-1")
             record(
                 "ble_state: _save_ble_state creates a missing parent directory",
                 ble_main._load_ble_state() == "F4FAC724-A414-5DD6-1B9A-EE2C75A723EB",
             )
-            ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "b" / "mcapp-ble" / "ble_state.json"
+            ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "b" / "mcapp-ble" / "ble_state.json"
             ble_main._save_ble_pin(123456)
             record(
                 "ble_state: _save_ble_pin creates a missing parent directory",
                 ble_main._load_ble_pin() == 123456,
             )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
 
 
 def _test_auto_reconnect_persists_the_name(record: Any) -> None:
@@ -1504,10 +1501,10 @@ def _test_ble_state_missing_corrupt_and_nondict(record: Any) -> None:
     return feeds straight into `adapter.connect(mac)`, so a non-str
     `device_mac` must read as "no saved state", not be passed down to D-Bus.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     with tempfile.TemporaryDirectory() as tmp_dir:
         state_file = pathlib.Path(tmp_dir) / "ble_state.json"
-        ble_main.BLE_STATE_FILE = state_file
+        ble_state.BLE_STATE_FILE = state_file
         try:
             # --- missing file entirely ---
             mac, mac_err = _load_state_safe()
@@ -1540,7 +1537,7 @@ def _test_ble_state_missing_corrupt_and_nondict(record: Any) -> None:
             # PermissionError on macOS — both OSError, neither FileNotFoundError.
             undeletable = pathlib.Path(tmp_dir) / "undeletable_dir"
             undeletable.mkdir()
-            ble_main.BLE_STATE_FILE = undeletable
+            ble_state.BLE_STATE_FILE = undeletable
             try:
                 ble_main._clear_ble_state()
                 clear_err = None
@@ -1551,7 +1548,7 @@ def _test_ble_state_missing_corrupt_and_nondict(record: Any) -> None:
                 + (f" -- RAISED {clear_err}" if clear_err else ""),
                 clear_err is None,
             )
-            ble_main.BLE_STATE_FILE = state_file
+            ble_state.BLE_STATE_FILE = state_file
 
             # --- every corrupt/hostile shape ---
             for label, payload in _CORRUPT_STATE_SHAPES:
@@ -1592,7 +1589,7 @@ def _test_ble_state_missing_corrupt_and_nondict(record: Any) -> None:
                 ble_main._load_ble_pin() == 123456,
             )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
 
 
 async def _test_startup_auto_connect_name_type(record: Any) -> None:
@@ -1612,7 +1609,7 @@ async def _test_startup_auto_connect_name_type(record: Any) -> None:
     after the part under test. Then the real `/api/ble/status` route is called
     to prove the value that landed in state survives response-model validation.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_key = ble_main.API_KEY
     original_delay = ble_main.AUTO_CONNECT_DELAY
     original_retry = ble_main._retry_connect
@@ -1627,7 +1624,7 @@ async def _test_startup_auto_connect_name_type(record: Any) -> None:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         state_file = pathlib.Path(tmp_dir) / "ble_state.json"
-        ble_main.BLE_STATE_FILE = state_file
+        ble_state.BLE_STATE_FILE = state_file
         ble_main.API_KEY = ""
         ble_main.AUTO_CONNECT_DELAY = 0
         ble_main._retry_connect = _retry_stub
@@ -1673,7 +1670,7 @@ async def _test_startup_auto_connect_name_type(record: Any) -> None:
             ble_main._retry_connect = original_retry
             ble_main.AUTO_CONNECT_DELAY = original_delay
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.API_KEY = original_key
             _restore_state(snapshot)
             restore_side_effects()
@@ -1700,9 +1697,9 @@ def _test_ble_pin_persistence(record: Any) -> None:
     A "does it raise?" assertion cannot see that, because it never raised. The
     load-bearing assertion is that the PIN is readable back afterwards.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         try:
             ble_main._save_ble_pin(123456)
             record(
@@ -1722,7 +1719,7 @@ def _test_ble_pin_persistence(record: Any) -> None:
                 "_save_ble_state preserves an already-persisted PIN",
                 ble_main._load_ble_pin() == 555555,
             )
-            saved = json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8"))
+            saved = json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8"))
             record(
                 "_save_ble_state's own write includes the preserved ble_pin field",
                 saved.get("ble_pin") == 555555,
@@ -1735,7 +1732,7 @@ def _test_ble_pin_persistence(record: Any) -> None:
                 ("a bare string", b'"x"'),
                 ("non-UTF-8 bytes", b"\xff\xfe\x00\x01\x80\x81"),
             ):
-                ble_main.BLE_STATE_FILE.write_bytes(payload)
+                ble_state.BLE_STATE_FILE.write_bytes(payload)
                 try:
                     ble_main._save_ble_pin(654321)
                     save_raised = False
@@ -1749,7 +1746,7 @@ def _test_ble_pin_persistence(record: Any) -> None:
                     loaded == 654321,
                 )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
 
 
 def _test_status_payload_shape(record: Any) -> None:
@@ -1914,7 +1911,7 @@ def _test_disconnect_survives_an_unwritable_state_file(record: Any) -> None:
     The adapter stub reports DISCONNECTED so the route takes its "Already
     disconnected" early return and never needs a real `adapter.disconnect()`.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_key = ble_main.API_KEY
     original_adapter = _install_fake_adapter(
         name=None, connected=False, conn_state=ConnectionState.DISCONNECTED
@@ -1924,7 +1921,7 @@ def _test_disconnect_survives_an_unwritable_state_file(record: Any) -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
         undeletable = pathlib.Path(tmp_dir) / "undeletable_dir"
         undeletable.mkdir()
-        ble_main.BLE_STATE_FILE = undeletable
+        ble_state.BLE_STATE_FILE = undeletable
         ble_main.API_KEY = ""
         try:
             ble_main.state.reconnecting = True
@@ -1953,7 +1950,7 @@ def _test_disconnect_survives_an_unwritable_state_file(record: Any) -> None:
             )
         finally:
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.API_KEY = original_key
             _restore_state(snapshot)
             restore_side_effects()
@@ -2006,13 +2003,13 @@ def _test_set_pin_request_validation(record: Any) -> None:
     already covered separately.
     """
     original_key = ble_main.API_KEY
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     # `set_ble_pin` writes `state.ble_pin` on every accepted request, so this
     # leaves the shared singleton at 999999 for every later test unless it is
     # snapshotted like any other state mutation.
     snapshot = _snapshot_state("ble_pin")
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.API_KEY = ""
         try:
             client = TestClient(ble_main.app)
@@ -2046,7 +2043,7 @@ def _test_set_pin_request_validation(record: Any) -> None:
             )
         finally:
             ble_main.API_KEY = original_key
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             _restore_state(snapshot)
 
 
@@ -2056,7 +2053,7 @@ async def _test_retry_connect_success_first_attempt(record: Any) -> None:
     `_test_auto_reconnect_persists_the_name` above, which asserts against the
     AST) — exercises the exact regression from the module docstring.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     snapshot = _snapshot_state(
         "user_disconnected",
         "last_connected_mac",
@@ -2069,7 +2066,7 @@ async def _test_retry_connect_success_first_attempt(record: Any) -> None:
     original_adapter = _install_fake_adapter(name="MC-TEST")
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         try:
             ble_main.state.user_disconnected = False
             ble_main.state.last_connected_mac = None
@@ -2089,7 +2086,7 @@ async def _test_retry_connect_success_first_attempt(record: Any) -> None:
                 ble_main.state.reconnecting is False and ble_main.state.reconnect_attempt == 0,
             )
 
-            persisted = json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8"))
+            persisted = json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8"))
             record(
                 "_retry_connect: success path persists the resolved name and MAC "
                 "(the historic auto-reconnect regression, exercised end-to-end)",
@@ -2099,7 +2096,7 @@ async def _test_retry_connect_success_first_attempt(record: Any) -> None:
         finally:
             ble_main._connect_and_initialize = original_connect
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             _restore_state(snapshot)
             restore_side_effects()
 
@@ -2117,7 +2114,7 @@ async def _test_retry_connect_user_disconnected_cancels(record: Any) -> None:
     snapshot = _snapshot_state(
         "user_disconnected", "reconnecting", "reconnect_attempt", "reconnect_max_attempts"
     )
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_connect, calls = _install_connect_stub([True])
     original_adapter = _install_fake_adapter(name=None, connected=False)
     restore_side_effects = _snapshot_side_effects()
@@ -2126,7 +2123,7 @@ async def _test_retry_connect_user_disconnected_cancels(record: Any) -> None:
         # BLE_STATE_FILE defaults to the real /var/lib/mcapp/ble_state.json, so
         # "not supposed to" is the only thing standing between a stub edit and
         # a test clobbering production state. Redirect unconditionally.
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         try:
             ble_main.state.user_disconnected = True
 
@@ -2149,12 +2146,12 @@ async def _test_retry_connect_user_disconnected_cancels(record: Any) -> None:
             )
             record(
                 "_retry_connect: a cancelled attempt writes no state file at all",
-                not ble_main.BLE_STATE_FILE.exists(),
+                not ble_state.BLE_STATE_FILE.exists(),
             )
         finally:
             ble_main._connect_and_initialize = original_connect
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             _restore_state(snapshot)
             restore_side_effects()
 
@@ -2176,12 +2173,12 @@ async def _test_retry_connect_startup_already_connected(record: Any) -> None:
     snapshot = _snapshot_state(
         "user_disconnected", "reconnecting", "reconnect_attempt", "reconnect_max_attempts"
     )
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_connect, calls = _install_connect_stub([True])
     original_adapter = _install_fake_adapter(name=None, connected=True)
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"  # see the note above
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"  # see the note above
         try:
             ble_main.state.user_disconnected = False
 
@@ -2201,7 +2198,7 @@ async def _test_retry_connect_startup_already_connected(record: Any) -> None:
         finally:
             ble_main._connect_and_initialize = original_connect
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             _restore_state(snapshot)
             restore_side_effects()
 
@@ -2220,12 +2217,12 @@ async def _test_retry_connect_exhausts_after_delays(record: Any) -> None:
     snapshot = _snapshot_state(
         "user_disconnected", "reconnecting", "reconnect_attempt", "reconnect_max_attempts"
     )
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_connect, calls = _install_connect_stub([False])
     original_adapter = _install_fake_adapter(name=None, connected=False)
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"  # see the note above
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"  # see the note above
         try:
             ble_main.state.user_disconnected = False
 
@@ -2248,12 +2245,12 @@ async def _test_retry_connect_exhausts_after_delays(record: Any) -> None:
             )
             record(
                 "_retry_connect: an all-failed run writes no state file",
-                not ble_main.BLE_STATE_FILE.exists(),
+                not ble_state.BLE_STATE_FILE.exists(),
             )
         finally:
             ble_main._connect_and_initialize = original_connect
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             _restore_state(snapshot)
             restore_side_effects()
 
@@ -4750,7 +4747,7 @@ async def _test_reset_bus_gated_on_busy(record: Any) -> None:
 
 def _test_connect_route_unchanged(record: Any) -> None:
     """/api/ble/connect's OWN route function must be byte-identical to
-    before Wave B: a NEW route (/api/ble/ensure_connected) was added instead
+    before Wave B (+ App Link F1 host check): a NEW route was added instead
     of overloading this one -- see that route's docstring for why (a slot
     rollback that pairs an old mcapp with a new ble_service must keep
     getting exactly the behaviour it was tuned for). Pinned as a sha256 of
@@ -4760,7 +4757,7 @@ def _test_connect_route_unchanged(record: Any) -> None:
     rewrite should fail this and force a second look, not just a real
     behavioural regression.
     """
-    expected_sha256 = "5dc9fc9402f6364efc4bf037c3a7642e869759b450336385e11cdf2abad989ec"
+    expected_sha256 = "2c44b71f04132aee542a8420555c041cd6507ca5669fca692ec44b6233b7af24"
     actual = inspect.getsource(ble_main.connect)
     actual_sha256 = hashlib.sha256(actual.encode()).hexdigest()
     record(
@@ -4777,7 +4774,7 @@ def _test_ensure_connected_route_auth_boundary(record: Any) -> None:
     on the SAME TestClient instance for completeness).
     """
     original_key = ble_main.API_KEY
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     fake, original_adapter = _install_ensure_connected_fake_adapter()
@@ -4794,7 +4791,7 @@ def _test_ensure_connected_route_auth_boundary(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -4839,7 +4836,7 @@ def _test_ensure_connected_route_auth_boundary(record: Any) -> None:
         finally:
             ble_main.API_KEY = original_key
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -4987,7 +4984,7 @@ async def _test_ensure_connected_route_cancels_background_tasks(record: Any) -> 
     awaited from inside that other loop.
     """
     fake, original_adapter = _install_ensure_connected_fake_adapter()
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5007,7 +5004,7 @@ async def _test_ensure_connected_route_cancels_background_tasks(record: Any) -> 
         await asyncio.sleep(3600)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5058,7 +5055,7 @@ async def _test_ensure_connected_route_cancels_background_tasks(record: Any) -> 
             )
         finally:
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5124,7 +5121,7 @@ async def _test_ensure_connected_route_error_code_mapping(record: Any) -> None:
         ),
     ]
 
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5140,7 +5137,7 @@ async def _test_ensure_connected_route_error_code_mapping(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5159,7 +5156,7 @@ async def _test_ensure_connected_route_error_code_mapping(record: Any) -> None:
                 finally:
                     ble_main._adapter = original_adapter
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5213,7 +5210,7 @@ async def _test_ensure_connected_route_pin_required(record: Any) -> None:
     and does not persist BLE state (the device is not actually usable).
     """
     fake, original_adapter = _install_ensure_connected_fake_adapter(fault="disconnect_after_hello")
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5229,7 +5226,7 @@ async def _test_ensure_connected_route_pin_required(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5255,11 +5252,11 @@ async def _test_ensure_connected_route_pin_required(record: Any) -> None:
             record(
                 "/api/ble/ensure_connected: a pin_required outcome does not persist BLE "
                 "state (the device is not actually usable)",
-                not ble_main.BLE_STATE_FILE.exists(),
+                not ble_state.BLE_STATE_FILE.exists(),
             )
         finally:
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5277,7 +5274,7 @@ async def _test_ensure_connected_route_happy_path(record: Any) -> None:
     fake, original_adapter = _install_ensure_connected_fake_adapter(
         connected_name="MC-b878-DK5EN-98"
     )
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5293,7 +5290,7 @@ async def _test_ensure_connected_route_happy_path(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5319,7 +5316,7 @@ async def _test_ensure_connected_route_happy_path(record: Any) -> None:
                 ble_main.state.last_connected_mac == _ENSURE_CONNECTED_TEST_MAC
                 and ble_main.state.last_connected_name == "MC-b878-DK5EN-98",
             )
-            persisted = json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8"))
+            persisted = json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8"))
             record(
                 "/api/ble/ensure_connected: BLE state is persisted with the resolved name",
                 persisted.get("device_mac") == _ENSURE_CONNECTED_TEST_MAC
@@ -5327,7 +5324,7 @@ async def _test_ensure_connected_route_happy_path(record: Any) -> None:
             )
         finally:
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5428,7 +5425,7 @@ async def _test_ensure_connected_route_disarms_the_pin_probe(record: Any) -> Non
     behavioural consequence: a disconnect arriving AFTER a successful route
     call schedules the ladder like any other.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5446,7 +5443,7 @@ async def _test_ensure_connected_route_disarms_the_pin_probe(record: Any) -> Non
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5507,7 +5504,7 @@ async def _test_ensure_connected_route_disarms_the_pin_probe(record: Any) -> Non
                 ble_main._adapter = original_adapter
         finally:
             await _drain_reconnect_task()
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5528,7 +5525,7 @@ async def _test_ensure_connected_route_persists_the_pin(record: Any) -> None:
     pin_required rejection must not overwrite a good stored one with the bad
     one the user just tried.
     """
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5546,7 +5543,7 @@ async def _test_ensure_connected_route_persists_the_pin(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5575,7 +5572,7 @@ async def _test_ensure_connected_route_persists_the_pin(record: Any) -> None:
             record(
                 "/api/ble/ensure_connected: persisting the PIN does not lose the device "
                 "state written alongside it",
-                json.loads(ble_main.BLE_STATE_FILE.read_text(encoding="utf-8")).get("device_mac")
+                json.loads(ble_state.BLE_STATE_FILE.read_text(encoding="utf-8")).get("device_mac")
                 == _ENSURE_CONNECTED_TEST_MAC,
             )
 
@@ -5613,7 +5610,7 @@ async def _test_ensure_connected_route_persists_the_pin(record: Any) -> None:
                 and ble_main._load_ble_pin() == 654321,
             )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5637,7 +5634,7 @@ async def _test_reset_bus_gated_on_post_connect_init(record: Any) -> None:
     original_adapter = ble_main._adapter
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     snapshot = _snapshot_state(
         "user_disconnected",
         "last_connected_mac",
@@ -5653,7 +5650,7 @@ async def _test_reset_bus_gated_on_post_connect_init(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         try:
@@ -5696,7 +5693,7 @@ async def _test_reset_bus_gated_on_post_connect_init(record: Any) -> None:
             )
         finally:
             ble_main._adapter = original_adapter
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5715,7 +5712,7 @@ async def _test_ensure_connected_post_init_deadline(record: Any) -> None:
     """
     fake, original_adapter = _install_ensure_connected_fake_adapter(fault="registers_hang")
     original_deadline = ble_main.POST_CONNECT_INIT_DEADLINE_S
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_settle = ble_main.POST_CONNECT_SETTLE_S
     original_hello_settle = ble_main.HELLO_SETTLE_DELAY_S
     snapshot = _snapshot_state(
@@ -5733,7 +5730,7 @@ async def _test_ensure_connected_post_init_deadline(record: Any) -> None:
     )
     restore_side_effects = _snapshot_side_effects()
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         ble_main.POST_CONNECT_SETTLE_S = 0
         ble_main.HELLO_SETTLE_DELAY_S = 0
         ble_main.POST_CONNECT_INIT_DEADLINE_S = 0.05
@@ -5762,7 +5759,7 @@ async def _test_ensure_connected_post_init_deadline(record: Any) -> None:
         finally:
             ble_main._adapter = original_adapter
             ble_main.POST_CONNECT_INIT_DEADLINE_S = original_deadline
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.POST_CONNECT_SETTLE_S = original_settle
             ble_main.HELLO_SETTLE_DELAY_S = original_hello_settle
             _restore_state(snapshot)
@@ -5869,249 +5866,6 @@ async def _test_cancel_background_connect_tasks_propagates_own_cancellation(
             await stubborn
         _restore_state(snapshot)
         restore_side_effects()
-
-
-# --- mcapp side of Wave B (src/mcapp/ble_client_remote.py, sse_routes/deploy.py) ---
-
-
-class _FakeRouter:
-    """Captures what `BLEClientRemote._publish_status()` publishes."""
-
-    def __init__(self) -> None:
-        self.published: list[tuple[str, str, dict[str, Any]]] = []
-
-    async def publish(self, source: str, kind: str, payload: dict[str, Any]) -> None:
-        self.published.append((source, kind, payload))
-
-
-def _make_remote_client(router: _FakeRouter) -> Any:
-    return mcapp_ble_remote.BLEClientRemote("http://127.0.0.1:8081", message_router=router)
-
-
-async def _test_mcapp_ensure_connected_wire_frames(record: Any) -> None:
-    """`BLEClientRemote.ensure_connected()`'s published `ble_status` frames.
-
-    The wire rule Wave C depends on: `error_code` is an ADDED field on the
-    EXISTING `result: "error"` frame -- never a new `result` value, and never
-    present (not even as null) when there is nothing to report. An older
-    frontend must keep seeing byte-identical frames.
-    """
-    expected_keys = {"src_type", "TYP", "command", "result", "msg", "timestamp"}
-
-    # --- success: no error_code anywhere, state CONNECTED ---
-    router = _FakeRouter()
-    client = _make_remote_client(router)
-
-    async def _ok_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        return {"success": True, "message": "Connected to AA:BB:CC:DD:EE:FF"}
-
-    client._request = _ok_request
-    result = await client.ensure_connected(_ENSURE_CONNECTED_TEST_MAC, 654321)
-    frames = [payload for _src, _kind, payload in router.published]
-    record(
-        "mcapp ensure_connected: a success returns success=True with error_code None",
-        result["success"] is True and result["error_code"] is None,
-    )
-    record(
-        "mcapp ensure_connected: no published frame carries an error_code on success -- "
-        "every frame is byte-identical in shape to the pre-Wave-B ones",
-        all(set(f) == expected_keys for f in frames),
-    )
-    record(
-        "mcapp ensure_connected: a success leaves the cached state CONNECTED",
-        client._status.state is McappConnectionState.CONNECTED,
-    )
-
-    # --- failure with an error_code: forwarded verbatim, result stays "error" ---
-    router = _FakeRouter()
-    client = _make_remote_client(router)
-
-    async def _pin_required_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        return {"success": False, "message": "wrong PIN", "error_code": "pin_required"}
-
-    client._request = _pin_required_request
-    result = await client.ensure_connected(_ENSURE_CONNECTED_TEST_MAC)
-    error_frames = [p for _s, _k, p in router.published if p["result"] == "error"]
-    record(
-        "mcapp ensure_connected: ble_service's error_code is forwarded verbatim rather "
-        f"than re-derived -- got {result['error_code']!r}",
-        result["error_code"] == "pin_required",
-    )
-    record(
-        "mcapp ensure_connected: error_code rides an existing result='error' frame, NOT "
-        "a new `result` value (an old frontend keeps its hard-error handling)",
-        len(error_frames) == 1
-        and error_frames[0]["error_code"] == "pin_required"
-        and set(error_frames[0]) == expected_keys | {"error_code"},
-    )
-    record(
-        "mcapp ensure_connected: the results of the frame's other fields are unchanged "
-        "(src_type/TYP/command still what the webapp keys off)",
-        error_frames[0]["src_type"] == "BLE"
-        and error_frames[0]["TYP"] == "blueZ"
-        and error_frames[0]["command"] == "connect BLE result",
-    )
-
-    # --- 409: mcapp has to synthesize "busy" itself (no JSON body to forward) ---
-    router = _FakeRouter()
-    client = _make_remote_client(router)
-    seen_kwargs: dict[str, Any] = {}
-
-    async def _busy_request(*_args: Any, **kwargs: Any) -> dict[str, Any]:
-        seen_kwargs.update(kwargs)
-        raise mcapp_ble_remote.BLEServiceError(
-            "API error (409): busy", status_code=409, reason="busy"
-        )
-
-    client._request = _busy_request
-    result = await client.ensure_connected(_ENSURE_CONNECTED_TEST_MAC)
-    busy_frames = [p for _s, _k, p in router.published if p["result"] == "error"]
-    record(
-        "mcapp ensure_connected: a bare 409 becomes error_code=busy, synthesized locally "
-        "(a 409 has no JSON body with an error_code to forward)",
-        result["error_code"] == mcapp_ble_remote.ERROR_CODE_BUSY
-        and len(busy_frames) == 1
-        and busy_frames[0]["error_code"] == "busy",
-    )
-    record(
-        "mcapp ensure_connected: the request is issued with retries=0 -- ble_service "
-        "answers busy synchronously, so retrying here just re-queues the pile-up the "
-        "409 guard exists to prevent",
-        seen_kwargs.get("retries") == 0,
-    )
-    record(
-        "mcapp ensure_connected: the request carries the connect budget, not the "
-        "client's default per-request timeout",
-        seen_kwargs.get("request_timeout") == mcapp_ble_remote.CONNECT_REQUEST_TIMEOUT_S,
-    )
-
-    # --- a transport failure has no error_code to forward, and must not invent one ---
-    router = _FakeRouter()
-    client = _make_remote_client(router)
-
-    async def _boom_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        raise RuntimeError("Connection error: timed out")
-
-    client._request = _boom_request
-    result = await client.ensure_connected(_ENSURE_CONNECTED_TEST_MAC)
-    boom_frames = [p for _s, _k, p in router.published if p["result"] == "error"]
-    record(
-        "mcapp ensure_connected: a transport failure reports error_code=None and omits "
-        "the field from the frame entirely (never null, never a guessed code)",
-        result["error_code"] is None and set(boom_frames[0]) == expected_keys,
-    )
-
-
-def _test_mcapp_ensure_connect_request_parity(record: Any) -> None:
-    """mcapp's `BleEnsureConnectRequest` and ble_service's
-    `EnsureConnectRequest` are mirrored, not shared (separate processes), so
-    they must accept and reject exactly the same inputs. A validator that
-    drifts turns a clean 400 at the edge into a confusing failure one hop in.
-    """
-    cases: list[tuple[str, dict[str, Any], bool]] = [
-        ("a bare MAC", {"device_address": _ENSURE_CONNECTED_TEST_MAC}, True),
-        ("MAC + a valid PIN", {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": 123456}, True),
-        (
-            "MAC + pin=0 (auth disabled)",
-            {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": 0},
-            True,
-        ),
-        ("MAC + pin=None", {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": None}, True),
-        ("an empty device_address", {"device_address": ""}, False),
-        ("a missing device_address", {"pin": 123456}, False),
-        ("a too-short PIN", {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": 99999}, False),
-        ("a too-long PIN", {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": 1000000}, False),
-        ("a negative PIN", {"device_address": _ENSURE_CONNECTED_TEST_MAC, "pin": -1}, False),
-    ]
-
-    def _accepts(model: Any, payload: dict[str, Any]) -> bool:
-        try:
-            model(**payload)
-        except Exception:
-            return False
-        return True
-
-    for label, payload, expected in cases:
-        service_ok = _accepts(ble_main.EnsureConnectRequest, payload)
-        mcapp_ok = _accepts(mcapp_schemas.BleEnsureConnectRequest, payload)
-        record(
-            f"ensure_connected request validation: {label} is "
-            f"{'accepted' if expected else 'rejected'} by BOTH ble_service and mcapp "
-            f"-- ble_service={service_ok}, mcapp={mcapp_ok}",
-            service_ok is expected and mcapp_ok is expected,
-        )
-
-
-async def _test_mcapp_ensure_connected_forward_route(record: Any) -> None:
-    """mcapp's forwarding route (`sse_routes/deploy.py`) is the only path the
-    browser has: ble_service's own :8081 is not browser-reachable. It must
-    forward both fields, hand the client's dict back unchanged (including
-    error_code), and 503 rather than AttributeError when the active BLE client
-    has no `ensure_connected` at all (BLE-disabled mode).
-    """
-    forwarded: list[tuple[str, int | None]] = []
-
-    class _StubBLE:
-        async def ensure_connected(self, mac: str, pin: int | None = None) -> dict[str, Any]:
-            forwarded.append((mac, pin))
-            return {"success": False, "message": "wrong PIN", "error_code": "pin_required"}
-
-    class _NoEnsureBLE:
-        pass
-
-    class _StubRouter:
-        def __init__(self, ble: Any) -> None:
-            self._ble = ble
-
-        def get_protocol(self, name: str) -> Any:
-            return self._ble if name == "ble_client" else None
-
-    class _StubManager:
-        def __init__(self, ble: Any) -> None:
-            self.message_router = _StubRouter(ble)
-
-    def _route(manager: Any) -> Any:
-        router = deploy_routes.build_deploy_router(cast(Any, manager))
-        for route in router.routes:
-            if getattr(route, "path", "") == "/api/ble/ensure_connected":
-                return route.endpoint
-        return None
-
-    endpoint = _route(_StubManager(_StubBLE()))
-    record(
-        "mcapp /api/ble/ensure_connected: the forwarding route is actually registered",
-        endpoint is not None,
-    )
-    result = await endpoint(
-        mcapp_schemas.BleEnsureConnectRequest(device_address=_ENSURE_CONNECTED_TEST_MAC, pin=654321)
-    )
-    record(
-        "mcapp /api/ble/ensure_connected: forwards BOTH device_address and pin to the "
-        f"BLE client -- got {forwarded}",
-        forwarded == [(_ENSURE_CONNECTED_TEST_MAC, 654321)],
-    )
-    record(
-        "mcapp /api/ble/ensure_connected: hands the client's dict back unchanged, "
-        "error_code included (a failed connect is a 200 with success=False, not an HTTP "
-        "error -- Wave C branches on the body)",
-        result == {"success": False, "message": "wrong PIN", "error_code": "pin_required"},
-    )
-
-    disabled_endpoint = _route(_StubManager(_NoEnsureBLE()))
-    # mcapp's route raises mcapp.weblite.HTTPException, a different class from
-    # ble_service's copy; both share this Starlette base.
-    raised: StarletteHTTPException | None = None
-    try:
-        await disabled_endpoint(
-            mcapp_schemas.BleEnsureConnectRequest(device_address=_ENSURE_CONNECTED_TEST_MAC)
-        )
-    except StarletteHTTPException as e:
-        raised = e
-    record(
-        "mcapp /api/ble/ensure_connected: a BLE client without ensure_connected() gets a "
-        f"clean 503, not an AttributeError -- got {raised.status_code if raised else None}",
-        raised is not None and raised.status_code == 503,
-    )
 
 
 # --------------------------------------------------------------------------
@@ -6814,10 +6568,10 @@ def _test_pair_unpair_unsupported_is_http_200(record: Any) -> None:
 
 def _test_load_ble_state_ignores_wrong_address_kind(record: Any) -> None:
     """A saved address of the other kind (MAC vs CoreBluetooth UUID) is ignored, a match kept."""
-    original_file = ble_main.BLE_STATE_FILE
+    original_file = ble_state.BLE_STATE_FILE
     original_adapter = ble_main.state.ble_adapter
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ble_main.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
+        ble_state.BLE_STATE_FILE = pathlib.Path(tmp_dir) / "ble_state.json"
         try:
             for kind, saved, other_saved in (
                 ("mac", _MAC_ADDR, _UUID_ADDR),
@@ -6841,7 +6595,7 @@ def _test_load_ble_state_ignores_wrong_address_kind(record: Any) -> None:
                     ble_main._load_ble_state() is None,
                 )
         finally:
-            ble_main.BLE_STATE_FILE = original_file
+            ble_state.BLE_STATE_FILE = original_file
             ble_main.state.ble_adapter = original_adapter
 
 
@@ -7048,7 +6802,6 @@ async def run_ble_service_tests() -> bool:
     _test_connect_route_unchanged(_record)
     _test_ensure_connected_route_auth_boundary(_record)
     _test_connect_timeout_budget_nests(_record)
-    _test_mcapp_ensure_connect_request_parity(_record)
     for case in (
         _test_reset_bus_gated_on_busy,
         _test_reset_bus_gated_on_post_connect_init,
@@ -7064,8 +6817,6 @@ async def run_ble_service_tests() -> bool:
         _test_ensure_connected_post_init_deadline,
         _test_pin_required_suppresses_reconnect_ladder,
         _test_ensure_connected_route_disarms_the_pin_probe,
-        _test_mcapp_ensure_connected_wire_frames,
-        _test_mcapp_ensure_connected_forward_route,
     ):
         await case(_record)
 

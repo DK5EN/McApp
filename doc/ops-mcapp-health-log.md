@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §65, 2026-12-06 10:47 CET, pre-release sweep of production v2.1.28 before the v2.1.29 promotion, green, zero findings.
+**Newest run:** §66, 2026-12-06 11:02 CET, post-release sweep of production v2.1.29, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3569,3 +3569,27 @@ cryptography 50 to 51, the standalone `ble_service` lock, `npm update`). ICSSW l
 `classifier_ver IS NULL` is the equivalent check.
 
 **Not measured:** a soak of v2.1.29 on the box; stall rows; W27 (`mcapp` RSS at matched load).
+
+## 66. 2026-12-06 11:02 CET — post-release sweep of production v2.1.29 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp Update page (driven by Playwright; the Claude Chrome
+extension did not connect).
+
+- **Runner:** `Finished: {"status": "success", "version": "v2.1.29", "slot": 2, "converge": "ok", "duration_s": 142}`.
+  Version and slot match the release and `current`.
+- **Running:** `webapp/version.html` v2.1.29, active slot-2 (was slot-0). `mcapp`, `mcapp-ble`, `caddy`, `lighttpd`
+  active, `mcapp` restarted 11:01:04, `NRestarts` 0 on both McApp units.
+- **Versions:** `LATEST_SCHEMA_VERSION` 46 in the active slot, equal to the DB. System epoch 10, classifier 10, 0
+  unclassified rows in the last hour.
+- **The change is in the artefact:** `KFR-LR2012-V1` in the served webapp bundle under `/var/www/html/webapp/assets`.
+- **Packaging:** exactly the three runtime data files, no test modules.
+- **`/health`:** 502 for a few seconds while `mcapp` started, 200 from 11:01:47 (the runner's health phase).
+- **`/api/status`:** `udp_target_kind` read `config` right after the restart and `identified` from 11:07:30 (first
+  UDP datagram from the node); `udp_multiple_sources` false, no untrusted IPs, 0 suppressed target changes.
+- **Rates:** 9 msg, 19 pos, 39 signal rows in the last hour; last `{CET}` beacon 119 s ago, heartbeat 25 s.
+- **Journal:** `mcapp -p warning` since the restart: no entries.
+- **Host:** 213 MB RAM available, `mcapp` RSS 79.7 MB, `caddy` 25.5 MB.
+
+**Absent:** restarts, journal warnings, a version or slot mismatch in the runner's result, untrusted UDP sources.
+
+**Not measured:** a soak of v2.1.29 (promoted without one, §65); a node with `hw_id` 62-64 on the air.

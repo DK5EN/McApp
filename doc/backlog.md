@@ -4,8 +4,8 @@ Deferred tasks with a due date or a data-collection dependency. One section per 
 resolved items to `doc/archive/` with their outcome.
 
 Spot-checked 2026-11-22 (B15, B20, B21 still open in the code; full verification pass 2026-11-10: `review-log.md`). Closed
-items live in `archive/2026-09-28-backlog-closed.md` and `archive/2026-11-10-backlog-closed.md`; B1-B3, B18
-and B24 are closed.
+items live in `archive/2026-09-28-backlog-closed.md` and `archive/2026-11-10-backlog-closed.md`; B1-B3, B18,
+B22 and B24 are closed.
 
 ## B4 — does mcapp grow? (memory footprint on mcapp.local)
 
@@ -209,10 +209,37 @@ Webapp repo. Found while running McApp behind Traefik/Authelia in a container
 - **`bootstrap/templates/nftables.conf` is unused:** the rules are generated in `bootstrap/lib/system.sh`. Remove the file.
 - **Stray backup copies in tests:** three bootstrap suites do not set `MCAPP_CONFIG_BACKUP_DIR`, so as root on a dev box they leave temp-path copies in the real folder.
 
-## B22 — close F14 on the box: drive one update through the runner
-
-Finding F14 (health log §59: the update runner reported success without deploying v2.1.26) is fixed in `539ed0e` (fail closed when the bootstrap did not deploy the target) and `36e29b9` (health check warns when the webapp version is not the deploy target), but stays **open** until a release has driven an update through the runner on mcapp.local. The v2.1.27-dev.1 deploy (2026-11-08) ran the bootstrap directly, so it does not count. Close it with the next webapp Update-page run, then record the result in the health log.
-
 ## B23 — P6: confirm auto mode respects the `release.sh 2` allow rule
 
 `fc58264` allows `./scripts/release.sh 2` in the project settings. Whether auto mode honours it is untested: it shows only on the next real production release. Check it then; if it still prompts, the rule's pattern is wrong. The gitignored `.claude/settings.local.json` also allows `./scripts/release.sh:*`, which would mask the test: the check only means something where that local entry is absent.
+
+## B26 — two short blips right after an update restart (v2.1.29 deploy)
+
+Seen in the post-release sweep of v2.1.29 (health log §66, 2026-12-06), both cleared without action:
+
+- **`/health` 502 for about 40 s** while `mcapp` started (Caddy got no answer from the app; 200 from 11:01:47, the runner's health phase).
+- **`udp_target_kind` read `config` for about 6 min** after the restart, until the node's first UDP datagram arrived (`identified` from 11:07:30).
+
+Check at a later release whether both are just startup timing: how long the 502 window lasts and whether anything (the webapp, the runner's health check, a client reconnect) treats it as an outage; and whether `config` until first traffic is the intended state or the identification should come back faster (for example from the BLE link or a persisted target).
+
+## B27 — App Link phase 2: session resume
+
+App Link v1.1 can resume a session and replay missed frames; McApp does not use it (ADR-0023). McApp is always on, so a replay can reach past the 60 min dedup window (`storage/constants.py`) and store or push old frames again, and a replayed `{CET}` would count as a fresh beacon in the gateway uptime ledger. Precondition: an age filter on the frame's RX timestamp before ingest, then resume.
+
+## B28 — App Link end-review follow-ups
+
+Deferred from `doc/plans/applink-review-verdict.md`:
+
+- **Re-resolve a stored IP by callsign:** the plan promised one mDNS re-resolve after a failed connect to a stored address (ESP32 IPs change on a new DHCP lease); `applink_discovery.resolve_call` has no caller.
+- **Close-code parity:** the App Link error codes exist in ble_service (`APPLINK_ERROR_CODES`) and the webapp (`btConnectErrors.ts`) without a shared vector file; both sides match today.
+- **mcapp-side guard on the legacy `connect BLE` command:** ble_service now refuses non-private hosts, so the remaining risk is a request from outside the LAN making the box dial a private LAN host on :8002.
+- **Update runner restart order:** it restarts `mcapp` before `mcapp-ble`; mcapp copes since the review, the order is still backwards.
+- **Live transport vs state file:** after a failed BLE attempt (no stop) on an App Link box the live transport is BLE while the file still says applink until restart; `/api/ble/status` may show the old address next to the new transport.
+- **Scan refusal delay:** a scan refused with `applink_active` still runs `_request`'s default 409 retries (about 3 s).
+- **App Link tab on an old McApp:** hide it until a status frame with the transport keys arrived.
+- **Raw BLE connect timeout text:** a BLE connect race still shows "BLE connect request exceeded 45000ms" (predates App Link).
+- **Dev server proxy setting:** an empty `wsProxyIP` is filled with the hostname without its port (webapp `userSettings.ts:203`), so a local dev stack needs `localhost:<port>` set by hand.
+
+## B29 — no node clock sync after a connect (BLE and App Link)
+
+Found on the App Link bench (2026-12-11). Only the legacy `connect BLE` command path (`main.py` `_settle_hello_and_sync_time`) sends `--settime`. The connect dialog's route (`/api/ble/ensure_connected` -> `schedule_ble_register_hydration`, which calls `_query_ble_registers(wait_for_hello=False)` and so skips the sync) and ble_service's startup auto-connect and reconnect ladder never call `set_time()`. mcapp.local logged no `/api/ble/settime` in three days. CLAUDE.md's Node Time Zone section ("`set_time()` runs ~4.4 s after hello on the HTTP connect route") describes the legacy route. Fix: run the time sync after a successful ensure connect (and decide whether ble_service's own reconnects should too); a node without GPS or RTC battery otherwise keeps a wrong clock.

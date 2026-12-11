@@ -88,6 +88,22 @@ class BLEStatus:
     device_name: str | None = None
     error: str | None = None
     mode: BLEMode = BLEMode.DISABLED
+    # Node transport (App Link plan section 2). Defaults keep an older ble_service working.
+    transport: str = "ble"
+    peer: str | None = None
+    stop_reason: str | None = None
+    stop_detail: str | None = None
+    awaiting_credentials: bool = False
+
+    def transport_fields(self) -> dict[str, Any]:
+        """The five additive transport keys of every outgoing status frame."""
+        return {
+            "transport": self.transport,
+            "peer": self.peer,
+            "stop_reason": self.stop_reason,
+            "stop_detail": self.stop_detail,
+            "awaiting_credentials": self.awaiting_credentials,
+        }
 
 
 class BLEClientBase(ABC):

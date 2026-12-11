@@ -270,7 +270,7 @@ async def _test_early_notifications_buffered(record: Record) -> None:
 async def _test_disconnect_callback_once(record: Record) -> None:
     ad = _make()
     calls: list[int] = []
-    ad._disconnect_callback = lambda: calls.append(1)
+    ad._disconnect_callback = lambda _info: calls.append(1)
     await ad.ensure_connected(MAC)
     cl = FakeBleakClient.instances[-1]
     assert cl.disconnected_callback is not None
@@ -285,7 +285,7 @@ async def _test_own_disconnect_does_not_fire_callback(record: Record) -> None:
     # lets the callback fire when our own disconnect() drops the client.
     ad = _make()
     calls: list[int] = []
-    ad._disconnect_callback = lambda: calls.append(1)
+    ad._disconnect_callback = lambda _info: calls.append(1)
     await ad.ensure_connected(MAC)
     cl = FakeBleakClient.instances[-1]
 
@@ -336,7 +336,7 @@ async def _test_disconnect_before_start_notify_runs_on_loop(record: Record) -> N
     # handler (task cancel, callbacks) on the foreign thread.
     ad = _make()
     seen: list[int] = []
-    ad._disconnect_callback = lambda: seen.append(threading.get_ident())
+    ad._disconnect_callback = lambda _info: seen.append(threading.get_ident())
     ok_connect = await ad.connect(MAC, max_retries=1)
     cl = FakeBleakClient.instances[-1]
     assert cl.disconnected_callback is not None
@@ -425,7 +425,7 @@ async def _test_write_serialised_with_a0_gap(record: Record) -> None:
 async def _test_write_error_fires_disconnect(record: Record) -> None:
     ad = _make()
     calls: list[int] = []
-    ad._disconnect_callback = lambda: calls.append(1)
+    ad._disconnect_callback = lambda _info: calls.append(1)
     await ad.ensure_connected(MAC)
     cl = FakeBleakClient.instances[-1]
     cl.write_error = RuntimeError("Not connected")
@@ -440,7 +440,7 @@ async def _test_write_error_fires_disconnect(record: Record) -> None:
 
     ad2 = _make()
     calls2: list[int] = []
-    ad2._disconnect_callback = lambda: calls2.append(1)
+    ad2._disconnect_callback = lambda _info: calls2.append(1)
     await ad2.ensure_connected(MAC)
     FakeBleakClient.instances[-1].write_error = RuntimeError("GATT busy")
     wrote2 = await ad2.write(b"\x03\xa0hi")

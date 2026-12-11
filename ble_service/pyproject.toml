@@ -1,6 +1,6 @@
 [project]
 name = "mcapp-ble-service"
-version = "2.1.29"
+version = "2.1.30"
 description = "Remote BLE service for McApp MeshCom gateway"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,9 @@ dependencies = [
     # CoreBluetooth backend (macOS dev/test host only); Linux uses BlueZ via dbus-next.
     "bleak>=0.22; sys_platform == 'darwin'",
     "pydantic>=2.0.0",
+    # App Link client (WebSocket to the node, port 8002); imported lazily by
+    # ble_adapter_applink.py, so a BLE-only process never loads it.
+    "websockets>=15.0",
 ]
 
 [project.optional-dependencies]

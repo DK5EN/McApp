@@ -8,7 +8,7 @@ from .ble_types import BleBackend
 
 
 def create_backend(kind: str | None = None, **kwargs: Any) -> BleBackend:
-    """Return a backend for `kind` (`bluez` | `bleak`).
+    """Return a backend for `kind` (`bluez` | `bleak` | `applink`).
 
     Default: `BLE_BACKEND` env, else `bleak` on macOS and `bluez` elsewhere. The chosen
     module is imported lazily, so a Pi never imports bleak and a Mac never dbus_next.
@@ -24,4 +24,8 @@ def create_backend(kind: str | None = None, **kwargs: Any) -> BleBackend:
         from .ble_adapter import BLEAdapter  # noqa: PLC0415 - lazy by design
 
         return BLEAdapter(**kwargs)
-    raise ValueError(f"unknown BLE backend {kind!r}: expected 'bluez' or 'bleak'")
+    if chosen == "applink":
+        from .ble_adapter_applink import ApplinkAdapter  # noqa: PLC0415 - lazy by design
+
+        return ApplinkAdapter(**kwargs)
+    raise ValueError(f"unknown BLE backend {kind!r}: expected 'bluez', 'bleak' or 'applink'")

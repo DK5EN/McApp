@@ -1082,6 +1082,20 @@ class MigrationsMixin(StorageBase):
                     logger.info("Migration v%d → v46: dropped messages.category", current_version)
                     _set_schema_version(conn, 46)
 
+                if current_version < 47:  # noqa: PLR2004 - schema migration step
+                    # App Link: the node's password, SecretBox-encrypted, one row.
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS applink_credentials (
+                            id INTEGER PRIMARY KEY CHECK (id = 1),
+                            password_enc TEXT NOT NULL,
+                            updated_at INTEGER NOT NULL
+                        )
+                        """
+                    )
+                    logger.info("Migration v%d → v47: created applink_credentials", current_version)
+                    _set_schema_version(conn, 47)
+
         await asyncio.to_thread(_init_db)
 
         # Initialize bucket accumulators from existing signal_log

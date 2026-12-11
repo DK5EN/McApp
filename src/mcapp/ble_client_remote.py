@@ -28,6 +28,8 @@ from .ble_client import (
     BLEStatus,
     ConnectionState,
 )
+from .ble_client_applink import ApplinkClientMixin
+from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
 from .util import now_ms
 from .wire_log import WireLog
@@ -71,14 +73,6 @@ CONNECT_REQUEST_TIMEOUT_S = 40.0
 # ⚠ must exceed ble_service's SSE_PING_INTERVAL_S (30.0) or the client times out first.
 SSE_READ_TIMEOUT_S = 90.0
 
-# SSE `status` event `state` values and 409-response `reason` values (BLE-10).
-# Mirrored (not imported — ble_service is a separate process) from
-# ble_service/src/main.py's STATUS_*/REASON_* constants. Documented in
-# ble_service/README.md's "Status/reason wire vocabulary" section. ⚠ these
-# must stay byte-identical to ble_service's copies — changing one side without
-# the other is a wire-format break.
-STATUS_RECONNECTING = "reconnecting"
-STATUS_RECONNECT_EXHAUSTED = "reconnect_exhausted"
 
 # `error_code` values ble_service's /api/ble/ensure_connected can return on
 # EnsureConnectedResponse (Wave B). Mirrored (not imported) from
@@ -185,7 +179,7 @@ def _log_ble_wire(data: str) -> None:
     _wire_log.log("rx", "ble", payload)
 
 
-class BLEClientRemote(BLEClientBase):
+class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
     """
     Remote BLE client using HTTP/SSE.
 
@@ -308,7 +302,8 @@ class BLEClientRemote(BLEClientBase):
                                 f"Cannot scan: reconnecting to {dev} (attempt {attempt_no}/{max_a})"
                             )
                     else:
-                        error_msg = str(detail)
+                        # A plain-string detail is a machine code (`applink_active`).
+                        reason = error_msg = str(detail)
                     raise BLEServiceError(
                         f"API error ({response.status_code}): {error_msg}",
                         status_code=response.status_code,
@@ -335,31 +330,6 @@ class BLEClientRemote(BLEClientBase):
             else:
                 return response_data
         raise RuntimeError("BLE service busy after retries")
-
-    async def _publish_status(
-        self, command: str, result: str, msg: str, *, error_code: str | None = None
-    ) -> None:
-        """Publish BLE status through message router.
-
-        `error_code` (Wave B) is an ADDED field on the existing `result:
-        "error"` frame, not a new `result` value: an old frontend keeps its
-        hard-error handling unchanged and just ignores the extra field. Only
-        set for the `/api/ble/ensure_connected` failure path today, so it is
-        omitted (not sent as null) rather than always present, keeping every
-        other caller's frame byte-identical to before.
-        """
-        if self.message_router:
-            payload: dict[str, Any] = {
-                "src_type": "BLE",
-                "TYP": "blueZ",
-                "command": command,
-                "result": result,
-                "msg": msg,
-                "timestamp": now_ms(),
-            }
-            if error_code is not None:
-                payload["error_code"] = error_code
-            await self.message_router.publish("ble", "ble_status", payload)
 
     async def scan(
         self,
@@ -388,16 +358,12 @@ class BLEClientRemote(BLEClientBase):
             await self._publish_status("scan BLE result", "ok", f"Found {len(devices)} devices")
 
         except BLEServiceError as e:
-            msg = str(e)
+            msg, code = str(e), None
             logger.exception("Scan error: %s", msg)
-            # Produce a user-friendly message for reconnect-blocked scans (BLE-13:
-            # branch on the typed status_code/reason fields, not string-sniffing).
+            # User-friendly text for a refused scan (BLE-13: typed status_code/reason).
             if e.reason == STATUS_RECONNECTING or e.status_code == HTTPStatus.CONFLICT:
-                msg = (
-                    "Cannot scan: the backend is reconnecting to the device. "
-                    "Wait for reconnect to finish or cancel it first."
-                )
-            await self._publish_status("scan BLE result", "error", msg)
+                msg, code = self._scan_refusal(e)
+            await self._publish_status("scan BLE result", "error", msg, error_code=code)
             return []
         except Exception as e:
             logger.exception("Scan error")
@@ -456,88 +422,6 @@ class BLEClientRemote(BLEClientBase):
 
         else:
             return success
-
-    async def ensure_connected(self, mac: str, pin: int | None = None) -> dict[str, Any]:
-        """Connect via ble_service's implicit-pairing composite (Wave B).
-
-        Not part of `BLEClientBase` -- `ble_client.py`/`ble_client_disabled.py`
-        are out of scope this wave, so this is a `BLEClientRemote`-only
-        addition. `sse_routes/deploy.py`'s forwarding route already guards
-        with `hasattr(ble, "ensure_connected")` (same pattern as
-        `set_ble_pin`), so BLE-disabled mode degrades to a clean 503 instead
-        of an AttributeError.
-
-        Unlike `connect()`, this folds an optional PIN into the SAME request
-        instead of needing a separate `set_ble_pin()` call first, and
-        forwards ble_service's machine-readable `error_code`
-        (device_not_found/connect_failed/pair_failed/gatt_failed/
-        pin_required/timeout, or the locally-synthesized `ERROR_CODE_BUSY`
-        for a 409) unchanged to the caller -- ultimately the
-        `/api/ble/ensure_connected` route in `sse_routes/deploy.py`, and from
-        there Wave C's frontend.
-
-        Deliberately has no CONNECTING-state/cooldown guard like `connect()`:
-        ble_service's own `is_busy` check already answers synchronously
-        (surfaced here as a 409 -> "busy"), and a cooldown would block the
-        exact case `pin_required` exists to serve -- the user immediately
-        retrying with the correct PIN.
-
-        Returns a dict (not a bare bool like `connect()`) so the caller can
-        see `error_code`, not just success/failure.
-        """
-        payload: dict[str, Any] = {"device_address": mac}
-        if pin is not None:
-            payload["pin"] = pin
-
-        self._status.state = ConnectionState.CONNECTING
-        await self._publish_status("connect BLE", "info", f"Connecting to {mac}...")
-
-        try:
-            response = await self._request(
-                "POST",
-                "/api/ble/ensure_connected",
-                payload,
-                retries=0,  # ble_service answers "busy" synchronously; don't retry 409 here
-                request_timeout=CONNECT_REQUEST_TIMEOUT_S,
-            )
-        except BLEServiceError as e:
-            busy = e.status_code == HTTPStatus.CONFLICT
-            message = (
-                "Cannot connect: another BLE operation is already in progress" if busy else str(e)
-            )
-            error_code = ERROR_CODE_BUSY if busy else None
-            logger.warning("ensure_connected error: %s", message)
-            self._status.state = ConnectionState.ERROR
-            self._status.error = message
-            await self._publish_status(
-                "connect BLE result", "error", message, error_code=error_code
-            )
-            return {"success": False, "message": message, "error_code": error_code}
-        except Exception as e:
-            logger.exception("ensure_connected error")
-            self._status.state = ConnectionState.ERROR
-            self._status.error = str(e)
-            await self._publish_status("connect BLE result", "error", str(e))
-            return {"success": False, "message": str(e), "error_code": None}
-
-        success = cast(bool, response.get("success", False))
-        message = cast(str, response.get("message", ""))
-        error_code = cast("str | None", response.get("error_code"))
-
-        if success:
-            self._status.state = ConnectionState.CONNECTED
-            self._status.device_address = mac
-            self._last_connect_attempt = 0
-            await self._publish_status("connect BLE result", "ok", f"Connected to {mac}")
-            self._arm_ble_register_reconciler(reason="BLEClientRemote.ensure_connected succeeded")
-        else:
-            self._status.state = ConnectionState.ERROR
-            self._status.error = message or "Connection failed"
-            await self._publish_status(
-                "connect BLE result", "error", self._status.error, error_code=error_code
-            )
-
-        return {"success": success, "message": message, "error_code": error_code}
 
     async def disconnect(self) -> bool:
         """Disconnect via remote service"""
@@ -707,13 +591,15 @@ class BLEClientRemote(BLEClientBase):
         logger.info("Starting remote BLE client -> %s", self.remote_url)
         self._running = True
 
-        # Check connection to remote service
+        # Check the service; DISABLED (App Link only) makes ble_service optional: one quick try.
+        quick = self._status.mode == BLEMode.DISABLED
         try:
             await self._ensure_client()
             status = await self._request(
-                "GET", "/api/ble/status", retries=STARTUP_STATUS_RETRIES, quiet=True
+                "GET", "/api/ble/status", retries=0 if quick else STARTUP_STATUS_RETRIES, quiet=True
             )
             logger.info("Remote service status: %s", status.get("state", "unknown"))
+            self._apply_transport_fields(status)
 
             # Update local status based on remote
             if status.get("connected"):
@@ -723,10 +609,11 @@ class BLEClientRemote(BLEClientBase):
                 self._status.state = ConnectionState.DISCONNECTED
 
         except Exception as e:
-            logger.warning("Remote BLE service not ready yet: %s (SSE loop will retry)", e)
-            await self._publish_status(
-                "remote connect", "error", f"Cannot reach BLE service at {self.remote_url}: {e}"
-            )
+            self._log_unreachable("Remote BLE service not ready yet: %s (SSE loop will retry)", e)
+            if not quick:
+                await self._publish_status(
+                    "remote connect", "error", f"Cannot reach BLE service at {self.remote_url}: {e}"
+                )
 
         # Always start SSE notification stream — it has its own reconnection logic
         self._sse_task = asyncio.create_task(self._sse_loop())
@@ -735,6 +622,7 @@ class BLEClientRemote(BLEClientBase):
         """Stop the remote BLE client"""
         logger.info("Stopping remote BLE client")
         self._running = False
+        await self._cancel_credentials_task()
 
         # Stop SSE task
         if self._sse_task and not self._sse_task.done():
@@ -757,7 +645,7 @@ class BLEClientRemote(BLEClientBase):
 
         while self._running:
             try:
-                logger.info("Connecting to SSE stream: %s", url)
+                self._log_unreachable("Connecting to SSE stream: %s", url, level=logging.INFO)
 
                 async with (
                     httpx.AsyncClient(
@@ -798,7 +686,7 @@ class BLEClientRemote(BLEClientBase):
             except Exception as e:
                 if self._running:
                     await self._announce_link_lost_after_grace()
-                    logger.warning(
+                    self._log_unreachable(
                         "SSE connection error: %s, reconnecting in %ds...", e, self._sse_backoff
                     )
                     await asyncio.sleep(self._sse_backoff)
@@ -1194,159 +1082,6 @@ class BLEClientRemote(BLEClientBase):
         _drop_notification("binary dispatcher returned None", notification)
         return None
 
-    async def _handle_connected_transition(
-        self, old_state: ConnectionState, status: dict[str, Any]
-    ) -> None:
-        """Shared handling for every `_handle_status` transition that lands
-        on CONNECTED, regardless of what state preceded it -- split out of
-        `_handle_status` purely to keep that method's branch count under
-        ruff's ceiling; there is no other caller.
-
-        Device identity fields are refreshed unconditionally: the old code
-        only did this on the DISCONNECTED->CONNECTED path, which meant the
-        far more common CONNECTING->CONNECTED transition (see the caller's
-        comment) left `device_address`/`device_name` stale until some LATER
-        event happened to refresh them.
-
-        The publish stays special-cased to DISCONNECTED->CONNECTED
-        ("BLE auto-reconnected") -- every other predecessor state
-        (CONNECTING, ERROR, DISCONNECTING) already got its own status frame
-        on the way there (STATUS_RECONNECTING's "reconnecting BLE", or the
-        error/disconnect frames above), so publishing a second "connected"
-        frame here would be a duplicate, not new information. The ARM,
-        however, is unconditional: whichever state preceded CONNECTED, the
-        node just went through (or resumed) a hello handshake and may have a
-        register set to (re-)deliver.
-        """
-        self._status.device_address = status.get("device_address")
-        self._status.device_name = status.get("device_name")
-        if old_state == ConnectionState.DISCONNECTED:
-            logger.info("BLE auto-reconnected (remote service restored connection)")
-            await self._publish_status("connect BLE result", "ok", "BLE auto-reconnected")
-        else:
-            logger.info(
-                "BLE remote state changed: %s -> %s",
-                old_state.value,
-                ConnectionState.CONNECTED.value,
-            )
-        # THE 2026-08-21 regression scenario and its fleet-real cousin: this
-        # transition is OBSERVED, not mcapp-initiated -- ble_service
-        # reconnected on its own (auto-reconnect logic, or a restart racing
-        # ours) and told us only via this SSE status event. Nothing else in
-        # this client schedules a sweep for that case:
-        # `connect()`/`ensure_connected()` are not on the call stack, and
-        # `_rehydrate_after_sse_recovery` only fires when THIS client
-        # published the loss first (`_sse_lost_published`), which a link
-        # that came back on ble_service's own initiative never set.
-        # ble_service always hellos on its own connect, so the burst window
-        # applies the same as any other fresh connect.
-        self._arm_ble_register_reconciler(reason="observed BLE reconnect (SSE status)")
-
-    async def _handle_status(self, data: str) -> None:
-        """Handle SSE status update"""
-        try:
-            status: dict[str, Any] = json.loads(data)
-            old_state = self._status.state
-            state_str = status.get("state", "disconnected")
-
-            # --- Reconnecting: BLE service is retrying connection ---
-            if state_str == STATUS_RECONNECTING:
-                self._status.state = ConnectionState.CONNECTING
-                attempt = status.get("attempt", 0)
-                max_attempts = status.get("max_attempts", 4)
-                device_name = status.get("device_name", "")
-                logger.info(
-                    "BLE reconnecting: attempt %d/%d to %s", attempt, max_attempts, device_name
-                )
-                if self.message_router:
-                    await self.message_router.publish(
-                        "ble",
-                        "ble_status",
-                        {
-                            "src_type": "BLE",
-                            "TYP": "blueZ",
-                            "command": "reconnecting BLE",
-                            "result": "info",
-                            "msg": f"Reconnecting to {device_name} ({attempt}/{max_attempts})",
-                            "attempt": attempt,
-                            "max_attempts": max_attempts,
-                            "device_name": device_name,
-                            "device_address": status.get("device_address", ""),
-                            "next_retry_in": status.get("next_retry_in", 0),
-                            "timestamp": now_ms(),
-                        },
-                    )
-                return
-
-            # --- Reconnect exhausted: all retry attempts failed ---
-            if state_str == STATUS_RECONNECT_EXHAUSTED:
-                self._status.state = ConnectionState.ERROR
-                device_name = status.get("device_name", "")
-                attempts = status.get("attempts", 4)
-                self._status.error = f"Reconnect failed after {attempts} attempts"
-                logger.warning("BLE reconnect exhausted: %d attempts to %s", attempts, device_name)
-                if self.message_router:
-                    await self.message_router.publish(
-                        "ble",
-                        "ble_status",
-                        {
-                            "src_type": "BLE",
-                            "TYP": "blueZ",
-                            "command": "reconnect_exhausted BLE",
-                            "result": "error",
-                            "msg": f"Reconnect to {device_name} failed after {attempts} attempts",
-                            "attempts": attempts,
-                            "device_name": device_name,
-                            "device_address": status.get("device_address", ""),
-                            "timestamp": now_ms(),
-                        },
-                    )
-                return
-
-            # --- Standard state transitions ---
-            new_state = ConnectionState.from_wire(state_str)
-            self._status.state = new_state
-
-            if old_state != new_state:
-                if new_state == ConnectionState.DISCONNECTED:
-                    reason = status.get("reason", "unknown")
-                    logger.info(
-                        "BLE remote disconnected (was %s, reason: %s)", old_state.value, reason
-                    )
-                    # Don't publish "lost" if this is a user-initiated cancel
-                    if reason == "reconnect_cancelled":
-                        await self._publish_status("disconnect BLE", "ok", "Reconnect cancelled")
-                    else:
-                        await self._publish_status(
-                            "disconnect BLE", "lost", "BLE connection lost (device reboot)"
-                        )
-                elif new_state == ConnectionState.CONNECTED:
-                    # ANY transition to CONNECTED arms the reconciler, not
-                    # just the DISCONNECTED->CONNECTED one (advisor rework
-                    # R1a): ble_service pushes `reconnecting` (-> CONNECTING
-                    # here, see the STATUS_RECONNECTING arm above) BEFORE
-                    # `connected` on EVERY connect ladder -- verified against
-                    # ble_service's own connect code and the live 2026-08-21
-                    # journal, which logged
-                    # disconnected->connecting->connected. So
-                    # CONNECTING->CONNECTED, not DISCONNECTED->CONNECTED, is
-                    # the transition that actually fires on the fleet; a
-                    # version that only armed on the latter (as this used to)
-                    # armed nothing on the path that matters. See
-                    # `_handle_connected_transition` for what "arm" means
-                    # here and why the two prior states get different
-                    # logging but the same arm.
-                    await self._handle_connected_transition(old_state, status)
-                else:
-                    logger.info(
-                        "BLE remote state changed: %s -> %s", old_state.value, new_state.value
-                    )
-            else:
-                logger.debug("Remote status update: %s (unchanged)", state_str)
-
-        except Exception as e:
-            logger.warning("Status update error: %s", e)
-
     @property
     def is_connected(self) -> bool:
         """Check connection status from cached state"""
@@ -1356,6 +1091,7 @@ class BLEClientRemote(BLEClientBase):
         """Refresh status from remote service"""
         try:
             response = await self._request("GET", "/api/ble/status")
+            self._apply_transport_fields(response)
 
             if response.get("connected"):
                 self._status.state = ConnectionState.CONNECTED

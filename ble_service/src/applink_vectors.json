@@ -1,0 +1,35 @@
+{
+  "_provenance": "Login MAC vectors for App Link (firmware contract docs/applink-api-contract.md 3.1). Vector 'firmware_secret_seq' is copied verbatim from MeshCom-Firmware test/test_applink_auth/test_applink_auth.cpp test_mac_vector (fork-dev 65c64344); the others were computed with Python hmac and cross-checked against that vector. MAC = HMAC-SHA256(key = password without trailing spaces, msg = b'MCAPPLINK1' + 16 raw nonce bytes), lower-case hex.",
+  "mac_vectors": [
+    {
+      "name": "firmware_secret_seq",
+      "password": "secret",
+      "nonce": "000102030405060708090a0b0c0d0e0f",
+      "mac": "d9682ef87ae8fab2245f1e213ad150c0c66f4d4eeae96883339c22f3f1e9a4c0"
+    },
+    {
+      "name": "trailing_spaces_stripped",
+      "password": "secret    ",
+      "nonce": "000102030405060708090a0b0c0d0e0f",
+      "mac": "d9682ef87ae8fab2245f1e213ad150c0c66f4d4eeae96883339c22f3f1e9a4c0"
+    },
+    {
+      "name": "max_len_14",
+      "password": "Ab3dE6gH9jK2mN",
+      "nonce": "ffffffffffffffffffffffffffffffff",
+      "mac": "696459412e488a9f7e5e5c25a249834512f42fcbcd8430ebe7800c02f372cf59"
+    },
+    {
+      "name": "inner_space_kept",
+      "password": "my pass",
+      "nonce": "000102030405060708090a0b0c0d0e0f",
+      "mac": "3e897561b01f99285f6d84aa14566bee0302df79af910387e3ad9073485d32fb"
+    }
+  ],
+  "password_refused": [
+    "",
+    "      ",
+    "Ab3dE6gH9jK2mNx"
+  ],
+  "challenge_example": "{\"t\":\"chal\",\"v\":2,\"nonce\":\"000102030405060708090a0b0c0d0e0f\",\"call\":\"DK5EN-1\",\"fw\":\"4.35a.11.21\",\"hw\":\"HELTEC_V3\"}"
+}

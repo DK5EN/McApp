@@ -22,8 +22,15 @@ from typing import Any
 
 from . import node_tz
 from .ble_types import (
+    _BLE_MTU_LIMIT,
+    _FRAME_LENGTH_PREFIX_MAX,
     _FRAME_TYPE_BYTE_INDEX,
+    _INNER_LENGTH_BYTE_MAX,
+    _MAX_CALLSIGN_LEN,
+    _MAX_SSID_LEN,
+    _MAX_WIFI_PASSWORD_LEN,
     A0_MIN_GAP_S,
+    DISCONNECT_LOST,
     DST_CHECK_INTERVAL_S,
     KEEPALIVE_INTERVAL_S,
     NODE_TZ_PROBE_TIMEOUT_S,
@@ -36,33 +43,10 @@ from .ble_types import (
     WRITE_TIMEOUT_S,
     BLEStatus,
     ConnectionState,
+    DisconnectInfo,
     MsgType,
     _frame,
 )
-
-# Firmware storage bound, not an arbitrary MCProxy choice: `node_call` is a
-# fixed `char[10]` on every platform (nrf52/WisBlock-API.h, esp32/esp32_flash.h)
-# and is filled via `snprintf(..., sizeof(node_call), ...)`, so anything past 9
-# characters is silently truncated in flash rather than rejected. The old
-# value here (15) was looser than that real ceiling -- a 10-15 char callsign
-# would have been accepted here only to come back truncated from the device.
-_MAX_CALLSIGN_LEN = 9
-_BLE_MTU_LIMIT = 247
-_MAX_SSID_LEN = 32
-_MAX_WIFI_PASSWORD_LEN = 63
-# The wire format's inner length-prefix byte (set_callsign, set_wifi) is a
-# single unsigned byte -- this is the hard ceiling that field can express,
-# independent of any single field's own MTU/firmware-storage bound.
-_INNER_LENGTH_BYTE_MAX = 0xFF
-# `_frame()`'s length prefix is a SINGLE byte: length = len(payload) + 2 must
-# fit in it, i.e. the largest value `int.to_bytes(1, "big")` can represent.
-# This is a different, larger boundary than `_BLE_MTU_LIMIT` (247) -- that one
-# is a real ATT-MTU-derived cap enforced only for set_callsign/set_wifi; this
-# one is the hard ceiling the wire framing itself cannot exceed no matter what
-# the negotiated MTU is. Exceeding it used to raise a bare `OverflowError`
-# from deep inside `int.to_bytes()`, with no indication at the call site of
-# what went wrong -- see `BLEAdapter.send_command`'s length pre-check.
-_FRAME_LENGTH_PREFIX_MAX = 255
 
 # ACK attribution opt-in (firmware proposal docs/ack-wer-hat-quittiert.md
 # §5.5): the node's "first ACK only" gate falls only while this session flag
@@ -115,7 +99,7 @@ class BleSessionBase:
         self._dst_check_task: asyncio.Task[None] | None = None
         self._last_utc_offset: float | None = None
         self._connected_mac: str | None = None
-        self._disconnect_callback: Callable[[], None] | None = None
+        self._disconnect_callback: Callable[[DisconnectInfo], None] | None = None
 
     # -- transport hooks ----------------------------------------------------
 
@@ -188,8 +172,8 @@ class BleSessionBase:
                     self._last_a0_write_monotonic = time.monotonic()
                 return True
 
-    def _on_disconnect_detected(self) -> None:
-        """Handle unexpected disconnect (write failure or D-Bus signal)"""
+    def _on_disconnect_detected(self, info: DisconnectInfo = DISCONNECT_LOST) -> None:
+        """Handle unexpected disconnect (write failure, D-Bus signal, App Link close)"""
         if self._status.state == ConnectionState.DISCONNECTED:
             return  # Already handled
         logger.warning("Disconnect detected, updating state")
@@ -210,7 +194,7 @@ class BleSessionBase:
 
         if self._disconnect_callback:
             try:
-                self._disconnect_callback()
+                self._disconnect_callback(info)
             except Exception:
                 logger.exception("Disconnect callback error")
 

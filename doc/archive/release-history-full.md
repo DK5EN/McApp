@@ -5,6 +5,37 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.29 (2026-12-06)
+
+**Board names for the newest MeshCom hardware.** Nodes with hardware IDs 59 to 64 showed only their
+number in the station lists, the map popups, the chat and the RF monitor. They now show the board
+name, including the three IDs the MeshCom firmware assigned on 2026-12-06.
+
+> Update from the Update page as usual. No schema change (stays 46), `SYSTEM_EPOCH` stays at 10, no
+> re-sort of stored messages.
+
+### Highlights
+
+- **New hardware names.** 59 ESP32 LoRaPRS E22, 60 ESP32 LoRaPRS RA01, 61 T-Watch S3 (all three were
+  already on the air), and the newly assigned 62 FakeTec v4, 63 Ebyte EoRa-S3 and 64 KFR-LR2012-V1.
+- **Current dependencies** in the backend and the webapp.
+
+### Backend (MCProxy)
+
+- Dependencies refreshed (cryptography 51, uvicorn 0.55, idna, regex).
+- The release gate now also limits file length (warn above 400 lines, fail above 600) and syncs every
+  workspace package, so a fresh checkout can run it.
+
+### Frontend (webapp)
+
+- The hardware name table moved into its own module and gained IDs 59 to 64.
+- Dependencies refreshed (Vue 3.5.47, MapLibre GL 6.21, Vite 8.4.1, the on-device AI runtime
+  `@litert-lm/core` 0.20).
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
+
 ## v2.1.28 (2026-11-26)
 
 **Bot answers to your commands show up again.** In v2.1.27, replies to `!time`, `!help`, `!mheard`,

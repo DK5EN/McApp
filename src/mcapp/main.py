@@ -16,9 +16,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .applink_service import ApplinkService
+
 # BLE client abstraction - supports local, remote, and disabled modes
-from .ble_client import BLEMode, ConnectionState, create_ble_client
+from .ble_client import BLEMode, ConnectionState
 from .ble_client_remote import register_replay_active, set_wire_log
+from .ble_setup import setup_ble_client
 from .commands import create_command_handler
 from .commands.constants import CALLSIGN_STRICT_RE
 from .commands.parsing import (
@@ -70,6 +73,13 @@ from .classifier import Classifier
 from .classifier.types import SSEEvent
 from .classifier_contract import contract_id, load_engine
 from .internet_feed import IdentityInputs, InternetFeedService
+from .internet_feed_identity import (
+    ble_expected,
+    choose_identity_mac,
+    node_call_from_registers,
+    remember_ble_identity,
+    stored_ble_identity,
+)
 from .internet_feed_types import POSITIONS_EVENT, WWW_MESSAGE_TOPIC
 from .internet_positions import InternetPositionCache
 from .node_admin_service import NodeAdminService
@@ -2840,11 +2850,16 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     )
     storage_handler.reply_hook = node_admin_service.on_reply
     await node_admin_service.start()
+    # App Link node password: encrypted at rest, pushed to ble_service on its request.
+    applink_service = ApplinkService(
+        storage=storage_handler,
+        secret_box=secret_box,
+        ble_client_getter=lambda: message_router.get_protocol("ble_client"),
+    )
 
     # Internet feed (meshmap box feed, doc/plans/2026-10-11_1005-internet-feed-concept.md):
-    # always constructed, inert until enabled in Settings > Internet. Same lazy
-    # SSE lookup as Node Admin; the identity is rebuilt from the live BLE state on
-    # every check-in.
+    # always constructed, inert until enabled in Settings > Internet. Same lazy SSE
+    # lookup as Node Admin; the identity is rebuilt from the live BLE state per check-in.
     async def _internet_feed_emit(event: str, payload: dict[str, Any]) -> None:
         if sse_manager is not None:
             await sse_manager.broadcast_event(event, payload)
@@ -2852,11 +2867,15 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     def _internet_feed_identity() -> IdentityInputs:
         connected = ble_client is not None and _ble_connected(ble_client)
         status = getattr(ble_client, "status", None) if connected else None
+        call = node_call_from_registers(message_router.cached_ble_registers)
+        transport = getattr(status, "transport", "ble")
+        peer = getattr(status, "peer", None) or getattr(status, "device_address", None)
+        remember_ble_identity(transport, peer, call)
         return IdentityInputs(
             registers=dict(message_router.cached_ble_registers),
             ble_connected=connected,
-            ble_expected=ble_mode != BLEMode.DISABLED,
-            ble_mac=getattr(status, "device_address", None),
+            ble_expected=ble_expected(ble_mode != BLEMode.DISABLED, ble_client),
+            ble_mac=choose_identity_mac(transport, peer, call, stored_ble_identity()),
             my_callsign=message_router.my_callsign or "",
             mcapp_version=VERSION,
         )
@@ -3008,6 +3027,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
             sse_manager.node_console = node_console
             sse_manager.qrz_service = qrz_service
             sse_manager.node_admin_service = node_admin_service
+            sse_manager.applink_service = applink_service
             sse_manager.node_admin_allowed_origins = list(cfg.node_admin.allowed_origins)
             sse_manager.internet_feed_service = internet_feed_service
             sse_manager.telemetry_fill_service = telemetry_fill_service
@@ -3026,57 +3046,10 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     # ensuring the health check finds port 1799 listening promptly.
     await udp_handler.start_listening()
 
-    # BLE Client (remote or disabled mode)
-    ble_client = None
-    try:
-        ble_mode = BLEMode(cfg.ble.mode)
-    except ValueError:
-        logger.warning("Invalid BLE mode '%s', defaulting to 'disabled'", cfg.ble.mode)
-        ble_mode = BLEMode.DISABLED
-
-    logger.info("BLE mode: %s", ble_mode.value)
-
-    if ble_mode != BLEMode.DISABLED:
-        try:
-            ble_url = os.getenv("MCAPP_BLE_URL", BLE_SERVICE_URL)
-            ble_client = await create_ble_client(
-                mode=ble_mode,
-                remote_url=ble_url if ble_mode == BLEMode.REMOTE else None,
-                api_key=cfg.ble.api_key if ble_mode == BLEMode.REMOTE else None,
-                message_router=message_router,
-            )
-            message_router.register_protocol("ble_client", ble_client)
-            await ble_client.start()
-            # Closes the cold-start GPS gap: if ble_service already held a
-            # connection from before this restart, no-op otherwise. See
-            # requery_reused_ble_connection's docstring.
-            await message_router.requery_reused_ble_connection()
-        except Exception:
-            logger.exception("Failed to initialize BLE client")
-            logger.info("Falling back to disabled BLE mode")
-            ble_mode = BLEMode.DISABLED
-            ble_client = await create_ble_client(
-                mode=BLEMode.DISABLED,
-                message_router=message_router,
-            )
-            # Re-register: the failed remote client may already be registered from
-            # above, and leaving it there means every BLE command keeps routing to a
-            # dead client while ctx.ble_client points at this stub — two sources of
-            # truth, and _shutdown_services would call the stub's no-op stop().
-            message_router.register_protocol("ble_client", ble_client)
-            await ble_client.start()
-    else:
-        # Create disabled stub
-        ble_client = await create_ble_client(
-            mode=BLEMode.DISABLED,
-            message_router=message_router,
-        )
-        # Must be registered like the remote client: MessageRouter._get_ble_client()
-        # resolves through the protocol registry, so without this every BLE route and
-        # command silently no-ops in `disabled` mode instead of getting the stub's
-        # "BLE disabled" status event — the null object's entire purpose.
-        message_router.register_protocol("ble_client", ble_client)
-        await ble_client.start()
+    # BLE Client (remote, or disabled with ble_service probed for App Link)
+    ble_client, ble_mode = await setup_ble_client(
+        cfg, message_router, on_awaiting_credentials=applink_service.push_to_ble_service
+    )
 
     # Start SSE server if enabled
     if sse_manager:

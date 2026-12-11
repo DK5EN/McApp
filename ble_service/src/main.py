@@ -10,7 +10,6 @@ import base64
 import json
 import logging
 import os
-import re
 import secrets
 import sys
 import time
@@ -18,33 +17,70 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
-from .ble_backend import create_backend
-from .ble_session import BleSessionBase
+from .applink_routes import CredentialStore, build_applink_router
+from .ble_models import (
+    _BLE_PIN_MAX,
+    _BLE_PIN_MIN,
+    ConnectRequest,
+    DeviceResponse,
+    EnsureConnectedResponse,
+    EnsureConnectRequest,
+    RegisterCacheResponse,
+    ResultResponse,
+    ScanResponse,
+    SendRequest,
+    SetPinRequest,
+    StatusResponse,
+)
+from .ble_state import (  # noqa: F401  # re-exported: tests and callers use ble_main.<name>
+    _DEFAULT_STATE_FILE,
+    _UUID_RE,
+    BLE_STATE_FILE,
+    _address_kind_of,
+    _clear_ble_state,
+    _load_ble_pin,
+    _load_stopped_reason,
+    _load_transport,
+    _read_ble_state_file,
+    _save_ble_pin,
+    _save_ble_state,
+    _update_ble_state,
+)
+from .ble_state import _load_ble_state as _load_ble_state_for
 from .ble_types import (
-    DEVICE_NOT_FOUND_MSG,
+    DISCONNECT_LOST,
     MESHCOM_NAME_PREFIX,
-    BackendUnsupportedError,
     BleBackend,
     ConnectionState,
-    EnsureConnectedResult,
+    DisconnectInfo,
     build_hello_bytes,
+)
+from .config_routes import build_config_router, build_node_router
+from .register_json import (
+    _json_frame_looks_truncated,
+    _repair_truncated_json_object,
+    _typ_hint,
+)
+from .transport_manager import (
+    ERROR_CODE_CONNECT_FAILED,
+    StopTarget,
+    TransportKind,
+    TransportManager,
+    error_code_for_result,
+    pop_last_disconnect,
+    raise_if_busy,
 )
 from .weblite import CORSMiddleware, Depends, FastAPI, Header, HTTPException, Query
 
-_BLE_PIN_MIN = 100_000
-_BLE_PIN_MAX = 999_999
 NOTIFICATION_QUEUE_SIZE = 1000
 ACTIVITY_LOG_SIZE = 50
 RECONNECT_DELAYS_S = (5, 10, 20, 60)
 SSE_PING_INTERVAL_S = 30.0  # ⚠ client (ble_client_remote.py SSE_READ_TIMEOUT_S) must exceed this
 POST_CONNECT_SETTLE_S = 1.0
-INTER_MESSAGE_DELAY_S = 0.2
 # Observed live on mcapp.local, 2026-08-21: after a deploy, the node's
 # post-hello 0x44 config register burst (the auto-sent I/SN/G/SA/SE+S1/
 # SW+S2/W/AN registers -- see the module docstring's "Extended Register
@@ -125,10 +161,6 @@ REASON_BUSY = "busy"
 # wire frame; NOT a new `result` value -- see that module's docstring) and
 # additionally hardcodes "busy" itself for a bare 409 (which has no JSON body
 # to carry error_code). ⚠ changing any of these values is a wire-format break.
-_ERROR_CODE_DEVICE_NOT_FOUND = "device_not_found"
-_ERROR_CODE_CONNECT_FAILED = "connect_failed"
-_ERROR_CODE_PAIR_FAILED = "pair_failed"
-_ERROR_CODE_GATT_FAILED = "gatt_failed"
 _ERROR_CODE_PIN_REQUIRED = "pin_required"
 _ERROR_CODE_TIMEOUT = "timeout"
 _ERROR_CODE_BUSY = "busy"  # == REASON_BUSY; kept as its own name for the error_code vocabulary
@@ -166,12 +198,6 @@ logger = logging.getLogger(__name__)
 # Configuration from environment
 API_KEY = os.getenv("BLE_SERVICE_API_KEY", "")
 CORS_ORIGINS = os.getenv("BLE_SERVICE_CORS_ORIGINS", "*").split(",")
-_DEFAULT_STATE_FILE = (
-    str(Path.home() / "Library" / "Application Support" / "mcapp-ble" / "ble_state.json")
-    if sys.platform == "darwin"
-    else "/var/lib/mcapp/ble_state.json"
-)
-BLE_STATE_FILE = Path(os.getenv("BLE_STATE_FILE", _DEFAULT_STATE_FILE))
 BLE_AUTO_CONNECT = os.getenv("BLE_AUTO_CONNECT", "true").lower() != "false"
 AUTO_CONNECT_DELAY = int(os.getenv("BLE_AUTO_CONNECT_DELAY", "8"))
 _BLE_PIN_ENV = int(os.getenv("BLE_SERVICE_BLE_PIN", "0"))  # startup default from env
@@ -255,8 +281,32 @@ class ServiceState:
     # the first connect attempt. See `_note_register_cache_target`.
     register_cache_mac: str | None = None
 
+    # App Link transport: the manager owning the active backend, why an automatic
+    # reconnect was stopped (None = not stopped), and a delay floor from a backend's
+    # `retry_after_s` that the next reconnect wait must respect.
+    manager: TransportManager | None = None
+    stop_reason: str | None = None
+    stop_detail: str | None = None
+    retry_floor_s: float = 0.0
+    connect_held_for_password: bool = False  # set where a missing password held a connect back
+
 
 state = ServiceState()
+credentials = CredentialStore()  # the App Link password: RAM only, pushed by mcapp
+
+
+def _status_extras() -> dict[str, Any]:
+    """Additive status fields shared by /api/ble/status, /health and every SSE status event."""
+    adapter = state.ble_adapter
+    kind = state.manager.transport if state.manager else "ble"
+    device = adapter.status.device if adapter is not None and adapter.is_connected else None
+    return {
+        "transport": kind,
+        "peer": device.address if device else None,
+        "stop_reason": state.stop_reason,
+        "stop_detail": state.stop_detail,
+        "awaiting_credentials": kind == "applink" and not credentials.is_set,
+    }
 
 
 def _adapter() -> BleBackend:
@@ -273,174 +323,6 @@ def _adapter() -> BleBackend:
     if state.ble_adapter is None:
         raise RuntimeError("BLE adapter not initialized (lifespan() must run first)")
     return state.ble_adapter
-
-
-def _json_frame_looks_truncated(json_str: str) -> bool:
-    """Heuristic: does `json_str` (a `D{...}` register-update frame's JSON
-    payload, already stripped of the leading 'D' and any zero-byte padding)
-    look like it was cut off mid-object rather than being genuinely
-    malformed?
-
-    A frame chopped by the firmware's register-JSON producer clamp
-    (`addBLEComToOutBuffer`, `loop_functions.cpp:606-611` -- caps the JSON at
-    245 bytes (the named constant `BLE_JSON_PAYLOAD_MAX = 244`, in
-    `configuration_global.h`, is the 244-char usable-payload half of that
-    same clamp) before it ever reaches the wire, 247 bytes including the
-    length/type header, well under both platforms' negotiated ATT MTU) loses
-    only its TAIL -- it never gains stray bytes in the middle -- so the two
-    failure shapes are distinguishable without a full parser: truncation
-    leaves the braces unbalanced and/or the string not ending in '}'; a
-    malformed-but-intact frame (bad value, a stray character, a trailing
-    comma...) still closes cleanly. Not proof either way, just the best
-    signal available from a bare `json.JSONDecodeError` -- see
-    `_decode_register_frame`.
-    """
-    stripped = json_str.rstrip()
-    if not stripped.endswith("}"):
-        return True
-    return stripped.count("{") != stripped.count("}")
-
-
-_TYP_HINT_RE = re.compile(r'"typ"\s*:\s*"([^"]*)"', re.IGNORECASE)
-
-
-def _typ_hint(json_str: str) -> str | None:
-    """Best-effort `TYP` field pulled out of a register frame's JSON text by
-    regex, even when the frame is truncated or otherwise unparseable by
-    `json.loads` -- so a dropped-frame log can name which register update was
-    lost instead of just a byte count. Returns None when no `"typ"` key is
-    present (including when `"typ"` is itself the field the clamp cut off).
-    """
-    match = _TYP_HINT_RE.search(json_str)
-    return match.group(1) if match else None
-
-
-def _repair_truncated_json_object(json_str: str) -> tuple[str, int] | None:
-    """Attempt a bounded, whole-member-only repair of a truncated `D{...}`
-    register frame's JSON text by trimming it back to the end of the last
-    COMPLETE top-level `"key":value` member and closing the object with `}`.
-
-    Scans `json_str` once, character by character, tracking string/escape
-    state and container nesting depth (so a `,`, `{`, `}` etc. that appears
-    literally inside a string value -- including one containing an escaped
-    quote `\\"` -- is never mistaken for structure; this is deliberately NOT
-    a naive `rfind(',')`). A top-level member is judged complete only when
-    its value has unambiguously finished: a matching `}`/`]` for a
-    container value, or the closing quote of a string value -- never a bare
-    trailing token, which is why a scalar (number/bool/null) value is only
-    ever included via a following `,` or the object's own closing `}`, not
-    by guessing where its digits end. A value cut mid-way (mid-string,
-    mid-number, mid-escape) is NEVER included in any form: the member it
-    belongs to, complete or not, is discarded entirely along with
-    everything after it -- this function only ever shrinks the tail, it
-    never coerces or defaults a partial value.
-
-    Returns `(repaired_json, discarded_char_count)` on a structurally sound
-    trim -- including the degenerate case where the object was actually
-    complete all along and only trailing garbage gets dropped -- or `None`
-    when no complete member could be recovered at all (e.g. the cut landed
-    inside, or immediately before the end of, the very first member). The
-    caller still runs the result through `json.loads`: this is a
-    character-level trim, not a JSON validator, so it never guarantees the
-    result parses.
-
-    Never raises.
-    """
-    if not json_str.startswith("{"):
-        return None
-
-    depth = 0
-    in_string = False
-    escape = False
-    awaiting_value = False  # meaningful only while depth == 1
-    last_safe_end: int | None = None
-
-    for i, ch in enumerate(json_str):
-        if in_string:
-            in_string, awaiting_value, escape, closed_value = _scan_string_char(
-                ch, escape, depth, awaiting_value
-            )
-            if closed_value:
-                last_safe_end = i + 1
-            continue
-        in_string, depth, awaiting_value, event = _scan_structural_char(ch, depth, awaiting_value)
-        if event == "unbalanced":
-            break
-        if event == "closed_object":
-            # The object closed cleanly after all -- nothing to guess at,
-            # just drop whatever trailing bytes follow the close.
-            return json_str[: i + 1], len(json_str) - (i + 1)
-        if event == "closed_member":
-            last_safe_end = i + 1
-        elif event == "comma":
-            last_safe_end = i
-
-    if last_safe_end is None:
-        return None
-    return json_str[:last_safe_end] + "}", len(json_str) - last_safe_end
-
-
-def _scan_string_char(
-    ch: str, escape: bool, depth: int, awaiting_value: bool
-) -> tuple[bool, bool, bool, bool]:
-    """One step of `_repair_truncated_json_object`'s scan while positioned
-    inside a JSON string literal. Returns `(in_string, awaiting_value,
-    escape, closed_value)` where `closed_value` is True only when `ch` is
-    the unescaped closing quote of a top-level (`depth == 1`) VALUE string
-    -- never a key string, which is why `awaiting_value` gates it; the
-    caller (which alone knows the current index) turns that into a safe
-    trim point. Split out of the main scan purely to keep that function's
-    branch count low; carries no state of its own.
-    """
-    if escape:
-        return True, awaiting_value, False, False
-    if ch == "\\":
-        return True, awaiting_value, True, False
-    if ch == '"':
-        if depth == 1 and awaiting_value:
-            return False, False, False, True
-        return False, awaiting_value, False, False
-    return True, awaiting_value, False, False
-
-
-def _scan_structural_char(ch: str, depth: int, awaiting_value: bool) -> tuple[bool, int, bool, str]:
-    """One step of `_repair_truncated_json_object`'s scan while positioned
-    OUTSIDE a JSON string literal. Returns `(in_string, depth,
-    awaiting_value, event)` where `event` is one of:
-
-      - "unbalanced": a stray closing bracket with no matching open --
-        the caller stops scanning (the frame is too malformed to trust
-        anything derived from depth after this point).
-      - "closed_object": this char closed the outer (depth 0) object.
-      - "closed_member": this char closed a nested container value that
-        belongs to the current top-level member (depth returned to 1).
-      - "comma": a top-level member separator.
-      - "none": no safe-trim-relevant event.
-
-    Split out of the main scan purely to keep that function's branch count
-    low; carries no state of its own.
-    """
-    if ch == '"':
-        return True, depth, awaiting_value, "none"
-
-    event = "none"
-    if ch in "{[":
-        depth += 1
-    elif ch in "}]":
-        depth -= 1
-        if depth < 0:
-            event = "unbalanced"
-        elif depth == 0:
-            event = "closed_object"
-        elif depth == 1:
-            awaiting_value = False
-            event = "closed_member"
-    elif depth == 1 and ch == ":":
-        awaiting_value = True
-    elif depth == 1 and ch == ",":
-        awaiting_value = False
-        event = "comma"
-    return False, depth, awaiting_value, event
 
 
 def _decode_register_frame(data: bytes, notification: dict[str, Any]) -> bool:
@@ -714,153 +596,9 @@ def _resolved_device_name() -> str | None:
     return None
 
 
-def _save_ble_state(mac: str, name: str | None = None) -> None:
-    """Persist last-connected device to disk for restart recovery."""
-    try:
-        # Preserve ble_pin if already stored
-        existing_pin = _load_ble_pin()
-        saved_state = {
-            "device_mac": mac,
-            "device_name": name,
-            "connected_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "ble_pin": existing_pin,
-        }
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
-        logger.info("Saved BLE state: %s (%s)", mac, name or "no name")
-    except Exception as e:
-        logger.warning("Failed to save BLE state: %s", e)
-
-
-def _read_ble_state_file() -> dict[str, Any]:
-    """The persisted state as a dict, or `{}` if it is missing or unusable.
-
-    Must never raise, and "never" is load-bearing rather than aspirational:
-    `_load_ble_pin()` calls this from inside `lifespan()` BEFORE the yield, so
-    anything escaping here stops the whole BLE service from starting. A state
-    file the service itself wrote, then corrupted by a power cut or a stray
-    edit, must degrade to "no saved state", never to a dead service. Same
-    never-raise posture as mcapp's `runtime_state.load_runtime_state`.
-
-    The failure modes are wider than they look, which is why this catches
-    `Exception` rather than an enumerated tuple:
-      - `json.JSONDecodeError` — a truncated/garbled write.
-      - valid JSON that is not an object (`null`, `[...]`, `"str"`, bare
-        numbers) parses fine, then blows up on `.get()` with `AttributeError`.
-      - a file that is not valid UTF-8 (raw block garbage after a power cut)
-        raises `UnicodeDecodeError` from `json.load`'s read — a `ValueError`
-        subclass, but NOT a `JSONDecodeError`.
-      - deeply nested JSON raises `RecursionError`, which is not even under
-        `ValueError`/`OSError`.
-    An enumerated tuple has been wrong twice already; the whole point of this
-    helper is that its callers never have to think about the list.
-    """
-    try:
-        with BLE_STATE_FILE.open() as f:
-            loaded = json.load(f)
-    except FileNotFoundError:
-        return {}  # nothing persisted yet — the normal first-boot case, not worth a warning
-    except Exception as e:
-        logger.warning("BLE state file %s is unreadable (%s); ignoring it", BLE_STATE_FILE, e)
-        return {}
-    if not isinstance(loaded, dict):
-        logger.warning("BLE state file %s is not a JSON object; ignoring it", BLE_STATE_FILE)
-        return {}
-    return loaded
-
-
-_UUID_RE = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
-
-
-def _address_kind_of(address: str) -> str:
-    """`uuid` for a CoreBluetooth peripheral UUID, else `mac` (the only two kinds)."""
-    return "uuid" if _UUID_RE.match(address) else "mac"
-
-
 def _load_ble_state() -> str | None:
-    """Load last-connected MAC from disk. Returns None if no state."""
-    saved_state = _read_ble_state_file()
-    mac = saved_state.get("device_mac")
-    if not isinstance(mac, str) or not mac:
-        return None
-    adapter = state.ble_adapter
-    if adapter is not None and _address_kind_of(mac) != adapter.address_kind:
-        logger.info(
-            "Ignoring saved BLE address %s: it is a %s, this backend (%s) uses %s addresses",
-            mac,
-            _address_kind_of(mac),
-            adapter.name,
-            adapter.address_kind,
-        )
-        return None
-    logger.info("Loaded BLE state: %s (%s)", mac, saved_state.get("device_name", "no name"))
-    return mac
-
-
-def _clear_ble_state() -> None:
-    """Remove state file (called on explicit user disconnect)."""
-    try:
-        BLE_STATE_FILE.unlink()
-        logger.info("Cleared BLE state file")
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        # Both callers (/api/ble/disconnect, /api/ble/cancel_reconnect) run
-        # this BEFORE cancelling the reconnect tasks and outside their own
-        # try/except, so an unlink error used to abort the handler: 500 to the
-        # webapp AND the auto-reconnect loop left running, still hammering the
-        # device the user just asked to drop. A Raspberry Pi remounting its SD
-        # card read-only after an I/O error is the everyday way to get here.
-        logger.warning("Could not clear BLE state file %s: %s", BLE_STATE_FILE, e)
-
-
-def _load_ble_pin() -> int:
-    """Load persisted BLE PIN from state file. Returns 0 if not set.
-
-    Never raises: this runs from `lifespan()` before the yield, so anything
-    escaping here takes the whole BLE service down at startup.
-    """
-    try:
-        return int(_read_ble_state_file().get("ble_pin", 0))
-    except (TypeError, ValueError, OverflowError):
-        # Exhaustive over what `int()` can raise for a JSON scalar: TypeError
-        # for null/list/object, ValueError for a non-numeric string and for
-        # NaN, OverflowError for +/-Infinity — which `json.load` accepts by
-        # default, so `{"ble_pin": Infinity}` is a reachable file shape and
-        # used to raise straight out of ASGI startup.
-        logger.warning("BLE state file %s has an unusable ble_pin; using 0", BLE_STATE_FILE)
-        return 0
-
-
-def _save_ble_pin(pin: int) -> None:
-    """Persist BLE PIN to state file (atomic write, preserves other fields)."""
-    try:
-        # Read via `_read_ble_state_file()`, not raw: the inline read this
-        # replaced caught only (FileNotFoundError, JSONDecodeError), so a
-        # valid-JSON-but-non-dict file (`null`, `[...]`) left `saved_state` a
-        # non-dict and `saved_state["ble_pin"] = pin` raised TypeError into
-        # the outer `except Exception` below. The PIN write was then silently
-        # dropped, the corrupt file stayed corrupt forever, and
-        # `PATCH /api/ble/pin` still answered `{"ok": true}`. Starting from
-        # `{}` makes the write self-heal, exactly as it already did for a
-        # garbled-JSON file.
-        saved_state = _read_ble_state_file()
-        saved_state["ble_pin"] = pin
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
-        logger.info("Saved BLE PIN: %s", "disabled" if pin == 0 else "set")
-    except Exception as e:
-        logger.warning("Failed to save BLE PIN: %s", e)
+    """Thin wrapper: `ble_state._load_ble_state` with the active adapter."""
+    return _load_ble_state_for(state.ble_adapter)
 
 
 # --- Connect + initialize helper ---
@@ -965,45 +703,6 @@ async def _ensure_connected_post_init(adapter: BleBackend) -> None:
         await adapter.query_extended_registers()
 
 
-def _error_code_for_result(result: EnsureConnectedResult) -> str:
-    """Map a failed `EnsureConnectedResult` to a machine-readable
-    `error_code` for `EnsureConnectedResponse` (Wave B).
-
-    | stage                        | error_code          |
-    |-------------------------------|---------------------|
-    | connect (device not found)    | device_not_found    |
-    | connect (any other failure)   | connect_failed      |
-    | pair                          | pair_failed         |
-    | gatt / gatt_post_pair         | gatt_failed         |
-    | (unrecognised future stage)   | connect_failed      |
-
-    `pin_required`, `timeout` and `busy` are NOT produced here -- they are
-    detected/handled by the route itself: `pin_required` is a disconnect
-    shortly after send_hello(), which only makes sense AFTER
-    `ensure_connected()` has already reported success; `timeout` is this
-    route's own `asyncio.wait_for` deadline; `busy` is the synchronous
-    is_busy guard at the top of the route, surfaced as a 409 rather than this
-    response body. Mirrored (not imported -- ble_service and mcapp are
-    separate processes) into `src/mcapp/ble_client_remote.py`'s
-    `ensure_connected()`, which forwards this string unchanged to the
-    browser -- see the error_code wire-vocabulary note above STATUS_CONNECTED.
-    """
-    if result.stage == "connect":
-        # `DEVICE_NOT_FOUND_MSG` lives in ble_types.py, imported
-        # (rather than a duplicated literal here) for the same reason
-        # `_is_device_not_found_error` shares it with `_attempt_connection`:
-        # a second copy of this string could silently drift from the one
-        # that actually gets raised.
-        if result.error_text and DEVICE_NOT_FOUND_MSG in result.error_text:
-            return _ERROR_CODE_DEVICE_NOT_FOUND
-        return _ERROR_CODE_CONNECT_FAILED
-    if result.stage == "pair":
-        return _ERROR_CODE_PAIR_FAILED
-    if result.stage in ("gatt", "gatt_post_pair"):
-        return _ERROR_CODE_GATT_FAILED
-    return _ERROR_CODE_CONNECT_FAILED
-
-
 # --- Auto-reconnect / auto-connect ---
 
 
@@ -1019,12 +718,13 @@ def _log_activity(action: str, detail: str = "", level: str = "info") -> None:
     )
 
 
-def _push_status_event(conn_state: str, **kwargs: int | str) -> None:
+def _push_status_event(conn_state: str, **kwargs: Any) -> None:
     """Push a BLE status change event into the notification queue for SSE delivery."""
     event: dict[str, Any] = {
         "event_type": "status",
         "state": conn_state,
         "timestamp": _now_ms(),
+        **_status_extras(),
         **kwargs,
     }
     state.notification_queue.append(event)
@@ -1032,8 +732,49 @@ def _push_status_event(conn_state: str, **kwargs: int | str) -> None:
     logger.info("Status event pushed: %s", conn_state)
 
 
-def _on_adapter_disconnect() -> None:
-    """Called by BLEAdapter when an unexpected disconnect is detected"""
+def _record_stop(info: DisconnectInfo) -> None:
+    """The node (or a wrong password) says stop: remember why, persist it, push the event.
+
+    `no_password` is shown but not persisted: pushing the password must be able to retry.
+    """
+    state.stop_reason = info.code
+    state.stop_detail = info.detail
+    state.reconnecting = False
+    state.reconnect_attempt = 0
+    if info.code != "no_password":
+        _update_ble_state(stopped_reason=info.code, stopped_detail=info.detail)
+    _push_status_event(STATUS_DISCONNECTED, reason=info.code)
+    _log_activity("reconnect_stopped", f"Stopped: {info.code}", "warn")
+
+
+def _stop_after_failed_attempt(adapter: BleBackend, target: StopTarget | None = None) -> bool:
+    """Read what the backend recorded about the attempt that just failed.
+
+    True: the node says stop (recorded once, even when the disconnect callback already did);
+    the caller must not try again. With `target` (transport, address) a persisted stop also
+    persists them, so the state file stays coherent. A `retry_after_s` raises the next floor.
+    """
+    info = pop_last_disconnect(adapter)
+    if info is None:
+        return False
+    if info.stop and info.code != "user":
+        if (state.stop_reason, state.stop_detail) != (info.code, info.detail):
+            _record_stop(info)
+        if target is not None and info.code != "no_password":  # that stop is never persisted
+            _update_ble_state(transport=target[0], device_mac=target[1])
+        return True
+    if info.retry_after_s:
+        state.retry_floor_s = max(state.retry_floor_s, info.retry_after_s)
+    return False
+
+
+def _on_adapter_disconnect(info: DisconnectInfo = DISCONNECT_LOST) -> None:
+    """Called by the backend on an unexpected disconnect, with the reason."""
+    if info.stop and info.code != "user":
+        _record_stop(info)
+        return
+    if info.retry_after_s:
+        state.retry_floor_s = max(state.retry_floor_s, info.retry_after_s)
     _push_status_event(STATUS_DISCONNECTED)
     _log_activity("disconnect", "Unexpected connection loss", "warn")
     if state.user_disconnected:
@@ -1051,7 +792,8 @@ def _on_adapter_disconnect() -> None:
     if state.pin_probe_deadline is not None:
         deadline = state.pin_probe_deadline
         state.pin_probe_deadline = None
-        if time.monotonic() <= deadline:
+        on_applink = state.manager is not None and state.manager.transport == "applink"
+        if time.monotonic() <= deadline and not on_applink:  # PIN is BLE-only
             logger.warning(
                 "Disconnect within %.1fs of hello -- treating as a rejected BLE PIN, "
                 "suppressing auto-reconnect",
@@ -1122,7 +864,7 @@ _STARTUP_CONNECT_PROFILE = _RetryProfile(
 )
 
 
-async def _retry_connect(  # noqa: PLR0912, PLR0915 - consolidates two near-duplicate loops (BLE-02)
+async def _retry_connect(  # noqa: PLR0911, PLR0912, PLR0915 - consolidates two near-duplicate loops (BLE-02)
     mac: str,
     name: str,
     profile: _RetryProfile,
@@ -1155,22 +897,25 @@ async def _retry_connect(  # noqa: PLR0912, PLR0915 - consolidates two near-dupl
             return False
 
         state.reconnect_attempt = attempt
+        pop_last_disconnect(_adapter())  # a stale reason must not be read as this attempt's
         if profile.sleep_before_attempt:
+            wait = max(delay, state.retry_floor_s)  # a backend's retry_after_s is a floor
+            state.retry_floor_s = 0.0
             _push_status_event(
                 STATUS_RECONNECTING,
                 attempt=attempt,
                 max_attempts=len(delays),
-                next_retry_in=delay,
+                next_retry_in=wait,
                 device_name=name,
                 device_address=mac,
             )
             _log_activity(
                 profile.attempt_action,
-                f"Attempt {attempt}/{len(delays)} to {name} (waiting {delay}s)",
+                f"Attempt {attempt}/{len(delays)} to {name} (waiting {wait}s)",
                 profile.attempt_log_level,
             )
-            logger.info("%s attempt %d/%d in %ds to %s", label, attempt, len(delays), delay, mac)
-            await asyncio.sleep(delay)
+            logger.info("%s attempt %d/%d in %ds to %s", label, attempt, len(delays), wait, mac)
+            await asyncio.sleep(wait)
 
             if state.user_disconnected:
                 state.reconnecting = False
@@ -1199,6 +944,10 @@ async def _retry_connect(  # noqa: PLR0912, PLR0915 - consolidates two near-dupl
                 profile.attempt_log_level,
             )
 
+        if state.stop_reason not in (None, "no_password"):
+            state.reconnecting = False  # a stop recorded by another path ends this loop too
+            state.reconnect_attempt = 0
+            return False
         try:
             coro = _connect_and_initialize(mac)
             success = (
@@ -1244,9 +993,14 @@ async def _retry_connect(  # noqa: PLR0912, PLR0915 - consolidates two near-dupl
                 "error",
             )
 
+        if _stop_after_failed_attempt(_adapter()):
+            return False  # the node said stop (wrong password, taken over...): no more attempts
+
         if not profile.sleep_before_attempt and attempt < len(delays):
-            logger.info("Retrying in %ds...", delay)
-            await asyncio.sleep(delay)
+            wait = max(delay, state.retry_floor_s)
+            state.retry_floor_s = 0.0
+            logger.info("Retrying in %ds...", wait)
+            await asyncio.sleep(wait)
 
     state.reconnecting = False
     state.reconnect_attempt = 0
@@ -1282,9 +1036,19 @@ async def _auto_reconnect() -> None:
 async def _startup_auto_connect() -> None:
     """Auto-connect to last-known device after service startup."""
 
+    stopped = _load_stopped_reason()
+    if stopped is not None:  # taken over / wrong password: only the user may connect again
+        state.stop_reason, state.stop_detail = stopped
+        logger.info("Auto-connect skipped: stopped (%s)", stopped[0])
+        return
     mac = _load_ble_state()
     if not mac:
         logger.info("No saved BLE state — skipping auto-connect")
+        return
+    applink = state.manager is not None and state.manager.transport == "applink"
+    if applink and not credentials.is_set:
+        logger.info("App Link auto-connect waits for the password (awaiting_credentials)")
+        state.connect_held_for_password = True
         return
 
     # Also load device name from state file. Type-checked the same way
@@ -1299,9 +1063,10 @@ async def _startup_auto_connect() -> None:
     state.user_disconnected = False
     name = state.last_connected_name or mac
 
-    logger.info("Auto-connect: waiting %ds for Bluetooth hardware...", AUTO_CONNECT_DELAY)
-    _log_activity("startup_auto_connect", f"Waiting {AUTO_CONNECT_DELAY}s for hardware", "info")
-    await asyncio.sleep(AUTO_CONNECT_DELAY)
+    if not applink:  # App Link has no hardware to settle
+        logger.info("Auto-connect: waiting %ds for Bluetooth hardware...", AUTO_CONNECT_DELAY)
+        _log_activity("startup_auto_connect", f"Waiting {AUTO_CONNECT_DELAY}s for hardware", "info")
+        await asyncio.sleep(AUTO_CONNECT_DELAY)
 
     await _retry_connect(mac, name, _STARTUP_CONNECT_PROFILE)
 
@@ -1318,15 +1083,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     state.ble_pin = _load_ble_pin() or _BLE_PIN_ENV
     logger.info("BLE PIN: %s", "disabled" if state.ble_pin == 0 else "set")
 
-    state.ble_adapter = create_backend(
-        os.environ.get("BLE_BACKEND"),
+    credentials.clear()  # RAM only: after a restart mcapp pushes it again (awaiting_credentials)
+    state.manager = TransportManager(
+        ble_kind=os.environ.get("BLE_BACKEND"),
         notification_callback=notification_callback,
-        hello_bytes=build_hello_bytes(state.ble_pin),
         register_lookup=lambda: state.register_cache,
+        hello_bytes=build_hello_bytes(state.ble_pin),
+        credentials=credentials,
+        on_disconnect=_on_adapter_disconnect,
     )
-    state.ble_adapter.pairing_passkey = state.ble_pin
-    if isinstance(state.ble_adapter, BleSessionBase):  # both backends derive from it
-        state.ble_adapter._disconnect_callback = _on_adapter_disconnect  # noqa: SLF001 - framework wiring
+    state.manager.pairing_passkey = state.ble_pin
+    state.ble_adapter = state.manager.build(_load_transport())
+    stopped = _load_stopped_reason()
+    state.stop_reason, state.stop_detail = stopped or (None, None)
 
     # Auto-connect to last-known device if enabled
     if BLE_AUTO_CONNECT:
@@ -1389,118 +1158,39 @@ async def verify_api_key(x_api_key: Annotated[str | None, Header()] = None) -> b
     return True
 
 
-# --- Request/Response Models ---
+async def _on_credentials_set() -> None:
+    """The password arrived: start the connect the missing password held back (never awaited)."""
+    manager = state.manager
+    held = state.connect_held_for_password or state.stop_reason == "no_password"
+    if not held:
+        return  # nothing was held back; a push ahead of a user connect must not log in itself
+    state.connect_held_for_password = False
+    if state.stop_reason == "no_password":
+        state.stop_reason, state.stop_detail = None, None
+    busy = (state.auto_connect_task, state.reconnect_task)
+    if (
+        manager is None
+        or manager.transport != "applink"
+        or manager.backend.is_connected
+        or _load_stopped_reason() is not None
+        or any(t is not None and not t.done() for t in busy)
+    ):
+        return
+    state.auto_connect_task = asyncio.create_task(_startup_auto_connect())
 
 
-class ConnectRequest(BaseModel):
-    """Connection request"""
-
-    device_address: str | None = None
-    device_name: str | None = None
+def _adapter_late() -> BleBackend:
+    """Late-bound `_adapter` for the split routers, so a patched `main._adapter` applies."""
+    return _adapter()
 
 
-class EnsureConnectRequest(BaseModel):
-    """POST /api/ble/ensure_connected request (Wave B, implicit pairing).
-
-    `pin` is folded into this single call instead of requiring a prior
-    PATCH /api/ble/pin into global mutable state -- see the route's
-    docstring.
-    """
-
-    device_address: str = Field(min_length=1)
-    pin: int | None = None
-
-    @field_validator("pin")
-    @classmethod
-    def _check_pin_range(cls, v: int | None) -> int | None:
-        if v is not None and v != 0 and not (_BLE_PIN_MIN <= v <= _BLE_PIN_MAX):
-            raise ValueError("pin must be 0 or 100000–999999")
-        return v
-
-
-class EnsureConnectedResponse(BaseModel):
-    """POST /api/ble/ensure_connected response.
-
-    Deliberately its own model, NOT `ResultResponse` (used by /api/ble/connect
-    and most other routes here): /api/ble/connect must stay byte-identical,
-    so it keeps returning `ResultResponse` with no `error_code` field.
-    `error_code` is populated whenever `success` is False (see
-    `_error_code_for_result` and the route's pin_required/timeout/busy cases)
-    and is always None on success.
-    """
-
-    success: bool
-    message: str
-    error_code: str | None = None
-
-
-class SendRequest(BaseModel):
-    """Send data request"""
-
-    data_base64: str | None = None
-    data_hex: str | None = None
-    message: str | None = None
-    group: str | None = None
-    command: str | None = None
-
-
-class StatusResponse(BaseModel):
-    """Status response"""
-
-    connected: bool
-    state: str
-    device_address: str | None = None
-    device_name: str | None = None
-    address_kind: str = "mac"
-    last_activity: float | None = None
-    error: str | None = None
-    reconnecting: bool = False
-    reconnect_attempt: int | None = None
-    reconnect_max_attempts: int | None = None
-
-
-class DeviceResponse(BaseModel):
-    """Device information"""
-
-    name: str
-    address: str
-    rssi: int
-    paired: bool
-    known: bool = False
-    address_kind: str = "mac"
-
-
-class ScanResponse(BaseModel):
-    """Scan results"""
-
-    devices: list[DeviceResponse]
-    count: int
-
-
-class ResultResponse(BaseModel):
-    """Generic result response"""
-
-    success: bool
-    message: str
-    error_code: str | None = None
-
-
-class SetPinRequest(BaseModel):
-    pin: int
-
-
-class RegisterCacheResponse(BaseModel):
-    """GET /api/ble/registers response.
-
-    `registers` is keyed by `TYP`; each value is the exact parsed `D{...}`
-    JSON object last received for that TYP, `TYP` field included. Always 200,
-    `registers: {}` / `count: 0` when nothing has been cached yet -- see
-    `state.register_cache` for the cache's staleness/clearing semantics.
-    """
-
-    registers: dict[str, dict[str, Any]]
-    count: int
-
+app.include_router(build_config_router(adapter_fn=_adapter_late, api_key_dep=verify_api_key))
+app.include_router(build_node_router(adapter_fn=_adapter_late, api_key_dep=verify_api_key))
+app.include_router(
+    build_applink_router(
+        credentials=credentials, api_key_dep=verify_api_key, on_credentials_set=_on_credentials_set
+    )
+)
 
 # --- API Endpoints ---
 
@@ -1522,6 +1212,7 @@ async def get_status(_: bool = Depends(verify_api_key)) -> StatusResponse:
         reconnecting=state.reconnecting,
         reconnect_attempt=state.reconnect_attempt if state.reconnecting else None,
         reconnect_max_attempts=state.reconnect_max_attempts if state.reconnecting else None,
+        **_status_extras(),
     )
 
 
@@ -1533,6 +1224,8 @@ async def scan_devices(
 ) -> ScanResponse:
     """Scan for BLE devices"""
     adapter = _adapter()
+    if adapter.name == "applink":  # no scan in v1: discovery has its own route
+        raise HTTPException(status_code=409, detail="applink_active")
     if adapter.is_busy:
         detail: dict[str, str | int | None] = {
             "message": "Cannot scan: auto-reconnect in progress"
@@ -1603,6 +1296,8 @@ async def connect(request: ConnectRequest, _: bool = Depends(verify_api_key)) ->
         # the scan branch runs and either assigns mac or raises 404. Narrows
         # the type for mypy and fails safely if that invariant is ever broken.
         raise HTTPException(status_code=400, detail="Unable to determine device address")
+    if state.manager is not None and state.manager.transport == "applink":
+        state.manager.require_applink_host(mac)
 
     try:
         state.user_disconnected = False
@@ -1630,6 +1325,19 @@ async def connect(request: ConnectRequest, _: bool = Depends(verify_api_key)) ->
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+def _raise_if_busy(adapter: BleBackend) -> None:
+    """The synchronous 409 of the user connect route when another operation runs."""
+    raise_if_busy(adapter, REASON_BUSY, state.last_connected_name)  # reason == error_code
+
+
+async def _switch_for_user_connect(kind: TransportKind) -> BleBackend:
+    """Busy check on the CURRENT backend, then the (serialised) switch (persisted on success)."""
+    _raise_if_busy(_adapter())
+    if state.manager is not None and state.manager.transport != kind:
+        state.ble_adapter = await state.manager.switch(kind)
+    return _adapter()
+
+
 @app.post("/api/ble/ensure_connected", response_model=EnsureConnectedResponse)
 async def ensure_connected_route(
     request: EnsureConnectRequest, _: bool = Depends(verify_api_key)
@@ -1649,8 +1357,9 @@ async def ensure_connected_route(
     route uses `BLEAdapter.ensure_connected()`.
     """
     mac = request.device_address
-    adapter = _adapter()
-    _note_register_cache_target(mac)
+    manager = state.manager
+    if request.transport == "applink" and manager is not None:
+        mac = manager.require_applink_host(mac)
 
     # Preempt our OWN background reconnect/auto-connect before doing anything
     # else -- otherwise a background reconnect can race the caller: the user
@@ -1658,23 +1367,21 @@ async def ensure_connected_route(
     # _operation_lock first, and the system ends up connected to node A while
     # the user is looking at an error for node B.
     await _cancel_background_connect_tasks()
+    state.retry_floor_s = 0.0  # a user connect starts without the last attempt's floor
 
     # Only a genuinely concurrent OTHER operation (scan/pair/unpair/another
     # connect request racing this one) can still be busy at this point.
     # /api/ble/connect has no busy guard at all, so retries silently pile up
-    # on the lock; this route answers synchronously instead of queueing.
-    if adapter.is_busy:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": "Cannot connect: another BLE operation is in progress",
-                "reason": REASON_BUSY,
-                "error_code": _ERROR_CODE_BUSY,
-                "device_name": state.last_connected_name,
-            },
-        )
+    # on the lock; this route answers synchronously instead of queueing. The
+    # CURRENT backend is checked BEFORE a transport switch, which would
+    # otherwise wait behind (or tear down) the running operation.
+    adapter = await _switch_for_user_connect(request.transport)
+    _note_register_cache_target(mac)
+    _raise_if_busy(adapter)
 
     state.user_disconnected = False
+    state.stop_reason = state.stop_detail = None  # a user connect lifts a stop
+    _update_ble_state(stopped_reason=None, stopped_detail=None)
     _log_activity("ensure_connect_start", f"Connecting to {mac}", "info")
 
     try:
@@ -1704,11 +1411,13 @@ async def ensure_connected_route(
             f"Failed to connect to {mac} (stage={result.stage}): {result.error_text}",
             "error",
         )
+        _stop_after_failed_attempt(adapter, (request.transport, mac))  # wrong password etc.
         return EnsureConnectedResponse(
             success=False,
             message=result.error_text or "Connection failed",
-            error_code=_error_code_for_result(result),
+            error_code=error_code_for_result(result),
         )
+    state.last_connected_mac = mac  # before post-init: a drop there must reconnect to THIS address
 
     # Same post-connect initialisation /api/ble/connect performs
     # (start_notify already ran inside ensure_connected() itself), plus the
@@ -1746,6 +1455,13 @@ async def ensure_connected_route(
         if state.pin_probe_deadline == probe_deadline:
             state.pin_probe_deadline = None
 
+    if not adapter.is_connected and manager is not None and manager.transport == "applink":
+        _stop_after_failed_attempt(adapter, (request.transport, mac))  # PIN is BLE-only
+        return EnsureConnectedResponse(
+            success=False,
+            message="Connection dropped right after connecting",
+            error_code=state.stop_reason or ERROR_CODE_CONNECT_FAILED,
+        )
     if not adapter.is_connected:
         _log_activity(
             "ensure_connect_failed", f"Disconnected shortly after hello to {mac} (PIN?)", "error"
@@ -1772,11 +1488,16 @@ async def ensure_connected_route(
     if request.pin is not None and request.pin != state.ble_pin:
         state.ble_pin = request.pin
         _save_ble_pin(request.pin)
+        if manager is not None:  # a later rebuild (BLE <-> App Link) must keep the PIN
+            manager.hello_bytes, manager.pairing_passkey = (
+                build_hello_bytes(request.pin),
+                request.pin,
+            )
 
-    state.last_connected_mac = mac
     resolved_name = _resolved_device_name()
     state.last_connected_name = resolved_name
     _save_ble_state(mac, resolved_name)
+    _update_ble_state(transport=request.transport)
     _log_activity("ensure_connect_success", f"Connected to {mac}", "info")
     return EnsureConnectedResponse(success=True, message=f"Connected to {mac}")
 
@@ -1922,173 +1643,6 @@ async def send_data(request: SendRequest, _: bool = Depends(verify_api_key)) -> 
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-def _unsupported_result(message: str) -> ResultResponse:
-    """HTTP 200 failure for an operation the active backend cannot do (ordinary failure shape)."""
-    return ResultResponse(success=False, message=message, error_code="unsupported_on_backend")
-
-
-@app.post("/api/ble/pair", response_model=ResultResponse)
-async def pair_device(request: ConnectRequest, _: bool = Depends(verify_api_key)) -> ResultResponse:
-    """Pair with a BLE device"""
-    if not request.device_address:
-        raise HTTPException(status_code=400, detail="device_address required")
-
-    adapter = _adapter()
-    if adapter.is_busy:
-        raise HTTPException(status_code=409, detail="Another BLE operation is in progress")
-
-    if adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Disconnect before pairing")
-
-    try:
-        success = await adapter.pair(request.device_address)
-        return ResultResponse(
-            success=success,
-            message=f"Paired with {request.device_address}" if success else "Pairing failed",
-        )
-    except BackendUnsupportedError:
-        return _unsupported_result("macOS pairs through a system dialog on first encrypted access")
-    except Exception as e:
-        logger.exception("Pair error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/unpair", response_model=ResultResponse)
-async def unpair_device(
-    request: ConnectRequest, _: bool = Depends(verify_api_key)
-) -> ResultResponse:
-    """Unpair a BLE device"""
-    if not request.device_address:
-        raise HTTPException(status_code=400, detail="device_address required")
-
-    if _adapter().is_busy:
-        raise HTTPException(status_code=409, detail="Another BLE operation is in progress")
-
-    try:
-        success = await _adapter().unpair(request.device_address)
-        return ResultResponse(
-            success=success,
-            message=f"Unpaired {request.device_address}" if success else "Unpair failed",
-        )
-    except BackendUnsupportedError:
-        return _unsupported_result("remove the node in System Settings > Bluetooth")
-    except Exception as e:
-        logger.exception("Unpair error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/settime", response_model=ResultResponse)
-async def set_device_time(_: bool = Depends(verify_api_key)) -> ResultResponse:
-    """Set current time on connected device"""
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        success = await adapter.set_time()
-        # The branch (utcoff / settz / rule / unknown) says what was done about
-        # the node's UTC offset; see BLEAdapter.set_time.
-        branch = adapter.last_time_sync_branch
-        return ResultResponse(
-            success=success,
-            message=f"Time set ({branch})" if success else f"Failed to set time ({branch})",
-        )
-    except Exception as e:
-        logger.exception("Set time error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/config/callsign", response_model=ResultResponse)
-async def set_callsign(callsign: str, _: bool = Depends(verify_api_key)) -> ResultResponse:
-    """Set device callsign (0x50 message)"""
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        success = await adapter.set_callsign(callsign)
-        return ResultResponse(
-            success=success,
-            message=f"Callsign set to {callsign}" if success else "Failed to set callsign",
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Set callsign error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/config/wifi", response_model=ResultResponse)
-async def set_wifi(ssid: str, password: str, _: bool = Depends(verify_api_key)) -> ResultResponse:
-    """Configure WiFi credentials (0x55 message)"""
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        success = await adapter.set_wifi(ssid, password)
-        return ResultResponse(
-            success=success,
-            message=f"WiFi configured: {ssid}" if success else "Failed to configure WiFi",
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Set WiFi error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/config/position", response_model=ResultResponse)
-async def set_position(
-    lat: float, lon: float, alt: int, save: bool = False, _: bool = Depends(verify_api_key)
-) -> ResultResponse:
-    """Set GPS position (0x70/0x80/0x90 messages)"""
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        # Send all three position messages
-        success_lat = await adapter.set_latitude(lat, save)
-        await asyncio.sleep(INTER_MESSAGE_DELAY_S)
-        success_lon = await adapter.set_longitude(lon, save)
-        await asyncio.sleep(INTER_MESSAGE_DELAY_S)
-        success_alt = await adapter.set_altitude(alt, save)
-
-        success = success_lat and success_lon and success_alt
-        return ResultResponse(
-            success=success,
-            message=f"Position set: ({lat}, {lon}, {alt}m)" if success else "Failed",
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Set position error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/ble/config/aprs", response_model=ResultResponse)
-async def set_aprs_symbols(
-    primary: str, secondary: str, _: bool = Depends(verify_api_key)
-) -> ResultResponse:
-    """Set APRS symbol (0x95 message)"""
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        success = await adapter.set_aprs_symbols(primary, secondary)
-        return ResultResponse(
-            success=success,
-            message=f"APRS symbol set: {primary}{secondary}" if success else "Failed",
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Set APRS symbols error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
 @app.patch("/api/ble/pin")
 async def set_ble_pin(request: SetPinRequest, _: bool = Depends(verify_api_key)) -> dict[str, bool]:
     """
@@ -2108,30 +1662,10 @@ async def set_ble_pin(request: SetPinRequest, _: bool = Depends(verify_api_key))
     if state.ble_adapter is not None:
         state.ble_adapter.hello_bytes = build_hello_bytes(pin)
         state.ble_adapter.pairing_passkey = pin
+    if state.manager is not None:
+        state.manager.hello_bytes, state.manager.pairing_passkey = build_hello_bytes(pin), pin
     logger.info("BLE PIN updated: %s", "disabled" if pin == 0 else "set")
     return {"ok": True}
-
-
-@app.post("/api/ble/config/save", response_model=ResultResponse)
-async def save_config(_: bool = Depends(verify_api_key)) -> ResultResponse:
-    """
-    Save configuration and reboot device (0xF0 message).
-
-    WARNING: This will immediately reboot the device and disconnect BLE.
-    """
-    adapter = _adapter()
-    if not adapter.is_connected:
-        raise HTTPException(status_code=409, detail="Not connected")
-
-    try:
-        success = await adapter.save_and_reboot()
-        return ResultResponse(
-            success=success,
-            message="Device rebooting (settings saved)" if success else "Failed to save",
-        )
-    except Exception as e:
-        logger.exception("Save & reboot error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 # --- SSE Notifications ---
@@ -2173,6 +1707,7 @@ async def stream_notifications(
                     "connected": adapter.is_connected,
                     "state": adapter.status.state.value,
                     "timestamp": _now_ms(),
+                    **_status_extras(),
                 }
             ),
         }
@@ -2214,6 +1749,7 @@ async def health_check() -> dict[str, Any]:
         "platform": sys.platform,
         "address_kind": adapter.address_kind if adapter else None,
         "capabilities": dict(adapter.capabilities) if adapter else {},
+        **_status_extras(),
     }
 
 
