@@ -157,7 +157,7 @@ Landed in W0 (`ble_service/src/ble_types.py`): `DisconnectInfo(code: str, stop: 
 ```
 APPLINK_PORT = 8002; APPLINK_PATH = "/applink"; SUBPROTOCOL = "meshcom-applink.1"
 LOGIN_TIMEOUT_S = 10.0; SILENCE_S = 45.0; MAX_IN = 300; MAX_OUT = 257; PASSWORD_MAX = 14
-def normalize_password(password: str) -> str            # rstrip(" "); ValueError if empty or > 14
+def normalize_password(password: str) -> str            # rstrip(" "); ValueError if empty, > 14 or not printable ASCII
 def compute_mac(password: str, nonce_hex: str) -> str   # normalises first; ValueError on bad nonce
 def parse_control(text: str) -> dict[str, Any] | None   # None unless a JSON object with str "t"
 @dataclass(frozen=True) class Challenge: nonce: str; version: int; call: str | None; fw: str | None; hw: str | None
@@ -185,7 +185,7 @@ class FakeApplinkNode:
     async def send_frame(self, data: bytes) -> None
     async def close_session(self, code: int, bye: dict[str, Any] | None = None) -> None
     def set_silent(self, silent: bool) -> None   # stop heartbeats and answers
-    refuse_logins_with: int | None          # e.g. 4403/4429: close right after chal
+    refuse_logins_with: int | None          # 4403/4429: after auth send err disabled/locked, then close (as firmware)
 ```
 
 On a hello frame (0x10) it sends `burst`. Messages over 300 bytes close with 1009.
@@ -194,7 +194,7 @@ On a hello frame (0x10) it sends `burst`. Messages over 300 bytes close with 100
 
 ```
 @dataclass(frozen=True) class ApplinkNode: host: str; port: int; call: str | None; fw: str | None; hw: str | None; al: str | None
-@dataclass(frozen=True) class DiscoverResult: nodes: list[ApplinkNode]; error: str | None   # "avahi_unavailable", "timeout"
+@dataclass(frozen=True) class DiscoverResult: nodes: list[ApplinkNode]; error: str | None   # "avahi_unavailable", "avahi_error"; empty LAN = None
 def parse_txt(txt: Sequence[bytes]) -> dict[str, str]
 async def discover(timeout_s: float = 3.0, *, bus_factory: Callable[[], Awaitable[Any]] | None = None) -> DiscoverResult
 async def resolve_call(call: str, timeout_s: float = 3.0, *, bus_factory: ... = None) -> ApplinkNode | None
@@ -214,7 +214,7 @@ class ApplinkAdapter(BleSessionBase):
     last_disconnect: DisconnectInfo | None; challenge: Challenge | None; login: LoginOk | None
 ```
 
-`start_notify` no-op (reader runs from connect); `pair`/`unpair` raise `BackendUnsupportedError`; `scan()` returns `[]` (discovery has its own route); `reset_bus()` no-op; `normalize_address` strips and validates IPv4. Every close goes through `close_decision` and `_on_disconnect_detected(info)`. No password -> `ensure_connected` fails with stage `credentials`, `error_name` `no_password`.
+`start_notify` no-op (reader runs from connect); `pair`/`unpair` raise `BackendUnsupportedError`; `scan()` returns `[]` (discovery has its own route); `reset_bus()` no-op; `normalize_address` strips and validates IPv4. The close code is authoritative, never the `err` code (4401 auth, 4403 disabled, 4429 locked all send `err` first). Every close goes through `close_decision` and `_on_disconnect_detected(info)`. No password -> `ensure_connected` fails with stage `credentials`, `error_name` `no_password`.
 
 ble_service HTTP (W4a/W4b): `EnsureConnectRequest` adds `transport: Literal["ble", "applink"] = "ble"`; status (`GET /api/ble/status` and SSE status events) adds `transport`, `peer`, `stop_reason`, `stop_detail`, `awaiting_credentials`. New `POST /api/applink/credentials {password}` -> `{ok}` (RAM only), `GET /api/applink/discover?timeout=3` -> `{nodes, error}`. Both behind the existing API key.
 
