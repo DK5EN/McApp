@@ -221,3 +221,21 @@ Seen in the post-release sweep of v2.1.29 (health log §66, 2026-12-06), both cl
 - **`udp_target_kind` read `config` for about 6 min** after the restart, until the node's first UDP datagram arrived (`identified` from 11:07:30).
 
 Check at a later release whether both are just startup timing: how long the 502 window lasts and whether anything (the webapp, the runner's health check, a client reconnect) treats it as an outage; and whether `config` until first traffic is the intended state or the identification should come back faster (for example from the BLE link or a persisted target).
+
+## B27 — App Link phase 2: session resume
+
+App Link v1.1 can resume a session and replay missed frames; McApp does not use it (ADR-0023). McApp is always on, so a replay can reach past the 60 min dedup window (`storage/constants.py`) and store or push old frames again, and a replayed `{CET}` would count as a fresh beacon in the gateway uptime ledger. Precondition: an age filter on the frame's RX timestamp before ingest, then resume.
+
+## B28 — App Link end-review follow-ups
+
+Deferred from `doc/plans/applink-review-verdict.md`:
+
+- **Re-resolve a stored IP by callsign:** the plan promised one mDNS re-resolve after a failed connect to a stored address (ESP32 IPs change on a new DHCP lease); `applink_discovery.resolve_call` has no caller.
+- **Close-code parity:** the App Link error codes exist in ble_service (`APPLINK_ERROR_CODES`) and the webapp (`btConnectErrors.ts`) without a shared vector file; both sides match today.
+- **mcapp-side guard on the legacy `connect BLE` command:** ble_service now refuses non-private hosts, so the remaining risk is a request from outside the LAN making the box dial a private LAN host on :8002.
+- **Update runner restart order:** it restarts `mcapp` before `mcapp-ble`; mcapp copes since the review, the order is still backwards.
+- **Live transport vs state file:** after a failed BLE attempt (no stop) on an App Link box the live transport is BLE while the file still says applink until restart; `/api/ble/status` may show the old address next to the new transport.
+- **Scan refusal delay:** a scan refused with `applink_active` still runs `_request`'s default 409 retries (about 3 s).
+- **App Link tab on an old McApp:** hide it until a status frame with the transport keys arrived.
+- **Raw BLE connect timeout text:** a BLE connect race still shows "BLE connect request exceeded 45000ms" (predates App Link).
+- **Dev server proxy setting:** an empty `wsProxyIP` is filled with the hostname without its port (webapp `userSettings.ts:203`), so a local dev stack needs `localhost:<port>` set by hand.
