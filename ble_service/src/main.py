@@ -18,14 +18,38 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from .ble_backend import create_backend
+from .ble_models import (
+    _BLE_PIN_MAX,
+    _BLE_PIN_MIN,
+    ConnectRequest,
+    DeviceResponse,
+    EnsureConnectedResponse,
+    EnsureConnectRequest,
+    RegisterCacheResponse,
+    ResultResponse,
+    ScanResponse,
+    SendRequest,
+    SetPinRequest,
+    StatusResponse,
+)
 from .ble_session import BleSessionBase
+from .ble_state import (  # noqa: F401  # re-exported: tests and callers use ble_main.<name>
+    _DEFAULT_STATE_FILE,
+    _UUID_RE,
+    BLE_STATE_FILE,
+    _address_kind_of,
+    _clear_ble_state,
+    _load_ble_pin,
+    _read_ble_state_file,
+    _save_ble_pin,
+    _save_ble_state,
+)
+from .ble_state import _load_ble_state as _load_ble_state_for
 from .ble_types import (
     DEVICE_NOT_FOUND_MSG,
     MESHCOM_NAME_PREFIX,
@@ -37,8 +61,6 @@ from .ble_types import (
 )
 from .weblite import CORSMiddleware, Depends, FastAPI, Header, HTTPException, Query
 
-_BLE_PIN_MIN = 100_000
-_BLE_PIN_MAX = 999_999
 NOTIFICATION_QUEUE_SIZE = 1000
 ACTIVITY_LOG_SIZE = 50
 RECONNECT_DELAYS_S = (5, 10, 20, 60)
@@ -166,12 +188,6 @@ logger = logging.getLogger(__name__)
 # Configuration from environment
 API_KEY = os.getenv("BLE_SERVICE_API_KEY", "")
 CORS_ORIGINS = os.getenv("BLE_SERVICE_CORS_ORIGINS", "*").split(",")
-_DEFAULT_STATE_FILE = (
-    str(Path.home() / "Library" / "Application Support" / "mcapp-ble" / "ble_state.json")
-    if sys.platform == "darwin"
-    else "/var/lib/mcapp/ble_state.json"
-)
-BLE_STATE_FILE = Path(os.getenv("BLE_STATE_FILE", _DEFAULT_STATE_FILE))
 BLE_AUTO_CONNECT = os.getenv("BLE_AUTO_CONNECT", "true").lower() != "false"
 AUTO_CONNECT_DELAY = int(os.getenv("BLE_AUTO_CONNECT_DELAY", "8"))
 _BLE_PIN_ENV = int(os.getenv("BLE_SERVICE_BLE_PIN", "0"))  # startup default from env
@@ -714,153 +730,9 @@ def _resolved_device_name() -> str | None:
     return None
 
 
-def _save_ble_state(mac: str, name: str | None = None) -> None:
-    """Persist last-connected device to disk for restart recovery."""
-    try:
-        # Preserve ble_pin if already stored
-        existing_pin = _load_ble_pin()
-        saved_state = {
-            "device_mac": mac,
-            "device_name": name,
-            "connected_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "ble_pin": existing_pin,
-        }
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
-        logger.info("Saved BLE state: %s (%s)", mac, name or "no name")
-    except Exception as e:
-        logger.warning("Failed to save BLE state: %s", e)
-
-
-def _read_ble_state_file() -> dict[str, Any]:
-    """The persisted state as a dict, or `{}` if it is missing or unusable.
-
-    Must never raise, and "never" is load-bearing rather than aspirational:
-    `_load_ble_pin()` calls this from inside `lifespan()` BEFORE the yield, so
-    anything escaping here stops the whole BLE service from starting. A state
-    file the service itself wrote, then corrupted by a power cut or a stray
-    edit, must degrade to "no saved state", never to a dead service. Same
-    never-raise posture as mcapp's `runtime_state.load_runtime_state`.
-
-    The failure modes are wider than they look, which is why this catches
-    `Exception` rather than an enumerated tuple:
-      - `json.JSONDecodeError` — a truncated/garbled write.
-      - valid JSON that is not an object (`null`, `[...]`, `"str"`, bare
-        numbers) parses fine, then blows up on `.get()` with `AttributeError`.
-      - a file that is not valid UTF-8 (raw block garbage after a power cut)
-        raises `UnicodeDecodeError` from `json.load`'s read — a `ValueError`
-        subclass, but NOT a `JSONDecodeError`.
-      - deeply nested JSON raises `RecursionError`, which is not even under
-        `ValueError`/`OSError`.
-    An enumerated tuple has been wrong twice already; the whole point of this
-    helper is that its callers never have to think about the list.
-    """
-    try:
-        with BLE_STATE_FILE.open() as f:
-            loaded = json.load(f)
-    except FileNotFoundError:
-        return {}  # nothing persisted yet — the normal first-boot case, not worth a warning
-    except Exception as e:
-        logger.warning("BLE state file %s is unreadable (%s); ignoring it", BLE_STATE_FILE, e)
-        return {}
-    if not isinstance(loaded, dict):
-        logger.warning("BLE state file %s is not a JSON object; ignoring it", BLE_STATE_FILE)
-        return {}
-    return loaded
-
-
-_UUID_RE = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
-
-
-def _address_kind_of(address: str) -> str:
-    """`uuid` for a CoreBluetooth peripheral UUID, else `mac` (the only two kinds)."""
-    return "uuid" if _UUID_RE.match(address) else "mac"
-
-
 def _load_ble_state() -> str | None:
-    """Load last-connected MAC from disk. Returns None if no state."""
-    saved_state = _read_ble_state_file()
-    mac = saved_state.get("device_mac")
-    if not isinstance(mac, str) or not mac:
-        return None
-    adapter = state.ble_adapter
-    if adapter is not None and _address_kind_of(mac) != adapter.address_kind:
-        logger.info(
-            "Ignoring saved BLE address %s: it is a %s, this backend (%s) uses %s addresses",
-            mac,
-            _address_kind_of(mac),
-            adapter.name,
-            adapter.address_kind,
-        )
-        return None
-    logger.info("Loaded BLE state: %s (%s)", mac, saved_state.get("device_name", "no name"))
-    return mac
-
-
-def _clear_ble_state() -> None:
-    """Remove state file (called on explicit user disconnect)."""
-    try:
-        BLE_STATE_FILE.unlink()
-        logger.info("Cleared BLE state file")
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        # Both callers (/api/ble/disconnect, /api/ble/cancel_reconnect) run
-        # this BEFORE cancelling the reconnect tasks and outside their own
-        # try/except, so an unlink error used to abort the handler: 500 to the
-        # webapp AND the auto-reconnect loop left running, still hammering the
-        # device the user just asked to drop. A Raspberry Pi remounting its SD
-        # card read-only after an I/O error is the everyday way to get here.
-        logger.warning("Could not clear BLE state file %s: %s", BLE_STATE_FILE, e)
-
-
-def _load_ble_pin() -> int:
-    """Load persisted BLE PIN from state file. Returns 0 if not set.
-
-    Never raises: this runs from `lifespan()` before the yield, so anything
-    escaping here takes the whole BLE service down at startup.
-    """
-    try:
-        return int(_read_ble_state_file().get("ble_pin", 0))
-    except (TypeError, ValueError, OverflowError):
-        # Exhaustive over what `int()` can raise for a JSON scalar: TypeError
-        # for null/list/object, ValueError for a non-numeric string and for
-        # NaN, OverflowError for +/-Infinity — which `json.load` accepts by
-        # default, so `{"ble_pin": Infinity}` is a reachable file shape and
-        # used to raise straight out of ASGI startup.
-        logger.warning("BLE state file %s has an unusable ble_pin; using 0", BLE_STATE_FILE)
-        return 0
-
-
-def _save_ble_pin(pin: int) -> None:
-    """Persist BLE PIN to state file (atomic write, preserves other fields)."""
-    try:
-        # Read via `_read_ble_state_file()`, not raw: the inline read this
-        # replaced caught only (FileNotFoundError, JSONDecodeError), so a
-        # valid-JSON-but-non-dict file (`null`, `[...]`) left `saved_state` a
-        # non-dict and `saved_state["ble_pin"] = pin` raised TypeError into
-        # the outer `except Exception` below. The PIN write was then silently
-        # dropped, the corrupt file stayed corrupt forever, and
-        # `PATCH /api/ble/pin` still answered `{"ok": true}`. Starting from
-        # `{}` makes the write self-heal, exactly as it already did for a
-        # garbled-JSON file.
-        saved_state = _read_ble_state_file()
-        saved_state["ble_pin"] = pin
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
-        logger.info("Saved BLE PIN: %s", "disabled" if pin == 0 else "set")
-    except Exception as e:
-        logger.warning("Failed to save BLE PIN: %s", e)
+    """Thin wrapper: `ble_state._load_ble_state` with the active adapter."""
+    return _load_ble_state_for(state.ble_adapter)
 
 
 # --- Connect + initialize helper ---
@@ -1390,116 +1262,6 @@ async def verify_api_key(x_api_key: Annotated[str | None, Header()] = None) -> b
 
 
 # --- Request/Response Models ---
-
-
-class ConnectRequest(BaseModel):
-    """Connection request"""
-
-    device_address: str | None = None
-    device_name: str | None = None
-
-
-class EnsureConnectRequest(BaseModel):
-    """POST /api/ble/ensure_connected request (Wave B, implicit pairing).
-
-    `pin` is folded into this single call instead of requiring a prior
-    PATCH /api/ble/pin into global mutable state -- see the route's
-    docstring.
-    """
-
-    device_address: str = Field(min_length=1)
-    pin: int | None = None
-
-    @field_validator("pin")
-    @classmethod
-    def _check_pin_range(cls, v: int | None) -> int | None:
-        if v is not None and v != 0 and not (_BLE_PIN_MIN <= v <= _BLE_PIN_MAX):
-            raise ValueError("pin must be 0 or 100000–999999")
-        return v
-
-
-class EnsureConnectedResponse(BaseModel):
-    """POST /api/ble/ensure_connected response.
-
-    Deliberately its own model, NOT `ResultResponse` (used by /api/ble/connect
-    and most other routes here): /api/ble/connect must stay byte-identical,
-    so it keeps returning `ResultResponse` with no `error_code` field.
-    `error_code` is populated whenever `success` is False (see
-    `_error_code_for_result` and the route's pin_required/timeout/busy cases)
-    and is always None on success.
-    """
-
-    success: bool
-    message: str
-    error_code: str | None = None
-
-
-class SendRequest(BaseModel):
-    """Send data request"""
-
-    data_base64: str | None = None
-    data_hex: str | None = None
-    message: str | None = None
-    group: str | None = None
-    command: str | None = None
-
-
-class StatusResponse(BaseModel):
-    """Status response"""
-
-    connected: bool
-    state: str
-    device_address: str | None = None
-    device_name: str | None = None
-    address_kind: str = "mac"
-    last_activity: float | None = None
-    error: str | None = None
-    reconnecting: bool = False
-    reconnect_attempt: int | None = None
-    reconnect_max_attempts: int | None = None
-
-
-class DeviceResponse(BaseModel):
-    """Device information"""
-
-    name: str
-    address: str
-    rssi: int
-    paired: bool
-    known: bool = False
-    address_kind: str = "mac"
-
-
-class ScanResponse(BaseModel):
-    """Scan results"""
-
-    devices: list[DeviceResponse]
-    count: int
-
-
-class ResultResponse(BaseModel):
-    """Generic result response"""
-
-    success: bool
-    message: str
-    error_code: str | None = None
-
-
-class SetPinRequest(BaseModel):
-    pin: int
-
-
-class RegisterCacheResponse(BaseModel):
-    """GET /api/ble/registers response.
-
-    `registers` is keyed by `TYP`; each value is the exact parsed `D{...}`
-    JSON object last received for that TYP, `TYP` field included. Always 200,
-    `registers: {}` / `count: 0` when nothing has been cached yet -- see
-    `state.register_cache` for the cache's staleness/clearing semantics.
-    """
-
-    registers: dict[str, dict[str, Any]]
-    count: int
 
 
 # --- API Endpoints ---

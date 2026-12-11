@@ -39,6 +39,7 @@ from .logging_setup import get_logger
 from .rm1_shape import is_rm1_frame
 from .schemas import DeleteMessagesRequest, ReadCursorRequest
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
+from .sse_ble_status import build_ble_connect_status, is_ble_status_frame
 from .storage.constants import db_write
 from .storage.www import is_www_duplicate
 from .system_converge import (
@@ -589,27 +590,7 @@ class SSEManager:
                 status = ble_client.status
             is_connected = status.state == ConnectionState.CONNECTED
 
-            if is_connected:
-                ble_info = {
-                    "src_type": "BLE",
-                    "TYP": "blueZ",
-                    "command": "connect BLE result",
-                    "result": "ok",
-                    "msg": "BLE connection already running",
-                    "device_address": status.device_address,
-                    "device_name": status.device_name,
-                    "mode": status.mode.value,
-                    "timestamp": now_ms(),
-                }
-            else:
-                ble_info = {
-                    "src_type": "BLE",
-                    "TYP": "blueZ",
-                    "command": "disconnect",
-                    "result": "ok",
-                    "msg": "BLE not connected",
-                    "timestamp": now_ms(),
-                }
+            ble_info = build_ble_connect_status(status)
             yield self.format_sse_event(ble_info, "ble:status")
 
             # If BLE is connected, serve cached registers instantly
@@ -911,7 +892,6 @@ class SSEManager:
         """Derive the SSE event: name from message data."""
         type_ = data.get("type", "")
         msg = data.get("msg", "")
-        src_type = data.get("src_type", "")
 
         if mapped := SSEManager._SIMPLE_TYPE_MAP.get(type_):
             return mapped
@@ -921,7 +901,7 @@ class SSEManager:
             return SSEManager._MHEARD_MSG_MAP[msg]
         if type_ == "response":
             return SSEManager._RESPONSE_EVENT_MAP.get(msg, "mesh:message")
-        if src_type in ("BLE", "ble_remote") and data.get("TYP"):
+        if is_ble_status_frame(data):
             return "ble:status"
         if data.get("command") == "resolve-ip":
             return "proxy:resolve_ip"
