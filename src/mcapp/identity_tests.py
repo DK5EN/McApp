@@ -51,6 +51,7 @@ from typing import Any
 from . import config_loader
 from . import main as main_module
 from .ble_client import BLEDevice, BLEMode, ConnectionState
+from .ble_hydration_tests import EXPECTED_REGISTER_COMMANDS
 from .commands.constants import has_console
 from .commands.handler import create_command_handler
 from .config_loader import Config
@@ -907,21 +908,10 @@ async def _test_ble_gps_detection_persists_and_debounces(
 
 
 # The exact command sequence `MessageRouter._query_ble_registers` issues, in
-# order. The ORDER is load-bearing, not incidental: "I" (callsign/firmware) and
-# "G" (GPS fix) go first so that a sweep cut short by BLE_REQUERY_TIMEOUT_S has
-# still delivered the two registers the rest of mcapp actually depends on.
-_EXPECTED_REGISTER_SWEEP = [
-    "--info",  # TYP: I  — FWVER/CALL/ID/HWID
-    "--pos",  # TYP: G  — GPS fix
-    "--nodeset",  # TYP: SN
-    "--aprsset",  # TYP: SA
-    "--seset",  # TYP: SE + S1 — two frames, longer delay
-    "--wifiset",  # TYP: SW + S2 — two frames, longer delay
-    "--wx",  # TYP: W
-    "--analogset",  # TYP: AN
-    "--io",  # TYP: IO
-    "--tel",  # TYP: TM
-]
+# order (one fixture for both suites: ble_hydration_tests pins the same sweep).
+# The ORDER is load-bearing: "I" and "G" go first so a sweep cut short by
+# BLE_REQUERY_TIMEOUT_S still delivered the two registers mcapp depends on.
+_EXPECTED_REGISTER_SWEEP = list(EXPECTED_REGISTER_COMMANDS)
 
 # Ceiling for awaiting a scheduled hydration sweep in this suite. Every delay
 # the sweep would otherwise pay is patched to zero, so a well-behaved sweep

@@ -84,6 +84,7 @@ from .internet_feed_types import POSITIONS_EVENT, WWW_MESSAGE_TOPIC
 from .internet_positions import InternetPositionCache
 from .node_admin_service import NodeAdminService
 from .qrz_service import QrzLookupService
+from .register_types import REGISTER_TYPES, REQUIRED_REGISTER_TYPES
 from .secret_box import SecretBox
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .stalls import StallRecorder
@@ -116,26 +117,10 @@ SHUTDOWN_TIMEOUT_UDP_S = 3.0
 SHUTDOWN_TIMEOUT_SSE_S = 3.0
 # Config registers the device emits: once per genuine hello handshake as its own
 # post-hello burst, and otherwise only when explicitly asked (see
-# MessageRouter._query_ble_registers, which asks for all fourteen). Cached here
+# MessageRouter._query_ble_registers, which asks for all of them). Cached here
 # so an SSE reconnect is served instantly instead of re-querying the radio.
-# IS1 (build date, follows I) and SN1 (via state, follows SN) are the newest
-# two -- see doc/archive/2026-09-25_2041-is1-sn1-registers-plan.md.
-BLE_REGISTER_TYPES = (
-    "I",
-    "SN",
-    "G",
-    "SA",
-    "SE",
-    "S1",
-    "SW",
-    "S2",
-    "W",
-    "AN",
-    "IO",
-    "TM",
-    "IS1",
-    "SN1",
-)
+# The table lives in register_types.py (shared with ble_service).
+BLE_REGISTER_TYPES = REGISTER_TYPES
 
 # The subset of BLE_REGISTER_TYPES the webapp's frontend actually depends on
 # (its own REQUIRED row) -- everything else the sweep fetches anyway, but must
@@ -147,7 +132,7 @@ BLE_REGISTER_TYPES = (
 # brand new firmware registers (2026-09-25), so a node running any older
 # firmware never sends them at all -- requiring either would mean the
 # reconciler never reaches completeness on that firmware and warns forever.
-REQUIRED_BLE_REGISTER_TYPES = frozenset({"I", "SN", "G", "SA"})
+REQUIRED_BLE_REGISTER_TYPES = REQUIRED_REGISTER_TYPES
 
 # Re-exported from util so `main.PLACEHOLDER_CALLSIGN_BASES` keeps resolving for
 # existing import sites. The definition moved to util.py when transform_mh needed
@@ -164,7 +149,7 @@ is_dev: bool = False
 # BLE Register Query Timing Constants (seconds)
 BLE_HELLO_WAIT = 1.0  # Wait after hello handshake before queries
 BLE_QUERY_DELAY_STANDARD = 0.8  # Delay between standard register queries
-BLE_QUERY_DELAY_MULTIPART = 1.2  # Multi-part responses (I+IS1, SN+SN1, SE+S1, SW+S2)
+BLE_QUERY_DELAY_MULTIPART = 1.2  # Multi-frame replies (I+IS1+IS2, SN+SN1+SN2, SE+S1, SW+S2)
 BLE_RETRY_BASE_DELAY = 0.5  # Base delay for exponential backoff retries
 # Head start handed to the node's OWN post-hello config burst before a
 # scheduled hydration sweep starts pushing register commands of its own.
@@ -209,10 +194,10 @@ BLE_HYDRATE_REPLAY_GRACE_DELAY_S = 3.0
 # Ceiling for ONE scheduled hydration sweep (the register commands plus the
 # closing device-info push; the initial delay above is deliberately outside the
 # budget, being a deterministic sleep rather than something that can wedge).
-# Nominal cost is 8 * BLE_QUERY_DELAY_STANDARD + 2 * BLE_QUERY_DELAY_MULTIPART
-# = 8.8 s of spacing plus ten loopback HTTP calls; the unbounded worst case is
-# 10 commands * BLE_CMD_MAX_RETRIES * the remote client's 30 s request timeout
-# = 15 minutes. The sweep runs as a detached background task now, so this no
+# Nominal cost is 9 * BLE_QUERY_DELAY_STANDARD + 2 * BLE_QUERY_DELAY_MULTIPART
+# = 9.6 s of spacing plus eleven loopback HTTP calls; the unbounded worst case is
+# 11 commands * BLE_CMD_MAX_RETRIES * the remote client's 30 s request timeout
+# = 16 minutes. The sweep runs as a detached background task now, so this no
 # longer gates startup — but a wedged ble_service must still not leave a task
 # pinned for a quarter of an hour, blocking every later hydration through the
 # single-flight guard. See MessageRouter.schedule_ble_register_hydration.
@@ -1197,9 +1182,9 @@ class MessageRouter:
         # A sweep cut short by BLE_REQUERY_TIMEOUT_S then still delivered the
         # load-bearing part.
         register_queries = [
-            ("--info", BLE_QUERY_DELAY_MULTIPART),  # TYP: I + IS1 — FWVER/.../BDATE, two frames
+            ("--info", BLE_QUERY_DELAY_MULTIPART),  # TYP: I + IS1 (+ IS2) — FWVER/.../BDATE
             ("--pos", BLE_QUERY_DELAY_STANDARD),  # TYP: G  — GPS fix
-            ("--nodeset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SN + SN1 — node + via, two frames
+            ("--nodeset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SN + SN1 + SN2 — node settings
             ("--aprsset", BLE_QUERY_DELAY_STANDARD),  # TYP: SA — APRS settings
             ("--seset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SE + S1 — two frames
             ("--wifiset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SW + S2 — two frames
@@ -1207,6 +1192,7 @@ class MessageRouter:
             ("--analogset", BLE_QUERY_DELAY_STANDARD),  # TYP: AN — analog inputs
             ("--io", BLE_QUERY_DELAY_STANDARD),  # TYP: IO — GPIO status
             ("--tel", BLE_QUERY_DELAY_STANDARD),  # TYP: TM — telemetry config
+            ("--applink", BLE_QUERY_DELAY_STANDARD),  # TYP: AL — App Link status (pure query)
         ]
 
         for cmd, delay in register_queries:

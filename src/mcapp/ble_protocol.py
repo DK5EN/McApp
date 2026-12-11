@@ -21,6 +21,7 @@ from struct import unpack
 from typing import Any
 
 from .hey_path import parse_hey_chain
+from .register_types import REGISTER_TYPES
 from .text_decode import decode_and_filter
 from .util import FEET_TO_METERS, is_placeholder_callsign, now_ms
 
@@ -1156,22 +1157,7 @@ def transform_ble(input_dict: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-ROUTINE_JSON_TYPS = (
-    "I",
-    "SN",
-    "G",
-    "SA",
-    "W",
-    "IO",
-    "TM",
-    "AN",
-    "SE",
-    "SW",
-    "S1",
-    "S2",
-    "IS1",
-    "SN1",
-)
+ROUTINE_JSON_TYPS = REGISTER_TYPES
 
 # RX-02: telemetry beacons ride a `:` text frame (PAYLOAD_TYPE_MSG) addressed
 # to the reserved destination "100001" (`loop_functions.cpp:5083-5084`), body

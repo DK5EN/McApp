@@ -62,6 +62,7 @@ from .ble_types import (
 from .config_routes import build_config_router, build_node_router
 from .post_connect import query_and_sync_clock
 from .register_json import _json_frame_looks_truncated, _repair_truncated_json_object, _typ_hint
+from .register_types import REGISTER_TYPES
 from .transport_manager import (
     ERROR_CODE_CONNECT_FAILED,
     StopTarget,
@@ -175,9 +176,7 @@ _ERROR_CODE_BUSY = "busy"  # == REASON_BUSY; kept as its own name for the error_
 #   - MH: a rolling mheard list, not a stable register -- caching only the
 #     last-seen MH frame would misrepresent it as "the" mheard state when it
 #     is really just whichever station was heard most recently.
-_CACHEABLE_REGISTER_TYPS = frozenset(
-    {"I", "SN", "G", "SA", "SE", "S1", "SW", "S2", "W", "IO", "TM", "AN", "IS1", "SN1"}
-)
+_CACHEABLE_REGISTER_TYPS = frozenset(REGISTER_TYPES)
 
 
 def _now_ms() -> int:

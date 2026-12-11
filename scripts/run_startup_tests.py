@@ -49,6 +49,7 @@ from caddy_config_tests import run_caddy_config_tests
 from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
 from health_probe_tests import run_health_probe_tests
+from register_types_tests import run_register_types_tests_async
 from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
 from slot_info_tests import run_slot_info_tests
@@ -225,6 +226,8 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"transport_manager_r1: {'PASS' if transport_manager_r1_ok else 'FAIL'}")
     clock_sync_ok = await run_clock_sync_tests()
     print(f"clock_sync: {'PASS' if clock_sync_ok else 'FAIL'}")
+    register_types_ok = await run_register_types_tests_async()
+    print(f"register_types: {'PASS' if register_types_ok else 'FAIL'}")
 
     identity_ok = await run_identity_tests()
     print(f"identity: {'PASS' if identity_ok else 'FAIL'}")
@@ -575,6 +578,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and transport_manager_ok
         and transport_manager_r1_ok
         and clock_sync_ok
+        and register_types_ok
         and udp_ok
         and udp_parsing_ok
         and storage_ok

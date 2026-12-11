@@ -9,9 +9,9 @@ path without a fresh hello left the cache empty and the frontend sat on
 `XX0XXX` / `0.0.0` / `00:00:00:00` forever. The fix re-requests every register
 explicitly, via text commands, on a scheduled background sweep.
 
-WHAT THIS SUITE PINS DOWN. The ten-command sequence and its exact order (the
+WHAT THIS SUITE PINS DOWN. The eleven-command sequence and its exact order (the
 assertion that fails against the old three-command `--pos/--io/--tel` sweep),
-the mapping from those ten commands onto all fourteen registers, the load-bearing
+the mapping from those eleven commands onto all seventeen registers, the load-bearing
 inter-command spacing, the route's success-body gating, the single-flight
 SKIP semantics, the `after_hello`/`replay_grace` delay choice, the never-raises
 contract of a detached task, the pre-sweep link re-check, cancellation, the
@@ -67,6 +67,7 @@ from .ble_client import BLEMode, BLEStatus, ConnectionState
 from .ble_client_remote import BLEClientRemote, BLEServiceError
 from .commands.constants import has_console
 from .main import MessageRouter
+from .register_types import COMMAND_REGISTERS
 from .schemas import BleEnsureConnectRequest
 from .sse_routes.deploy import build_deploy_router
 
@@ -88,26 +89,15 @@ EXPECTED_REGISTER_COMMANDS: tuple[str, ...] = (
     "--analogset",
     "--io",
     "--tel",
+    "--applink",
 )
 
-# Command -> the register TYP(s) the node re-emits for it. Documented in
-# `_query_ble_registers` and verified against firmware source and a live node.
-# Duplicated here on purpose: if someone drops a command from production, the
-# union below stops covering BLE_REGISTER_TYPES and this suite fails.
-COMMAND_REGISTER_MAP: dict[str, tuple[str, ...]] = {
-    "--info": ("I", "IS1"),  # two frames
-    "--pos": ("G",),
-    "--nodeset": ("SN", "SN1"),  # two frames
-    "--aprsset": ("SA",),
-    "--seset": ("SE", "S1"),  # two frames
-    "--wifiset": ("SW", "S2"),  # two frames
-    "--wx": ("W",),
-    "--analogset": ("AN",),
-    "--io": ("IO",),
-    "--tel": ("TM",),
-}
+# Command -> the register TYP(s) the node re-emits for it (the shared table).
+# If someone drops a command from production, the union below stops covering
+# BLE_REGISTER_TYPES and this suite fails.
+COMMAND_REGISTER_MAP: dict[str, tuple[str, ...]] = COMMAND_REGISTERS
 
-# The four commands that answer with TWO frames and therefore get the longer
+# The four commands that answer with two or more frames and so get the longer
 # inter-command gap.
 MULTIPART_COMMANDS = frozenset({"--info", "--nodeset", "--seset", "--wifiset"})
 
@@ -424,8 +414,8 @@ def _ensure_connected_endpoint(manager: _StubManager) -> Callable[..., Any]:
 
 
 async def _test_register_sweep_order(record: _RecordFn, sleeps: list[float]) -> None:
-    """THE core regression: all ten commands, in the documented order, covering
-    all fourteen registers — and spaced so no two land in one firmware tick."""
+    """THE core regression: all eleven commands, in the documented order, covering
+    all seventeen registers — and spaced so no two land in one firmware tick."""
     client = _RecordingBLEClient()
     router = _make_router(client)
 
@@ -433,7 +423,7 @@ async def _test_register_sweep_order(record: _RecordFn, sleeps: list[float]) -> 
     await router._query_ble_registers(wait_for_hello=False)
 
     record(
-        "core regression: _query_ble_registers issues all ten register commands in order "
+        "core regression: _query_ble_registers issues all eleven register commands in order "
         "(the old sweep sent only --pos/--io/--tel)",
         tuple(client.commands) == EXPECTED_REGISTER_COMMANDS,
     )
@@ -441,10 +431,10 @@ async def _test_register_sweep_order(record: _RecordFn, sleeps: list[float]) -> 
     for cmd in client.commands:
         covered.update(COMMAND_REGISTER_MAP.get(cmd, ()))
     record(
-        "core regression: the issued commands cover all fourteen BLE_REGISTER_TYPES "
-        "(--info -> I+IS1, --nodeset -> SN+SN1, --seset -> SE+S1, --wifiset -> SW+S2)",
+        "core regression: the issued commands cover all seventeen BLE_REGISTER_TYPES "
+        "(--info -> I+IS1+IS2, --nodeset -> SN+SN1+SN2, --applink -> AL)",
         covered == set(main_module.BLE_REGISTER_TYPES)
-        and len(main_module.BLE_REGISTER_TYPES) == 14,
+        and len(main_module.BLE_REGISTER_TYPES) == 17,
     )
     record(
         "no time sync and no hello wait when wait_for_hello=False",
@@ -1728,8 +1718,8 @@ def _test_is1_sn1_not_required(record: _RecordFn) -> None:
 
 
 def _test_info_and_nodeset_use_multipart_delay(record: _RecordFn) -> None:
-    """`--info` and `--nodeset` now answer with TWO frames each (I+IS1,
-    SN+SN1) and must use the longer BLE_QUERY_DELAY_MULTIPART, exactly like
+    """`--info` and `--nodeset` answer with several frames (I+IS1+IS2,
+    SN+SN1+SN2) and must use the longer BLE_QUERY_DELAY_MULTIPART, exactly like
     `--seset`/`--wifiset` already did -- otherwise the second frame can land
     in the same firmware main-loop tick as the next command and get dropped.
     `_test_register_sweep_order` proves the ACTUAL delay production passes for
