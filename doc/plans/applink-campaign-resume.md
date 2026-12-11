@@ -29,3 +29,16 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
 - Document in W7 (ADR-0023): a user disconnect or cancel after a takeover drops the persisted `stopped_reason` with the device (nothing auto-connects; the "taken over" note is simply gone after a restart).
 - W3 notes still open: `disconnect()` after a failed connect overwrites a stop reason in `last_disconnect` with user/stop; a disconnect during TCP open waits up to 5 s.
 - Not checked by the W4/W5 advisor: `internet_feed_identity` reads runtime.json on every identity build; `/health` (localhost, unauthenticated) now carries `peer`.
+
+## After the v2.1.30 production release (2026-12-11)
+
+- **W8 (running): node clock sync after every connect** (backlog B29). ble_service runs `set_time()` once per
+  successful connect as a background task, in a new `ble_service/src/post_connect.py` called from both connect
+  endings in `main.py` (net zero lines, `main.py` is pinned). New suite `scripts/clock_sync_tests.py`, registered by
+  the orchestrator. Docs to update at the gate: CLAUDE.md Node Time Zone ("runs ~4.4 s after hello on the HTTP
+  connect route"), backlog B29.
+- **W9 (running): App Link / BLE interface spec** from firmware v4.41a.12.11 (`3af7f2f0`): three drafts in
+  `/tmp/applink-spec/part{A,B,C}.md`, merged by the orchestrator into `doc/reference/`. Then W10: read-only audit
+  of McApp (backend + Node Admin page) against the spec; implementation waves get planned from the audit and
+  need operator approval. Known already: registers `IS2`, `SN2`, `AL` and many new keys are unhandled; CLAUDE.md's
+  MH section is stale (firmware sends up to 20 keys again, `GW` with a new meaning).
