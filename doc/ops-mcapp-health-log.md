@@ -3636,3 +3636,8 @@ occurrence; watch whether it repeats in normal operation.
 untrusted UDP sources, an App Link stop.
 
 **Not measured:** a soak of v2.1.30; a phone takeover (4409) against McApp.
+
+**§67 addendum, 23:18 CET: F15 resolved (operator setting).** The operator had switched Extern-UDP off on
+DK5EN-98 and switched it back on at about 23:07. `/api/status` reads `udp_target_kind: identified`, known source
+192.168.68.65, no untrusted IPs; `node` rows arrive again (23:14). UDP and App Link run side by side without a
+conflict. Not a McApp or firmware defect.
