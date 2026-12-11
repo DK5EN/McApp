@@ -23,9 +23,11 @@ user info text must contain "Node" — the built-in test cases assume both.
 import asyncio
 import sys
 
+from applink_adapter_tests import run_applink_adapter_tests
 from applink_discovery_tests import run_applink_discovery_tests
 from applink_fake_node_tests import run_applink_fake_node_tests
 from applink_proto_tests import run_applink_proto_tests
+from applink_routes_tests import run_applink_routes_tests
 from ble_bleak_tests import run_ble_bleak_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
@@ -199,6 +201,12 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     applink_discovery_ok = await run_applink_discovery_tests()
     print(f"applink_discovery: {'PASS' if applink_discovery_ok else 'FAIL'}")
+
+    applink_adapter_ok = await run_applink_adapter_tests()
+    print(f"applink_adapter: {'PASS' if applink_adapter_ok else 'FAIL'}")
+
+    applink_routes_ok = await run_applink_routes_tests()
+    print(f"applink_routes: {'PASS' if applink_routes_ok else 'FAIL'}")
 
     identity_ok = await run_identity_tests()
     print(f"identity: {'PASS' if identity_ok else 'FAIL'}")
@@ -534,6 +542,8 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and applink_proto_ok
         and applink_fake_node_ok
         and applink_discovery_ok
+        and applink_adapter_ok
+        and applink_routes_ok
         and udp_ok
         and udp_parsing_ok
         and storage_ok

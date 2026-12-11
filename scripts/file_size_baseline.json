@@ -1,7 +1,7 @@
 {
   "ble_service/src/ble_adapter.py": 1768,
   "ble_service/src/ble_session.py": 710,
-  "ble_service/src/main.py": 2011,
+  "ble_service/src/main.py": 1847,
   "bootstrap/lib/deploy.sh": 1049,
   "bootstrap/lib/health.sh": 677,
   "bootstrap/lib/packages.sh": 1067,
