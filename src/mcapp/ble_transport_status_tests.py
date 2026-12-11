@@ -17,6 +17,7 @@ from .commands.constants import has_console
 from .internet_feed import IdentityInputs, build_identity, identity_key
 from .internet_feed_identity import (
     NO_MAC,
+    ble_expected,
     choose_identity_mac,
     remember_ble_identity,
     stored_ble_identity,
@@ -176,13 +177,24 @@ def _test_identity(record: Record) -> None:
         record("macOS UUID not persisted", stored_ble_identity(path) is None)
         remember_ble_identity("ble", MAC.lower(), "DK5EN-98", path)
         stored = stored_ble_identity(path)
-        record(
-            "ble + MAC persisted (base call, upper MAC)", stored == {"call": "DK5EN", "mac": MAC}
-        )
+        record("ble + MAC persisted (call, upper MAC)", stored == {"call": "DK5EN-98", "mac": MAC})
         record("ble -> peer", choose_identity_mac("ble", MAC, "DK5EN-98", stored) == MAC)
+        remember_ble_identity("ble", MAC, "dk5en-14", path)
+        full = stored_ble_identity(path)
         record(
-            "applink + same base -> MAC",
-            choose_identity_mac("applink", "192.168.1.20", "DK5EN-14", stored) == MAC,
+            "F12 stored call is the full upper-cased callsign",
+            full == {"call": "DK5EN-14", "mac": MAC},
+        )
+        record(
+            "F12 MAC learnt from DK5EN-14 is not used for DK5EN-98",
+            choose_identity_mac("applink", "192.168.1.20", "DK5EN-98", full) == NO_MAC
+            and choose_identity_mac("applink", "192.168.1.20", "dk5en-14", full) == MAC,
+        )
+        remember_ble_identity("ble", MAC, "DK5EN-98", path)
+        stored = stored_ble_identity(path)
+        record(
+            "applink + same full call -> MAC",
+            choose_identity_mac("applink", "192.168.1.20", "DK5EN-98", stored) == MAC,
         )
         record(
             "applink + other call -> none",
@@ -192,19 +204,19 @@ def _test_identity(record: Record) -> None:
             "applink + nothing stored -> none",
             choose_identity_mac("applink", "1.2.3.4", "DK5EN", None) == NO_MAC,
         )
-        mac = choose_identity_mac("applink", "192.168.1.20", "DK5EN-14", stored)
+        mac = choose_identity_mac("applink", "192.168.1.20", "DK5EN-98", stored)
         inp = IdentityInputs(
-            registers={"I": {"CALL": "DK5EN-14"}},
+            registers={"I": {"CALL": "DK5EN-98"}},
             ble_connected=True,
             ble_mac=mac,
         )
         ident = build_identity(inp)
         record(
             "applink identity keeps idKind ble + MAC",
-            ident["idKind"] == "ble" and identity_key(ident) == f"DK5EN-14|BLE|{MAC}",
+            ident["idKind"] == "ble" and identity_key(ident) == f"DK5EN-98|BLE|{MAC}",
         )
         inp.ble_mac = NO_MAC
-        record("applink w/o MAC -> CALL|BLE|", identity_key(build_identity(inp)) == "DK5EN-14|BLE|")
+        record("applink w/o MAC -> CALL|BLE|", identity_key(build_identity(inp)) == "DK5EN-98|BLE|")
         inp2 = IdentityInputs(
             registers={"I": {"CALL": "DK5EN-98"}},
             ble_connected=True,
@@ -222,12 +234,6 @@ async def _test_disabled(record: Record) -> None:
     class Cfg:
         ble = Ble()
 
-    async def up(_u: str, _k: str | None) -> bool:
-        return True
-
-    async def down(_u: str, _k: str | None) -> bool:
-        return False
-
     async def noop_start(self: Any) -> None:
         return None
 
@@ -235,7 +241,7 @@ async def _test_disabled(record: Record) -> None:
     BLEClientRemote.start = noop_start  # type: ignore[method-assign]  # no network in tests
     try:
         r1 = Router()
-        client, mode = await setup_ble_client(Cfg(), r1, probe=up)
+        client, mode = await setup_ble_client(Cfg(), r1)
         record(
             "DISABLED + reachable -> remote client, mode DISABLED",
             isinstance(client, BLEClientRemote)
@@ -244,13 +250,47 @@ async def _test_disabled(record: Record) -> None:
             and r1.registered["ble_client"] is client,
         )
         r2 = Router()
-        client2, mode2 = await setup_ble_client(Cfg(), r2, probe=down)
+        client2, mode2 = await setup_ble_client(Cfg(), r2)
         record(
-            "DISABLED + unreachable -> disabled client",
-            type(client2).__name__ == "BLEClientDisabled" and mode2 == BLEMode.DISABLED,
+            "F6 DISABLED never probes: remote client even if ble_service is down at startup",
+            isinstance(client2, BLEClientRemote)
+            and mode2 == BLEMode.DISABLED
+            and r2.registered["ble_client"] is client2,
         )
     finally:
         BLEClientRemote.start = orig  # type: ignore[method-assign]
+
+
+async def _test_r1(record: Record) -> None:
+    class _Stat:
+        def __init__(self, transport: str) -> None:
+            self.transport = transport
+
+    class _C:
+        def __init__(self, transport: str) -> None:
+            self.status = _Stat(transport)
+
+    record("F11 BLE mode on -> expected", ble_expected(True, _C("ble")) is True)
+    record("F11 disabled + ble transport -> not expected", ble_expected(False, _C("ble")) is False)
+    record("F11 disabled + applink -> expected", ble_expected(False, _C("applink")) is True)
+    record("F11 disabled + no client status -> not expected", ble_expected(False, None) is False)
+
+    # F13: failure frames of a new attempt must not carry the previous attempt's stop.
+    router = Router()
+    c = _client(router)
+    c._status.stop_reason, c._status.stop_detail, c._status.transport = "auth_failed", "x", "ble"
+
+    async def _boom(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise RuntimeError("down")
+
+    c._request = _boom  # type: ignore[method-assign]  # test seam
+    await c.ensure_connected("192.168.1.20", transport="applink")
+    frames = router.published
+    record(
+        "F13 every frame of the new attempt carries the requested transport, no old stop",
+        len(frames) == 2
+        and all(f["transport"] == "applink" and f["stop_reason"] is None for f in frames),
+    )
 
 
 async def run_ble_transport_status_tests() -> bool:
@@ -269,6 +309,7 @@ async def run_ble_transport_status_tests() -> bool:
     await _test_hook(record)
     _test_identity(record)
     await _test_disabled(record)
+    await _test_r1(record)
     failed = [label for label, ok in results if not ok]
     if has_console:
         print(f"\n{len(results) - len(failed)}/{len(results)} passed")

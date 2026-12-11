@@ -7,15 +7,25 @@ and no exception text built here contains it.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
 
-from .ble_client import BLEStatus, ConnectionState
+from .ble_client import BLEMode, BLEStatus, ConnectionState
 
 logger = logging.getLogger("mcapp.ble_client_remote")
 
 _DISCOVER_HTTP_SLACK_S = 5.0
+ERROR_CODE_APPLINK_ACTIVE = "applink_active"  # ble_service's 409 detail for a scan, mirrored
+_APPLINK_ACTIVE_TEXT = (
+    "App Link is the active connection; disconnect it to scan for Bluetooth devices"
+)
+_RECONNECTING_TEXT = (
+    "Cannot scan: the backend is reconnecting to the device. "
+    "Wait for reconnect to finish or cancel it first."
+)
 
 
 class ApplinkClientMixin:
@@ -24,6 +34,7 @@ class ApplinkClientMixin:
     if TYPE_CHECKING:
         _status: BLEStatus
         _last_connect_attempt: float
+        _credentials_task: asyncio.Task[None] | None
 
         async def _request(  # noqa: PLR0913 - mirrors BLEClientRemote._request
             self,
@@ -42,6 +53,26 @@ class ApplinkClientMixin:
         ) -> None: ...
 
         def _arm_ble_register_reconciler(self, *, reason: str) -> None: ...
+
+    def _log_unreachable(self, message: str, *args: object, level: int = logging.WARNING) -> None:
+        """Log at `level`, at DEBUG on a BLE-disabled box (no ble_service is normal there)."""
+        disabled = self._status.mode == BLEMode.DISABLED
+        logger.log(logging.DEBUG if disabled else level, message, *args)
+
+    def _scan_refusal(self, exc: Exception) -> tuple[str, str | None]:
+        """User text and `error_code` for a scan ble_service refused with HTTP 409."""
+        if getattr(exc, "reason", "") == ERROR_CODE_APPLINK_ACTIVE:
+            return _APPLINK_ACTIVE_TEXT, ERROR_CODE_APPLINK_ACTIVE
+        return _RECONNECTING_TEXT, None
+
+    async def _cancel_credentials_task(self) -> None:
+        """Cancel a pending credentials push/retry (stop path)."""
+        task = self._credentials_task
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._credentials_task = None
 
     async def push_applink_credentials(self, password: str) -> bool | None:
         """POST the password to ble_service. True ok, False rejected (400), None unreachable."""
@@ -127,6 +158,9 @@ class ApplinkClientMixin:
         if pin is not None:
             payload["pin"] = pin
 
+        # The new attempt's frames (incl. failures) must not carry the previous stop.
+        self._status.transport = transport
+        self._status.stop_reason = self._status.stop_detail = None
         self._status.state = ConnectionState.CONNECTING
         await self._publish_status("connect BLE", "info", f"Connecting to {device_address}...")
 

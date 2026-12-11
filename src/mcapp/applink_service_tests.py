@@ -148,6 +148,49 @@ def _client(app: Any) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=_BASE)
 
 
+async def _retry_cases(env: _Env, rec: Any) -> None:
+    svc = env.service
+
+    # F14: while ble_service still says awaiting_credentials, a failed push is retried.
+    class _St:
+        awaiting_credentials = True
+
+    env.client.status = _St()  # type: ignore[attr-defined]  # test attribute
+    svc.retry_delays = (0.0, 0.0, 0.0)
+    results = iter([None, True])
+
+    async def _flaky(password: str) -> bool | None:
+        env.client.pushed.append(password)
+        return next(results)
+
+    env.client.pushed.clear()
+    env.client.push_applink_credentials = _flaky  # type: ignore[method-assign]  # test seam
+    rec(
+        "F14 push retried after one failure while awaiting_credentials",
+        await svc.push_to_ble_service() and env.client.pushed == [SECRET, SECRET],
+    )
+    env.client.pushed.clear()
+
+    async def _never(password: str) -> bool | None:
+        env.client.pushed.append(password)
+        return None
+
+    env.client.push_applink_credentials = _never  # type: ignore[method-assign]  # test seam
+    rec(
+        "F14 retry is bounded (1 + len(retry_delays) attempts)",
+        not await svc.push_to_ble_service() and len(env.client.pushed) == 4,
+    )
+    env.client.pushed.clear()
+    _St.awaiting_credentials = False
+    rec(
+        "F14 no retry once status no longer awaits credentials",
+        not await svc.push_to_ble_service() and len(env.client.pushed) == 1,
+    )
+    del env.client.push_applink_credentials
+    del env.client.status  # type: ignore[attr-defined]  # test attribute
+    svc.retry_delays = ()
+
+
 async def _service_cases(env: _Env, rec: Any) -> None:
     svc = env.service
     # password rules, parity with ble_service
@@ -204,6 +247,8 @@ async def _service_cases(env: _Env, rec: Any) -> None:
     )
     env.client.push_result = None
     rec("push_to_ble_service False when unreachable", not await svc.push_to_ble_service())
+
+    await _retry_cases(env, rec)
 
     # decrypt failure -> not set
     other = ApplinkService(

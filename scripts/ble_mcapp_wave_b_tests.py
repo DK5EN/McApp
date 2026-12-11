@@ -69,7 +69,7 @@ async def _test_mcapp_ensure_connected_wire_frames(record: Any) -> None:
     record(
         "mcapp ensure_connected: no published frame carries an error_code on success -- "
         "every frame is byte-identical in shape to the pre-Wave-B ones",
-        all(set(f) == expected_keys for f in frames),
+        bool(frames) and all(set(f) == expected_keys for f in frames),
     )
     record(
         "mcapp ensure_connected: a success leaves the cached state CONNECTED",

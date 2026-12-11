@@ -66,6 +66,7 @@ class Rig:
             notification_callback=on_frame,
             password_lookup=lambda: self.password,
             port=self.port,
+            host_allowed=lambda _h: True,  # loopback is outside the private-LAN allowlist
         )
 
         def on_gone(info: DisconnectInfo) -> None:
@@ -170,7 +171,9 @@ async def _test_refusals(rec: Record) -> None:
 
 
 async def _test_refused_port(rec: Record) -> None:
-    ad = ApplinkAdapter(password_lookup=lambda: "secret", port=_free_port())
+    ad = ApplinkAdapter(
+        password_lookup=lambda: "secret", port=_free_port(), host_allowed=lambda _h: True
+    )
     res = await ad.ensure_connected(HOST)
     info = ad.last_disconnect
     rec("closed port -> refused", not res.success and res.stage == "connect")
@@ -195,6 +198,9 @@ async def _test_round_trip(rec: Record) -> None:
                 break
         rec("fake received hello bytes", rig.node.received[:1] == [ad.hello_bytes])
         rec("burst byte-identical incl. 257 bytes", rig.frames == [small, big])
+        await ad._gatt_write(bytes(300))  # firmware APPLINK_MAX_IN: exactly 300 is accepted
+        await asyncio.sleep(0.1)
+        rec("300-byte write accepted", len(rig.node.received[-1]) == 300)
         oversize = bytes(301)
         n_before = len(rig.node.received)
         try:
@@ -372,7 +378,9 @@ async def _test_handshake_classes(rec: Record) -> None:
     server = await asyncio.start_server(hang_up, HOST, 0)
     try:
         port = int(server.sockets[0].getsockname()[1])
-        ad = ApplinkAdapter(password_lookup=lambda: "secret", port=port)
+        ad = ApplinkAdapter(
+            password_lookup=lambda: "secret", port=port, host_allowed=lambda _h: True
+        )
         res = await ad.ensure_connected(HOST)
         info = ad.last_disconnect
         rec(
@@ -397,6 +405,79 @@ async def _test_handshake_classes(rec: Record) -> None:
     finally:
         applink_mod.APPLINK_PATH = saved
         await rig.stop()
+
+
+async def _test_node_busy_503(rec: Record) -> None:
+    node = FakeApplinkNode()
+    node.reject_handshake_503 = True
+    rig = Rig(node)
+    ad = await rig.start()
+    try:
+        res = await ad.ensure_connected(HOST)
+        info = ad.last_disconnect
+        rec(
+            "503 handshake -> node_busy, retry in 10 s, no stop",
+            not res.success
+            and res.error_name == "node_busy"
+            and info is not None
+            and (info.code, info.stop, info.retry_after_s) == ("node_busy", False, 10.0),
+        )
+    finally:
+        await rig.stop()
+
+
+async def _test_unknown_t_skipped(rec: Record) -> None:
+    node = FakeApplinkNode()
+    node.send_unknown_t = True
+    rig = Rig(node)
+    ad = await rig.start()
+    try:
+        rec(
+            "unknown t before chal and ok is skipped",
+            await ad.connect(HOST) and ad.login is not None,
+        )
+    finally:
+        await rig.stop()
+
+
+async def _test_host_allowlist(rec: Record) -> None:
+    node = FakeApplinkNode()
+    port = await node.start()
+    try:
+        ad = ApplinkAdapter(password_lookup=lambda: "secret", port=port)  # default allowlist
+        raised = False
+        try:
+            res = await ad.ensure_connected(HOST)
+        except ValueError:
+            raised = True
+            res = None
+        rec(
+            "default adapter refuses 127.0.0.1, zero logins",
+            (raised or (res is not None and not res.success)) and node.logins_ok == 0,
+        )
+        rec("connect() refuses 127.0.0.1", not await _safe_connect(ad) and node.logins_ok == 0)
+        rec(
+            "normalize_address refuses public",
+            _raises_value(lambda: ad.normalize_address("8.8.8.8")),
+        )
+        rec("normalize_address accepts LAN", ad.normalize_address(" 192.168.1.5 ") == "192.168.1.5")
+    finally:
+        await node.stop()
+
+
+async def _safe_connect(ad: ApplinkAdapter) -> bool:
+    try:
+        return await ad.connect(HOST)
+    except ValueError:
+        return False
+
+
+def _raises_value(fn: Callable[[], object]) -> bool:
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
 
 
 async def _test_disconnect_race_peer_close(rec: Record) -> None:
@@ -613,7 +694,9 @@ async def _test_no_subprotocol_rejected(rec: Record) -> None:
 
     async with serve(silent, HOST, 0) as server:  # selects no subprotocol
         port = int(next(iter(server.sockets)).getsockname()[1])
-        ad = ApplinkAdapter(password_lookup=lambda: "secret", port=port)
+        ad = ApplinkAdapter(
+            password_lookup=lambda: "secret", port=port, host_allowed=lambda _h: True
+        )
         t0 = time.monotonic()
         ok = await ad.connect(HOST)
         took = time.monotonic() - t0
@@ -685,6 +768,9 @@ async def run_applink_adapter_tests() -> bool:
         _test_disconnect_mid_login,
         _test_cancel_mid_login,
         _test_handshake_classes,
+        _test_node_busy_503,
+        _test_unknown_t_skipped,
+        _test_host_allowlist,
         _test_disconnect_race_peer_close,
         _test_disconnect_race_queued_write,
         _test_reader_failures,

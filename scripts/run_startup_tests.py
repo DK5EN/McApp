@@ -52,10 +52,12 @@ from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
 from slot_info_tests import run_slot_info_tests
 from system_converge_tests import run_system_converge_tests
+from transport_manager_r1_tests import run_transport_manager_r1_tests
 from transport_manager_tests import run_transport_manager_tests
 from update_runner_tests import run_update_runner_tests
 from webapp_deploy_tests import run_webapp_deploy_tests
 
+from mcapp.applink_r1_tests import run_applink_r1_tests
 from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
 from mcapp.ble_hydration_tests import run_ble_hydration_tests
@@ -217,6 +219,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     transport_manager_ok = await run_transport_manager_tests()
     print(f"transport_manager: {'PASS' if transport_manager_ok else 'FAIL'}")
+
+    transport_manager_r1_ok = await run_transport_manager_r1_tests()
+    print(f"transport_manager_r1: {'PASS' if transport_manager_r1_ok else 'FAIL'}")
 
     identity_ok = await run_identity_tests()
     print(f"identity: {'PASS' if identity_ok else 'FAIL'}")
@@ -386,6 +391,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     applink_service_ok = await run_applink_service_tests()
     print(f"applink_service: {'PASS' if applink_service_ok else 'FAIL'}")
+
+    applink_r1_ok = await run_applink_r1_tests()
+    print(f"applink_r1: {'PASS' if applink_r1_ok else 'FAIL'}")
 
     ble_transport_status_ok = await run_ble_transport_status_tests()
     print(f"ble_transport_status: {'PASS' if ble_transport_status_ok else 'FAIL'}")
@@ -562,6 +570,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and applink_adapter_ok
         and applink_routes_ok
         and transport_manager_ok
+        and transport_manager_r1_ok
         and udp_ok
         and udp_parsing_ok
         and storage_ok
@@ -618,6 +627,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and node_admin_service_ok
         and node_admin_routes_ok
         and applink_service_ok
+        and applink_r1_ok
         and ble_transport_status_ok
         and node_admin_wiring_ok
         and read_cursor_ok

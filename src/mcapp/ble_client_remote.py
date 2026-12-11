@@ -302,7 +302,8 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                                 f"Cannot scan: reconnecting to {dev} (attempt {attempt_no}/{max_a})"
                             )
                     else:
-                        error_msg = str(detail)
+                        # A plain-string detail is a machine code (`applink_active`).
+                        reason = error_msg = str(detail)
                     raise BLEServiceError(
                         f"API error ({response.status_code}): {error_msg}",
                         status_code=response.status_code,
@@ -357,16 +358,12 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             await self._publish_status("scan BLE result", "ok", f"Found {len(devices)} devices")
 
         except BLEServiceError as e:
-            msg = str(e)
+            msg, code = str(e), None
             logger.exception("Scan error: %s", msg)
-            # Produce a user-friendly message for reconnect-blocked scans (BLE-13:
-            # branch on the typed status_code/reason fields, not string-sniffing).
+            # User-friendly text for a refused scan (BLE-13: typed status_code/reason).
             if e.reason == STATUS_RECONNECTING or e.status_code == HTTPStatus.CONFLICT:
-                msg = (
-                    "Cannot scan: the backend is reconnecting to the device. "
-                    "Wait for reconnect to finish or cancel it first."
-                )
-            await self._publish_status("scan BLE result", "error", msg)
+                msg, code = self._scan_refusal(e)
+            await self._publish_status("scan BLE result", "error", msg, error_code=code)
             return []
         except Exception as e:
             logger.exception("Scan error")
@@ -594,11 +591,12 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         logger.info("Starting remote BLE client -> %s", self.remote_url)
         self._running = True
 
-        # Check connection to remote service
+        # Check the service; DISABLED (App Link only) makes ble_service optional: one quick try.
+        quick = self._status.mode == BLEMode.DISABLED
         try:
             await self._ensure_client()
             status = await self._request(
-                "GET", "/api/ble/status", retries=STARTUP_STATUS_RETRIES, quiet=True
+                "GET", "/api/ble/status", retries=0 if quick else STARTUP_STATUS_RETRIES, quiet=True
             )
             logger.info("Remote service status: %s", status.get("state", "unknown"))
             self._apply_transport_fields(status)
@@ -611,10 +609,11 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                 self._status.state = ConnectionState.DISCONNECTED
 
         except Exception as e:
-            logger.warning("Remote BLE service not ready yet: %s (SSE loop will retry)", e)
-            await self._publish_status(
-                "remote connect", "error", f"Cannot reach BLE service at {self.remote_url}: {e}"
-            )
+            self._log_unreachable("Remote BLE service not ready yet: %s (SSE loop will retry)", e)
+            if not quick:
+                await self._publish_status(
+                    "remote connect", "error", f"Cannot reach BLE service at {self.remote_url}: {e}"
+                )
 
         # Always start SSE notification stream — it has its own reconnection logic
         self._sse_task = asyncio.create_task(self._sse_loop())
@@ -623,6 +622,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         """Stop the remote BLE client"""
         logger.info("Stopping remote BLE client")
         self._running = False
+        await self._cancel_credentials_task()
 
         # Stop SSE task
         if self._sse_task and not self._sse_task.done():
@@ -645,7 +645,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
 
         while self._running:
             try:
-                logger.info("Connecting to SSE stream: %s", url)
+                self._log_unreachable("Connecting to SSE stream: %s", url, level=logging.INFO)
 
                 async with (
                     httpx.AsyncClient(
@@ -686,7 +686,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             except Exception as e:
                 if self._running:
                     await self._announce_link_lost_after_grace()
-                    logger.warning(
+                    self._log_unreachable(
                         "SSE connection error: %s, reconnecting in %ds...", e, self._sse_backoff
                     )
                     await asyncio.sleep(self._sse_backoff)

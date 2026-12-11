@@ -74,6 +74,7 @@ from .classifier.types import SSEEvent
 from .classifier_contract import contract_id, load_engine
 from .internet_feed import IdentityInputs, InternetFeedService
 from .internet_feed_identity import (
+    ble_expected,
     choose_identity_mac,
     node_call_from_registers,
     remember_ble_identity,
@@ -2857,9 +2858,8 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     )
 
     # Internet feed (meshmap box feed, doc/plans/2026-10-11_1005-internet-feed-concept.md):
-    # always constructed, inert until enabled in Settings > Internet. Same lazy
-    # SSE lookup as Node Admin; the identity is rebuilt from the live BLE state on
-    # every check-in.
+    # always constructed, inert until enabled in Settings > Internet. Same lazy SSE
+    # lookup as Node Admin; the identity is rebuilt from the live BLE state per check-in.
     async def _internet_feed_emit(event: str, payload: dict[str, Any]) -> None:
         if sse_manager is not None:
             await sse_manager.broadcast_event(event, payload)
@@ -2874,7 +2874,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         return IdentityInputs(
             registers=dict(message_router.cached_ble_registers),
             ble_connected=connected,
-            ble_expected=ble_mode != BLEMode.DISABLED,
+            ble_expected=ble_expected(ble_mode != BLEMode.DISABLED, ble_client),
             ble_mac=choose_identity_mac(transport, peer, call, stored_ble_identity()),
             my_callsign=message_router.my_callsign or "",
             mcapp_version=VERSION,

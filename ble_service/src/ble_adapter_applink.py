@@ -32,6 +32,7 @@ from .applink_proto import (
     build_hb,
     close_decision,
     compute_mac,
+    is_allowed_host,
     parse_challenge,
     parse_control,
     parse_ok,
@@ -50,6 +51,8 @@ from .ble_types import (
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_S = 5.0
+_HTTP_BUSY = 503
+_LOGIN_TYPES = frozenset({"chal", "ok", "auth", "hb", "bye"})  # known `t`; `err` is skipped
 _LOGIN_CODES = frozenset({"auth_failed", "applink_off", "locked_out"})
 
 
@@ -68,17 +71,20 @@ class ApplinkAdapter(BleSessionBase):
     address_kind: Literal["mac", "uuid", "ip"] = "ip"
     capabilities: Mapping[str, bool] = {"pair": False, "unpair": False}
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # backend kwargs plus the test-injectable allowlist
         self,
         notification_callback: Callable[[bytes], None] | None = None,
         hello_bytes: bytes = OPEN_HELLO,
         register_lookup: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         password_lookup: Callable[[], str | None] = lambda: None,
         port: int = APPLINK_PORT,
+        *,
+        host_allowed: Callable[[str], bool] = is_allowed_host,
     ) -> None:
         super().__init__(hello_bytes, notification_callback, register_lookup)
         self._password_lookup = password_lookup
         self.port = port
+        self._host_allowed = host_allowed
         self.silence_s = SILENCE_S  # tests shorten it
         self.last_disconnect: DisconnectInfo | None = None
         self.challenge: Challenge | None = None
@@ -125,6 +131,8 @@ class ApplinkAdapter(BleSessionBase):
             ipaddress.IPv4Address(text)
         except ValueError as e:
             raise ValueError(f"not an IPv4 address: {text!r}") from e
+        if not self._host_allowed(text):
+            raise ValueError(f"host not allowed (not a private LAN address): {text!r}")
         return text
 
     def reset_bus(self) -> None:
@@ -241,7 +249,13 @@ class ApplinkAdapter(BleSessionBase):
             )
         except ConnectionRefusedError as e:
             raise _LoginError(DisconnectInfo("refused", stop=False), "connection refused") from e
-        except (InvalidStatus, NegotiationError) as e:
+        except InvalidStatus as e:
+            if e.response.status_code == _HTTP_BUSY:  # ESP32: both client slots taken
+                raise _LoginError(
+                    DisconnectInfo("node_busy", stop=False, retry_after_s=10.0), "node busy (503)"
+                ) from e
+            raise _LoginError(DisconnectInfo("protocol", stop=True), "handshake rejected") from e
+        except NegotiationError as e:
             raise _LoginError(DisconnectInfo("protocol", stop=True), "handshake rejected") from e
         except (InvalidHandshake, OSError, TimeoutError) as e:  # e.g. accepted, then closed
             raise _LoginError(DISCONNECT_LOST, f"{type(e).__name__}: {e}") from e
@@ -274,8 +288,8 @@ class ApplinkAdapter(BleSessionBase):
             if isinstance(msg, bytes):
                 raise _LoginError(DisconnectInfo("protocol", stop=True), "binary during login")
             ctl = parse_control(msg)
-            if ctl is not None and ctl["t"] != "err":
-                return ctl
+            if ctl is not None and ctl["t"] in _LOGIN_TYPES:
+                return ctl  # an unknown `t` is skipped (contract section 3)
 
     async def _login(self, ws: Any, host: str, password: str) -> None:
         protocol = DisconnectInfo("protocol", stop=True)

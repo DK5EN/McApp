@@ -137,7 +137,9 @@ class Svc:
         *,
         seed: dict[str, Any] | None = None,
         password: str | None = None,
+        allow_loopback: bool = True,
     ) -> None:
+        self.allow_loopback = allow_loopback  # False: keep the real App Link host policy
         self.node = node
         self.seed = seed
         self.password = password
@@ -147,6 +149,8 @@ class Svc:
 
     def _create_backend(self, kind: str | None = None, **kwargs: Any) -> BleBackend:
         if kind == "applink":
+            if self.allow_loopback:
+                kwargs["host_allowed"] = lambda _h: True  # the fake node is on 127.0.0.1
             return create_backend("applink", port=self.port, **kwargs)
         backend = FakeBle(**kwargs)
         self.ble_backends.append(backend)
@@ -186,6 +190,8 @@ class Svc:
             self.port = await self.node.start()
         self._lifespan = ble_main.lifespan(ble_main.app)
         await self._lifespan.__aenter__()
+        if self.allow_loopback and ble_main.state.manager is not None:
+            ble_main.state.manager.host_allowed = lambda _h: True
         if self.password is not None:
             ble_main.credentials.set(self.password)
         self.http = httpx.AsyncClient(

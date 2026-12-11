@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 AAD = "applink.password"
 PASSWORD_MAX_LEN = 14
+PUSH_RETRY_DELAYS_S = (2.0, 5.0, 10.0, 20.0, 30.0)  # bounded backoff between push attempts
 _PRINTABLE_MIN = 0x20
 _PRINTABLE_MAX = 0x7E
 
@@ -51,6 +52,7 @@ class ApplinkService:
         self._box = secret_box
         self._client = ble_client_getter
         self._unreadable_logged = False
+        self.retry_delays: tuple[float, ...] = PUSH_RETRY_DELAYS_S
 
     # ── storage (blocking SQLite off the event loop) ──
 
@@ -120,14 +122,43 @@ class ApplinkService:
     async def is_set(self) -> bool:
         return await self._load_password() is not None
 
+    async def push_once(self) -> bool:
+        """ONE push attempt for inline request paths; False on any failure.
+
+        A user connect must not wait out the retry backoff (up to ~67 s, past the webapp's
+        connect timeout); the status hook's `push_to_ble_service` owns the retries.
+        """
+        return await self._push_once() is True
+
     async def push_to_ble_service(self) -> bool:
-        """Push the stored password; False on any failure (never logs the value)."""
+        """Push the stored password; False on any failure (never logs the value).
+
+        While ble_service still reports `awaiting_credentials`, a failed push is retried
+        with bounded backoff (cancellation propagates). A rejected password is not retried.
+        Only the status hook uses this; inline paths use `push_once`.
+        """
+        for attempt in range(len(self.retry_delays) + 1):
+            result = await self._push_once()
+            if result is not None:
+                return result
+            if attempt == len(self.retry_delays) or not self._awaiting():
+                return False
+            await asyncio.sleep(self.retry_delays[attempt])
+        return False
+
+    def _awaiting(self) -> bool:
+        status = getattr(self._client(), "status", None)
+        return bool(getattr(status, "awaiting_credentials", False))
+
+    async def _push_once(self) -> bool | None:
+        """True pushed, False nothing to push or rejected, None failed (retryable)."""
         try:
             password = await self._load_password()
             client = self._client()
             if password is None or client is None:
                 return False
-            return await client.push_applink_credentials(password) is True
+            pushed = await client.push_applink_credentials(password)
         except Exception as exc:
             logger.warning("App Link password push failed (%s)", type(exc).__name__)
-            return False
+            return None
+        return None if pushed is None else pushed is True

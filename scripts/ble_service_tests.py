@@ -4747,7 +4747,7 @@ async def _test_reset_bus_gated_on_busy(record: Any) -> None:
 
 def _test_connect_route_unchanged(record: Any) -> None:
     """/api/ble/connect's OWN route function must be byte-identical to
-    before Wave B: a NEW route (/api/ble/ensure_connected) was added instead
+    before Wave B (+ App Link F1 host check): a NEW route was added instead
     of overloading this one -- see that route's docstring for why (a slot
     rollback that pairs an old mcapp with a new ble_service must keep
     getting exactly the behaviour it was tuned for). Pinned as a sha256 of
@@ -4757,7 +4757,7 @@ def _test_connect_route_unchanged(record: Any) -> None:
     rewrite should fail this and force a second look, not just a real
     behavioural regression.
     """
-    expected_sha256 = "5dc9fc9402f6364efc4bf037c3a7642e869759b450336385e11cdf2abad989ec"
+    expected_sha256 = "2c44b71f04132aee542a8420555c041cd6507ca5669fca692ec44b6233b7af24"
     actual = inspect.getsource(ble_main.connect)
     actual_sha256 = hashlib.sha256(actual.encode()).hexdigest()
     record(

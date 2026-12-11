@@ -26,6 +26,10 @@ Record = Callable[[str, bool], None]
 _VECTORS: dict[str, Any] = json.loads(
     (_REPO_ROOT / "ble_service" / "src" / "applink_vectors.json").read_text(encoding="utf-8")
 )
+assert _VECTORS["mac_vectors"], (
+    "applink_vectors.json mac_vectors is empty: the suite would pass vacuously"
+)
+assert _VECTORS["password_refused"], "applink_vectors.json password_refused is empty"
 _NONCE = "000102030405060708090a0b0c0d0e0f"
 
 

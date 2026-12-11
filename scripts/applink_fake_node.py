@@ -62,6 +62,11 @@ class FakeApplinkNode:
         self.logins_ok = 0
         self.logins_failed = 0
         self.refuse_logins_with: int | None = None
+        # Both client slots busy: the firmware answers the upgrade with a bare HTTP 503
+        # (applink_esp32.cpp alHttpReject(503)).
+        self.reject_handshake_503 = False
+        # Send a control message with an unknown `t` before `chal` and before `ok`.
+        self.send_unknown_t = False
         self._boot = secrets.randbits(32)
         self._silent = False
         self._server: Server | None = None
@@ -108,8 +113,10 @@ class FakeApplinkNode:
                 await ws.send(json.dumps({"t": "bye", **bye}, separators=(",", ":")))
             await ws.close(code)
 
-    @staticmethod
-    def _process_request(_ws: ServerConnection, request: Request) -> Response | None:
+    def _process_request(self, _ws: ServerConnection, request: Request) -> Response | None:
+        if self.reject_handshake_503:
+            headers = Headers([("Connection", "close"), ("Content-Length", "0")])
+            return Response(503, "Service Unavailable", headers, b"")
         offered = [p.strip() for p in request.headers.get("Sec-WebSocket-Protocol", "").split(",")]
         if request.path != PATH:
             return Response(404, "Not Found", Headers(), b"not found\n")
@@ -128,6 +135,8 @@ class FakeApplinkNode:
             "hw": self.hw,
         }
         try:
+            if self.send_unknown_t:
+                await ws.send('{"t":"future-thing","x":1}')
             await ws.send(json.dumps(chal, separators=(",", ":")))
             if not await self._login(ws, nonce):
                 return
@@ -140,6 +149,8 @@ class FakeApplinkNode:
             if self.version != 1:
                 ok["caps"] = list(self.caps)
                 ok["boot"] = self._boot
+            if self.send_unknown_t:
+                await ws.send('{"t":"future-thing","x":2}')
             await ws.send(json.dumps(ok, separators=(",", ":")))
             self.logins_ok += 1
             await self._serve_session(ws)

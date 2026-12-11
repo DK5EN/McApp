@@ -45,12 +45,13 @@ async def prepare_applink_connect(
     """Gate an App Link connect (LAN-only, private IPv4 literal) and push the password first.
 
     ble_service holds the password in RAM only, so it must have it before the forward.
+    One attempt only: the retrying push belongs to the status hook, not to a user request.
     """
     check_lan_request(request, allowed_origins, "App Link")
     if not is_applink_address(device_address):
         raise HTTPException(status_code=400, detail="App Link needs a private IPv4 address")
     if service is not None:
-        await service.push_to_ble_service()
+        await service.push_once()
 
 
 def _parse_password(raw: bytes) -> str:

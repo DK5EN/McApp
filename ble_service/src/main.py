@@ -52,13 +52,11 @@ from .ble_state import (  # noqa: F401  # re-exported: tests and callers use ble
 )
 from .ble_state import _load_ble_state as _load_ble_state_for
 from .ble_types import (
-    DEVICE_NOT_FOUND_MSG,
     DISCONNECT_LOST,
     MESHCOM_NAME_PREFIX,
     BleBackend,
     ConnectionState,
     DisconnectInfo,
-    EnsureConnectedResult,
     build_hello_bytes,
 )
 from .config_routes import build_config_router, build_node_router
@@ -68,10 +66,13 @@ from .register_json import (
     _typ_hint,
 )
 from .transport_manager import (
+    ERROR_CODE_CONNECT_FAILED,
+    StopTarget,
+    TransportKind,
     TransportManager,
-    error_code_for,
-    literal_ipv4,
+    error_code_for_result,
     pop_last_disconnect,
+    raise_if_busy,
 )
 from .weblite import CORSMiddleware, Depends, FastAPI, Header, HTTPException, Query
 
@@ -160,10 +161,6 @@ REASON_BUSY = "busy"
 # wire frame; NOT a new `result` value -- see that module's docstring) and
 # additionally hardcodes "busy" itself for a bare 409 (which has no JSON body
 # to carry error_code). ⚠ changing any of these values is a wire-format break.
-_ERROR_CODE_DEVICE_NOT_FOUND = "device_not_found"
-_ERROR_CODE_CONNECT_FAILED = "connect_failed"
-_ERROR_CODE_PAIR_FAILED = "pair_failed"
-_ERROR_CODE_GATT_FAILED = "gatt_failed"
 _ERROR_CODE_PIN_REQUIRED = "pin_required"
 _ERROR_CODE_TIMEOUT = "timeout"
 _ERROR_CODE_BUSY = "busy"  # == REASON_BUSY; kept as its own name for the error_code vocabulary
@@ -706,47 +703,6 @@ async def _ensure_connected_post_init(adapter: BleBackend) -> None:
         await adapter.query_extended_registers()
 
 
-def _error_code_for_result(result: EnsureConnectedResult) -> str:
-    """Map a failed `EnsureConnectedResult` to a machine-readable
-    `error_code` for `EnsureConnectedResponse` (Wave B).
-
-    | stage                        | error_code          |
-    |-------------------------------|---------------------|
-    | connect (device not found)    | device_not_found    |
-    | connect (any other failure)   | connect_failed      |
-    | pair                          | pair_failed         |
-    | gatt / gatt_post_pair         | gatt_failed         |
-    | (unrecognised future stage)   | connect_failed      |
-
-    `pin_required`, `timeout` and `busy` are NOT produced here -- they are
-    detected/handled by the route itself: `pin_required` is a disconnect
-    shortly after send_hello(), which only makes sense AFTER
-    `ensure_connected()` has already reported success; `timeout` is this
-    route's own `asyncio.wait_for` deadline; `busy` is the synchronous
-    is_busy guard at the top of the route, surfaced as a 409 rather than this
-    response body. Mirrored (not imported -- ble_service and mcapp are
-    separate processes) into `src/mcapp/ble_client_remote.py`'s
-    `ensure_connected()`, which forwards this string unchanged to the
-    browser -- see the error_code wire-vocabulary note above STATUS_CONNECTED.
-    """
-    if (applink_code := error_code_for(result)) is not None:
-        return applink_code
-    if result.stage == "connect":
-        # `DEVICE_NOT_FOUND_MSG` lives in ble_types.py, imported
-        # (rather than a duplicated literal here) for the same reason
-        # `_is_device_not_found_error` shares it with `_attempt_connection`:
-        # a second copy of this string could silently drift from the one
-        # that actually gets raised.
-        if result.error_text and DEVICE_NOT_FOUND_MSG in result.error_text:
-            return _ERROR_CODE_DEVICE_NOT_FOUND
-        return _ERROR_CODE_CONNECT_FAILED
-    if result.stage == "pair":
-        return _ERROR_CODE_PAIR_FAILED
-    if result.stage in ("gatt", "gatt_post_pair"):
-        return _ERROR_CODE_GATT_FAILED
-    return _ERROR_CODE_CONNECT_FAILED
-
-
 # --- Auto-reconnect / auto-connect ---
 
 
@@ -791,17 +747,21 @@ def _record_stop(info: DisconnectInfo) -> None:
     _log_activity("reconnect_stopped", f"Stopped: {info.code}", "warn")
 
 
-def _stop_after_failed_attempt(adapter: BleBackend) -> bool:
+def _stop_after_failed_attempt(adapter: BleBackend, target: StopTarget | None = None) -> bool:
     """Read what the backend recorded about the attempt that just failed.
 
-    True: the node says stop (recorded); the caller must not try again. A `retry_after_s`
-    raises the floor for the next wait.
+    True: the node says stop (recorded once, even when the disconnect callback already did);
+    the caller must not try again. With `target` (transport, address) a persisted stop also
+    persists them, so the state file stays coherent. A `retry_after_s` raises the next floor.
     """
     info = pop_last_disconnect(adapter)
     if info is None:
         return False
     if info.stop and info.code != "user":
-        _record_stop(info)
+        if (state.stop_reason, state.stop_detail) != (info.code, info.detail):
+            _record_stop(info)
+        if target is not None and info.code != "no_password":  # that stop is never persisted
+            _update_ble_state(transport=target[0], device_mac=target[1])
         return True
     if info.retry_after_s:
         state.retry_floor_s = max(state.retry_floor_s, info.retry_after_s)
@@ -832,7 +792,8 @@ def _on_adapter_disconnect(info: DisconnectInfo = DISCONNECT_LOST) -> None:
     if state.pin_probe_deadline is not None:
         deadline = state.pin_probe_deadline
         state.pin_probe_deadline = None
-        if time.monotonic() <= deadline:
+        on_applink = state.manager is not None and state.manager.transport == "applink"
+        if time.monotonic() <= deadline and not on_applink:  # PIN is BLE-only
             logger.warning(
                 "Disconnect within %.1fs of hello -- treating as a rejected BLE PIN, "
                 "suppressing auto-reconnect",
@@ -1335,6 +1296,8 @@ async def connect(request: ConnectRequest, _: bool = Depends(verify_api_key)) ->
         # the scan branch runs and either assigns mac or raises 404. Narrows
         # the type for mypy and fails safely if that invariant is ever broken.
         raise HTTPException(status_code=400, detail="Unable to determine device address")
+    if state.manager is not None and state.manager.transport == "applink":
+        state.manager.require_applink_host(mac)
 
     try:
         state.user_disconnected = False
@@ -1362,6 +1325,19 @@ async def connect(request: ConnectRequest, _: bool = Depends(verify_api_key)) ->
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+def _raise_if_busy(adapter: BleBackend) -> None:
+    """The synchronous 409 of the user connect route when another operation runs."""
+    raise_if_busy(adapter, REASON_BUSY, state.last_connected_name)  # reason == error_code
+
+
+async def _switch_for_user_connect(kind: TransportKind) -> BleBackend:
+    """Busy check on the CURRENT backend, then the (serialised) switch (persisted on success)."""
+    _raise_if_busy(_adapter())
+    if state.manager is not None and state.manager.transport != kind:
+        state.ble_adapter = await state.manager.switch(kind)
+    return _adapter()
+
+
 @app.post("/api/ble/ensure_connected", response_model=EnsureConnectedResponse)
 async def ensure_connected_route(
     request: EnsureConnectRequest, _: bool = Depends(verify_api_key)
@@ -1381,15 +1357,9 @@ async def ensure_connected_route(
     route uses `BLEAdapter.ensure_connected()`.
     """
     mac = request.device_address
-    if request.transport == "applink":
-        if (host := literal_ipv4(mac)) is None:
-            raise HTTPException(status_code=400, detail="App Link needs an IPv4 address")
-        mac = host
-    if state.manager is not None and state.manager.transport != request.transport:
-        await _cancel_background_connect_tasks()
-        state.ble_adapter = await state.manager.switch(request.transport)
-    adapter = _adapter()
-    _note_register_cache_target(mac)
+    manager = state.manager
+    if request.transport == "applink" and manager is not None:
+        mac = manager.require_applink_host(mac)
 
     # Preempt our OWN background reconnect/auto-connect before doing anything
     # else -- otherwise a background reconnect can race the caller: the user
@@ -1397,21 +1367,17 @@ async def ensure_connected_route(
     # _operation_lock first, and the system ends up connected to node A while
     # the user is looking at an error for node B.
     await _cancel_background_connect_tasks()
+    state.retry_floor_s = 0.0  # a user connect starts without the last attempt's floor
 
     # Only a genuinely concurrent OTHER operation (scan/pair/unpair/another
     # connect request racing this one) can still be busy at this point.
     # /api/ble/connect has no busy guard at all, so retries silently pile up
-    # on the lock; this route answers synchronously instead of queueing.
-    if adapter.is_busy:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": "Cannot connect: another BLE operation is in progress",
-                "reason": REASON_BUSY,
-                "error_code": _ERROR_CODE_BUSY,
-                "device_name": state.last_connected_name,
-            },
-        )
+    # on the lock; this route answers synchronously instead of queueing. The
+    # CURRENT backend is checked BEFORE a transport switch, which would
+    # otherwise wait behind (or tear down) the running operation.
+    adapter = await _switch_for_user_connect(request.transport)
+    _note_register_cache_target(mac)
+    _raise_if_busy(adapter)
 
     state.user_disconnected = False
     state.stop_reason = state.stop_detail = None  # a user connect lifts a stop
@@ -1445,12 +1411,13 @@ async def ensure_connected_route(
             f"Failed to connect to {mac} (stage={result.stage}): {result.error_text}",
             "error",
         )
-        _stop_after_failed_attempt(adapter)  # wrong password etc.: persist, so nothing retries
+        _stop_after_failed_attempt(adapter, (request.transport, mac))  # wrong password etc.
         return EnsureConnectedResponse(
             success=False,
             message=result.error_text or "Connection failed",
-            error_code=_error_code_for_result(result),
+            error_code=error_code_for_result(result),
         )
+    state.last_connected_mac = mac  # before post-init: a drop there must reconnect to THIS address
 
     # Same post-connect initialisation /api/ble/connect performs
     # (start_notify already ran inside ensure_connected() itself), plus the
@@ -1488,6 +1455,13 @@ async def ensure_connected_route(
         if state.pin_probe_deadline == probe_deadline:
             state.pin_probe_deadline = None
 
+    if not adapter.is_connected and manager is not None and manager.transport == "applink":
+        _stop_after_failed_attempt(adapter, (request.transport, mac))  # PIN is BLE-only
+        return EnsureConnectedResponse(
+            success=False,
+            message="Connection dropped right after connecting",
+            error_code=state.stop_reason or ERROR_CODE_CONNECT_FAILED,
+        )
     if not adapter.is_connected:
         _log_activity(
             "ensure_connect_failed", f"Disconnected shortly after hello to {mac} (PIN?)", "error"
@@ -1514,8 +1488,12 @@ async def ensure_connected_route(
     if request.pin is not None and request.pin != state.ble_pin:
         state.ble_pin = request.pin
         _save_ble_pin(request.pin)
+        if manager is not None:  # a later rebuild (BLE <-> App Link) must keep the PIN
+            manager.hello_bytes, manager.pairing_passkey = (
+                build_hello_bytes(request.pin),
+                request.pin,
+            )
 
-    state.last_connected_mac = mac
     resolved_name = _resolved_device_name()
     state.last_connected_name = resolved_name
     _save_ble_state(mac, resolved_name)
