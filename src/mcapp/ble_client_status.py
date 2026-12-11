@@ -5,8 +5,10 @@ and folding ble_service's SSE `status` events into the client's connection
 state. `BLEStatusMixin` is inherited by `BLEClientRemote`.
 """
 
+import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from .ble_client import BLEStatus, ConnectionState
@@ -27,11 +29,52 @@ STATUS_RECONNECT_EXHAUSTED = "reconnect_exhausted"
 class BLEStatusMixin:
     """`ble_status` publishing and SSE status-event handling."""
 
+    # Hook for the App Link credential push; set by main.py wiring.
+    on_awaiting_credentials: Callable[[], Awaitable[object]] | None = None
+    _credentials_task: "asyncio.Task[None] | None" = None
+
     if TYPE_CHECKING:
         message_router: Any
         _status: BLEStatus
 
         def _arm_ble_register_reconciler(self, *, reason: str) -> None: ...
+
+    def transport_fields(self) -> dict[str, Any]:
+        """The five additive transport keys carried by every `ble_status` frame."""
+        return self._status.transport_fields()
+
+    def _apply_transport_fields(self, status: dict[str, Any]) -> None:
+        """Fold the transport keys of a ble_service status payload into `_status`.
+
+        Missing keys fall back to their defaults (an old ble_service). Called for
+        every SSE `status` event; `refresh_status` callers use it too. Schedules
+        the credential hook when the service reports `awaiting_credentials`.
+        """
+        st = self._status
+        st.transport = str(status.get("transport") or "ble")
+        st.peer = status.get("peer")
+        st.stop_reason = status.get("stop_reason")
+        st.stop_detail = status.get("stop_detail")
+        st.awaiting_credentials = bool(status.get("awaiting_credentials", False))
+        if st.awaiting_credentials:
+            self._schedule_credentials_hook()
+
+    def _schedule_credentials_hook(self) -> None:
+        """Run `on_awaiting_credentials` as a task: never awaited inline, one in flight."""
+        hook = self.on_awaiting_credentials
+        if hook is None:
+            return
+        task = self._credentials_task
+        if task is not None and not task.done():
+            return
+        self._credentials_task = asyncio.create_task(self._run_credentials_hook(hook))
+
+    @staticmethod
+    async def _run_credentials_hook(hook: Callable[[], Awaitable[object]]) -> None:
+        try:
+            await hook()
+        except Exception:
+            logger.exception("on_awaiting_credentials hook failed")
 
     async def _publish_status(
         self, command: str, result: str, msg: str, *, error_code: str | None = None
@@ -56,6 +99,7 @@ class BLEStatusMixin:
             }
             if error_code is not None:
                 payload["error_code"] = error_code
+            payload.update(self.transport_fields())
             await self.message_router.publish("ble", "ble_status", payload)
 
     async def _handle_connected_transition(
@@ -106,11 +150,35 @@ class BLEStatusMixin:
         # applies the same as any other fresh connect.
         self._arm_ble_register_reconciler(reason="observed BLE reconnect (SSE status)")
 
+    async def _publish_stop(self) -> None:
+        """A disconnect with a `stop_reason` is final: not the "lost" flavour (which
+        makes the webapp wait for a reconnect that will never come)."""
+        st = self._status
+        logger.info("BLE link stopped: %s (%s)", st.stop_reason, st.stop_detail)
+        await self._publish_status("disconnect BLE", "ok", f"Link stopped: {st.stop_reason}")
+
+    def _stop_changed(self, old_stop: str | None) -> bool:
+        return bool(self._status.stop_reason) and self._status.stop_reason != old_stop
+
+    async def _handle_disconnect(self, old_state: ConnectionState, reason: str) -> None:
+        logger.info("BLE remote disconnected (was %s, reason: %s)", old_state.value, reason)
+        if self._status.stop_reason:
+            await self._publish_stop()
+        # Don't publish "lost" if this is a user-initiated cancel
+        elif reason == "reconnect_cancelled":
+            await self._publish_status("disconnect BLE", "ok", "Reconnect cancelled")
+        else:
+            await self._publish_status(
+                "disconnect BLE", "lost", "BLE connection lost (device reboot)"
+            )
+
     async def _handle_status(self, data: str) -> None:
         """Handle SSE status update"""
         try:
             status: dict[str, Any] = json.loads(data)
             old_state = self._status.state
+            old_stop = self._status.stop_reason
+            self._apply_transport_fields(status)
             state_str = status.get("state", "disconnected")
 
             # --- Reconnecting: BLE service is retrying connection ---
@@ -138,6 +206,7 @@ class BLEStatusMixin:
                             "device_address": status.get("device_address", ""),
                             "next_retry_in": status.get("next_retry_in", 0),
                             "timestamp": now_ms(),
+                            **self.transport_fields(),
                         },
                     )
                 return
@@ -163,6 +232,7 @@ class BLEStatusMixin:
                             "device_name": device_name,
                             "device_address": status.get("device_address", ""),
                             "timestamp": now_ms(),
+                            **self.transport_fields(),
                         },
                     )
                 return
@@ -173,17 +243,7 @@ class BLEStatusMixin:
 
             if old_state != new_state:
                 if new_state == ConnectionState.DISCONNECTED:
-                    reason = status.get("reason", "unknown")
-                    logger.info(
-                        "BLE remote disconnected (was %s, reason: %s)", old_state.value, reason
-                    )
-                    # Don't publish "lost" if this is a user-initiated cancel
-                    if reason == "reconnect_cancelled":
-                        await self._publish_status("disconnect BLE", "ok", "Reconnect cancelled")
-                    else:
-                        await self._publish_status(
-                            "disconnect BLE", "lost", "BLE connection lost (device reboot)"
-                        )
+                    await self._handle_disconnect(old_state, status.get("reason", "unknown"))
                 elif new_state == ConnectionState.CONNECTED:
                     # ANY transition to CONNECTED arms the reconciler, not
                     # just the DISCONNECTED->CONNECTED one (advisor rework
@@ -206,6 +266,8 @@ class BLEStatusMixin:
                         "BLE remote state changed: %s -> %s", old_state.value, new_state.value
                     )
             else:
+                if new_state == ConnectionState.DISCONNECTED and self._stop_changed(old_stop):
+                    await self._publish_stop()
                 logger.debug("Remote status update: %s (unchanged)", state_str)
 
         except Exception as e:

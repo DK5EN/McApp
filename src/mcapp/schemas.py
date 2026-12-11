@@ -354,6 +354,8 @@ class BleEnsureConnectRequest(BaseModel):
 
     device_address: str = Field(min_length=1)
     pin: int | None = None
+    # "applink": device_address is the node's IPv4 address (LAN-only, guarded in the route).
+    transport: Literal["ble", "applink"] = "ble"
 
     @field_validator("pin")
     @classmethod

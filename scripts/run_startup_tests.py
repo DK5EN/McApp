@@ -29,6 +29,7 @@ from applink_fake_node_tests import run_applink_fake_node_tests
 from applink_proto_tests import run_applink_proto_tests
 from applink_routes_tests import run_applink_routes_tests
 from ble_bleak_tests import run_ble_bleak_tests
+from ble_mcapp_wave_b_tests import run_ble_mcapp_wave_b_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
 from bootstrap_config_backup_tests import run_bootstrap_config_backup_tests
@@ -51,12 +52,15 @@ from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
 from slot_info_tests import run_slot_info_tests
 from system_converge_tests import run_system_converge_tests
+from transport_manager_tests import run_transport_manager_tests
 from update_runner_tests import run_update_runner_tests
 from webapp_deploy_tests import run_webapp_deploy_tests
 
+from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
 from mcapp.ble_hydration_tests import run_ble_hydration_tests
 from mcapp.ble_protocol_tests import run_ble_protocol_tests
+from mcapp.ble_transport_status_tests import run_ble_transport_status_tests
 from mcapp.blocklist_history_tests import run_blocklist_history_tests
 from mcapp.box_feed_contract_tests import run_box_feed_contract_tests
 from mcapp.classifier.tests import run_all_tests as run_classifier_tests
@@ -190,6 +194,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     ble_service_ok = await run_ble_service_tests()
     print(f"ble_service: {'PASS' if ble_service_ok else 'FAIL'}")
 
+    ble_mcapp_wave_b_ok = await run_ble_mcapp_wave_b_tests()
+    print(f"ble_mcapp_wave_b: {'PASS' if ble_mcapp_wave_b_ok else 'FAIL'}")
+
     ble_bleak_ok = await run_ble_bleak_tests()
     print(f"ble_bleak: {'PASS' if ble_bleak_ok else 'FAIL'}")
 
@@ -207,6 +214,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     applink_routes_ok = await run_applink_routes_tests()
     print(f"applink_routes: {'PASS' if applink_routes_ok else 'FAIL'}")
+
+    transport_manager_ok = await run_transport_manager_tests()
+    print(f"transport_manager: {'PASS' if transport_manager_ok else 'FAIL'}")
 
     identity_ok = await run_identity_tests()
     print(f"identity: {'PASS' if identity_ok else 'FAIL'}")
@@ -374,6 +384,12 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     node_admin_routes_ok = await run_node_admin_routes_tests()
     print(f"node_admin_routes: {'PASS' if node_admin_routes_ok else 'FAIL'}")
 
+    applink_service_ok = await run_applink_service_tests()
+    print(f"applink_service: {'PASS' if applink_service_ok else 'FAIL'}")
+
+    ble_transport_status_ok = await run_ble_transport_status_tests()
+    print(f"ble_transport_status: {'PASS' if ble_transport_status_ok else 'FAIL'}")
+
     node_admin_wiring_ok = await run_node_admin_wiring_tests()
     print(f"node_admin_wiring: {'PASS' if node_admin_wiring_ok else 'FAIL'}")
 
@@ -538,12 +554,14 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and aprs_symbol_ok
         and identity_ok
         and ble_service_ok
+        and ble_mcapp_wave_b_ok
         and ble_bleak_ok
         and applink_proto_ok
         and applink_fake_node_ok
         and applink_discovery_ok
         and applink_adapter_ok
         and applink_routes_ok
+        and transport_manager_ok
         and udp_ok
         and udp_parsing_ok
         and storage_ok
@@ -599,6 +617,8 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and ble_unit_template_ok
         and node_admin_service_ok
         and node_admin_routes_ok
+        and applink_service_ok
+        and ble_transport_status_ok
         and node_admin_wiring_ok
         and read_cursor_ok
         and suppression_predicate_ok

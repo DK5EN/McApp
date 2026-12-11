@@ -5,6 +5,7 @@ service state take it as a parameter. Tests repoint `BLE_STATE_FILE` on THIS
 module.
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 # Same logger name as main.py's, so the log lines are unchanged by the move.
 logger = logging.getLogger("ble_service.src.main")
@@ -25,27 +26,63 @@ _DEFAULT_STATE_FILE = (
 BLE_STATE_FILE = Path(os.getenv("BLE_STATE_FILE", _DEFAULT_STATE_FILE))
 
 
-def _save_ble_state(mac: str, name: str | None = None) -> None:
-    """Persist last-connected device to disk for restart recovery."""
+_STATE_FILE_MODE = 0o600
+# Keys the user-disconnect path drops (everything that makes the next start connect).
+_CONNECT_KEYS = ("device_mac", "device_name", "connected_at", "stopped_reason", "stopped_detail")
+
+
+def _write_state(saved_state: dict[str, Any]) -> None:
+    """Atomic write, mode 0600 (the file may name a LAN node): tmp + replace, re-tightened."""
+    # The macOS default lives under ~/Library/Application Support/, which
+    # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
+    BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _STATE_FILE_MODE)
+    with os.fdopen(fd, "w") as f:
+        json.dump(saved_state, f)
+    tmp.chmod(_STATE_FILE_MODE)  # a leftover wider tmp keeps its mode through O_CREAT
+    tmp.replace(BLE_STATE_FILE)
+
+
+def _update_ble_state(**changes: Any) -> None:
+    """Merge-on-save: set `changes` (None deletes the key), keep every other key."""
     try:
-        # Preserve ble_pin if already stored
-        existing_pin = _load_ble_pin()
-        saved_state = {
-            "device_mac": mac,
-            "device_name": name,
-            "connected_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "ble_pin": existing_pin,
-        }
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
-        logger.info("Saved BLE state: %s (%s)", mac, name or "no name")
+        saved_state = _read_ble_state_file()
+        before = dict(saved_state)
+        for key, value in changes.items():
+            if value is None:
+                saved_state.pop(key, None)
+            else:
+                saved_state[key] = value
+        if saved_state != before:
+            _write_state(saved_state)
     except Exception as e:
         logger.warning("Failed to save BLE state: %s", e)
+
+
+def _save_ble_state(mac: str, name: str | None = None) -> None:
+    """Persist last-connected device to disk for restart recovery (keeps other keys)."""
+    _update_ble_state(
+        device_mac=mac,
+        device_name=name,
+        connected_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
+    )
+    logger.info("Saved BLE state: %s (%s)", mac, name or "no name")
+
+
+def _load_transport() -> Literal["ble", "applink"]:
+    """The persisted transport (`ble` | `applink`); anything else reads as `ble`."""
+    return "applink" if _read_ble_state_file().get("transport") == "applink" else "ble"
+
+
+def _load_stopped_reason() -> tuple[str, str | None] | None:
+    """The persisted stop reason (and detail) that forbids an automatic connect, or None."""
+    saved_state = _read_ble_state_file()
+    reason = saved_state.get("stopped_reason")
+    if not isinstance(reason, str) or not reason:
+        return None
+    detail = saved_state.get("stopped_detail")
+    return reason, detail if isinstance(detail, str) else None
 
 
 def _read_ble_state_file() -> dict[str, Any]:
@@ -89,8 +126,14 @@ _UUID_RE = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
 
 
 def _address_kind_of(address: str) -> str:
-    """`uuid` for a CoreBluetooth peripheral UUID, else `mac` (the only two kinds)."""
-    return "uuid" if _UUID_RE.match(address) else "mac"
+    """`uuid` for a CoreBluetooth peripheral UUID, `ip` for a literal IPv4, else `mac`."""
+    if _UUID_RE.match(address):
+        return "uuid"
+    try:
+        ipaddress.IPv4Address(address)
+    except ValueError:
+        return "mac"
+    return "ip"
 
 
 def _load_ble_state(adapter: Any | None = None) -> str | None:
@@ -117,12 +160,18 @@ def _load_ble_state(adapter: Any | None = None) -> str | None:
 
 
 def _clear_ble_state() -> None:
-    """Remove state file (called on explicit user disconnect)."""
+    """Forget the device so nothing auto-connects after a restart (explicit user disconnect).
+
+    Keeps the keys that are not about "which device": `ble_pin`, `transport`. The file is
+    removed only when nothing else is left in it.
+    """
     try:
-        BLE_STATE_FILE.unlink()
+        remaining = {k: v for k, v in _read_ble_state_file().items() if k not in _CONNECT_KEYS}
+        if remaining:
+            _write_state(remaining)
+        else:
+            BLE_STATE_FILE.unlink(missing_ok=True)
         logger.info("Cleared BLE state file")
-    except FileNotFoundError:
-        pass
     except OSError as e:
         # Both callers (/api/ble/disconnect, /api/ble/cancel_reconnect) run
         # this BEFORE cancelling the reconnect tasks and outside their own
@@ -152,26 +201,13 @@ def _load_ble_pin() -> int:
 
 
 def _save_ble_pin(pin: int) -> None:
-    """Persist BLE PIN to state file (atomic write, preserves other fields)."""
+    """Persist BLE PIN to state file (atomic write, preserves other fields).
+
+    Reads via `_read_ble_state_file()`: a valid-JSON-but-non-dict file starts from `{}`
+    so the write self-heals instead of being silently dropped.
+    """
     try:
-        # Read via `_read_ble_state_file()`, not raw: the inline read this
-        # replaced caught only (FileNotFoundError, JSONDecodeError), so a
-        # valid-JSON-but-non-dict file (`null`, `[...]`) left `saved_state` a
-        # non-dict and `saved_state["ble_pin"] = pin` raised TypeError into
-        # the outer `except Exception` below. The PIN write was then silently
-        # dropped, the corrupt file stayed corrupt forever, and
-        # `PATCH /api/ble/pin` still answered `{"ok": true}`. Starting from
-        # `{}` makes the write self-heal, exactly as it already did for a
-        # garbled-JSON file.
-        saved_state = _read_ble_state_file()
-        saved_state["ble_pin"] = pin
-        # The macOS default lives under ~/Library/Application Support/, which
-        # has no mcapp-ble/ on a fresh host (CT4a, 2026-10-31).
-        BLE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = BLE_STATE_FILE.with_name(BLE_STATE_FILE.name + ".tmp")
-        with tmp.open("w") as f:
-            json.dump(saved_state, f)
-        tmp.replace(BLE_STATE_FILE)
+        _update_ble_state(ble_pin=pin)
         logger.info("Saved BLE PIN: %s", "disabled" if pin == 0 else "set")
     except Exception as e:
         logger.warning("Failed to save BLE PIN: %s", e)

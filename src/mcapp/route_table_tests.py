@@ -16,7 +16,9 @@ from unittest.mock import patch
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from .applink_service import ApplinkService
 from .main import MessageRouter
+from .secret_box import SecretBox
 from .sqlite_storage import create_sqlite_storage
 from .sse_handler import SSEManager
 
@@ -24,7 +26,7 @@ from .sse_handler import SSEManager
 _MIN_ROUTES = 74
 _FORBIDDEN = 403
 _UNPROCESSABLE = 422
-_GUARDED_PREFIXES = ("/api/node-admin", "/api/internet-feed")
+_GUARDED_PREFIXES = ("/api/node-admin", "/api/internet-feed", "/api/applink")
 
 
 async def run_route_table_tests() -> bool:
@@ -35,13 +37,20 @@ async def run_route_table_tests() -> bool:
         storage = await create_sqlite_storage(str(Path(raw) / "m.db"))
         router = MessageRouter(storage)
         router.set_callsign("DK5EN-98")
-        app = SSEManager("127.0.0.1", 0, message_router=router)._create_app()
+        manager = SSEManager("127.0.0.1", 0, message_router=router)
+        box = SecretBox(key_path=Path(raw) / "secret.key", binding=b"board:TEST")
+        manager.applink_service = ApplinkService(
+            storage=storage, secret_box=box, ble_client_getter=lambda: None
+        )
+        app = manager._create_app()
         routes = [r for r in app.routes if isinstance(r, Route)]
         results = [(f"at least {_MIN_ROUTES} routes assembled", len(routes) >= _MIN_ROUTES)]
 
         client = TestClient(app, raise_server_exceptions=False)
         guarded = [r for r in routes if r.path.startswith(_GUARDED_PREFIXES)]
         results.append(("guarded routes found", len(guarded) > 0))
+        applink = [r for r in guarded if r.path.startswith("/api/applink")]
+        results.append(("App Link routes are in the real app", len(applink) > 0))
         for route in guarded:
             path = route.path.replace("{target}", "DK5EN-1").replace("{log_id}", "1")
             for method in route.methods or ():

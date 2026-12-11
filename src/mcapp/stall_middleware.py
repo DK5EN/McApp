@@ -80,7 +80,14 @@ def _passthrough(path: str) -> bool:
 # Paths whose request body is never recorded, not even redacted: key-based
 # redaction only runs on a body that parses as JSON, and a truncated or
 # non-JSON body is stored as raw text. The request is still timed.
-_BODY_WITHHELD_EXACT = frozenset({"/api/qrz/credentials"})
+_BODY_WITHHELD_EXACT = frozenset(
+    {
+        "/api/qrz/credentials",
+        # App Link: the node password, and the connect body that may carry a PIN.
+        "/api/applink/password",
+        "/api/ble/ensure_connected",
+    }
+)
 # Node admin keys carry the password in the PATH-parameterised PUT
 # `/api/node-admin/keys/{target}`, which an exact match never hits.
 _BODY_WITHHELD_PREFIX = "/api/node-admin/keys"

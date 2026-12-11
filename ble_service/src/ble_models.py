@@ -1,6 +1,6 @@
 """Pydantic request/response models for the BLE service HTTP API (moved out of main.py)."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -25,6 +25,7 @@ class EnsureConnectRequest(BaseModel):
 
     device_address: str = Field(min_length=1)
     pin: int | None = None
+    transport: Literal["ble", "applink"] = "ble"
 
     @field_validator("pin")
     @classmethod
@@ -73,6 +74,11 @@ class StatusResponse(BaseModel):
     reconnecting: bool = False
     reconnect_attempt: int | None = None
     reconnect_max_attempts: int | None = None
+    transport: str = "ble"
+    peer: str | None = None
+    stop_reason: str | None = None
+    stop_detail: str | None = None
+    awaiting_credentials: bool = False
 
 
 class DeviceResponse(BaseModel):

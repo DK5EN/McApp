@@ -28,6 +28,7 @@ from .ble_client import (
     BLEStatus,
     ConnectionState,
 )
+from .ble_client_applink import ApplinkClientMixin
 from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
 from .util import now_ms
@@ -178,7 +179,7 @@ def _log_ble_wire(data: str) -> None:
     _wire_log.log("rx", "ble", payload)
 
 
-class BLEClientRemote(BLEStatusMixin, BLEClientBase):
+class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
     """
     Remote BLE client using HTTP/SSE.
 
@@ -425,88 +426,6 @@ class BLEClientRemote(BLEStatusMixin, BLEClientBase):
         else:
             return success
 
-    async def ensure_connected(self, mac: str, pin: int | None = None) -> dict[str, Any]:
-        """Connect via ble_service's implicit-pairing composite (Wave B).
-
-        Not part of `BLEClientBase` -- `ble_client.py`/`ble_client_disabled.py`
-        are out of scope this wave, so this is a `BLEClientRemote`-only
-        addition. `sse_routes/deploy.py`'s forwarding route already guards
-        with `hasattr(ble, "ensure_connected")` (same pattern as
-        `set_ble_pin`), so BLE-disabled mode degrades to a clean 503 instead
-        of an AttributeError.
-
-        Unlike `connect()`, this folds an optional PIN into the SAME request
-        instead of needing a separate `set_ble_pin()` call first, and
-        forwards ble_service's machine-readable `error_code`
-        (device_not_found/connect_failed/pair_failed/gatt_failed/
-        pin_required/timeout, or the locally-synthesized `ERROR_CODE_BUSY`
-        for a 409) unchanged to the caller -- ultimately the
-        `/api/ble/ensure_connected` route in `sse_routes/deploy.py`, and from
-        there Wave C's frontend.
-
-        Deliberately has no CONNECTING-state/cooldown guard like `connect()`:
-        ble_service's own `is_busy` check already answers synchronously
-        (surfaced here as a 409 -> "busy"), and a cooldown would block the
-        exact case `pin_required` exists to serve -- the user immediately
-        retrying with the correct PIN.
-
-        Returns a dict (not a bare bool like `connect()`) so the caller can
-        see `error_code`, not just success/failure.
-        """
-        payload: dict[str, Any] = {"device_address": mac}
-        if pin is not None:
-            payload["pin"] = pin
-
-        self._status.state = ConnectionState.CONNECTING
-        await self._publish_status("connect BLE", "info", f"Connecting to {mac}...")
-
-        try:
-            response = await self._request(
-                "POST",
-                "/api/ble/ensure_connected",
-                payload,
-                retries=0,  # ble_service answers "busy" synchronously; don't retry 409 here
-                request_timeout=CONNECT_REQUEST_TIMEOUT_S,
-            )
-        except BLEServiceError as e:
-            busy = e.status_code == HTTPStatus.CONFLICT
-            message = (
-                "Cannot connect: another BLE operation is already in progress" if busy else str(e)
-            )
-            error_code = ERROR_CODE_BUSY if busy else None
-            logger.warning("ensure_connected error: %s", message)
-            self._status.state = ConnectionState.ERROR
-            self._status.error = message
-            await self._publish_status(
-                "connect BLE result", "error", message, error_code=error_code
-            )
-            return {"success": False, "message": message, "error_code": error_code}
-        except Exception as e:
-            logger.exception("ensure_connected error")
-            self._status.state = ConnectionState.ERROR
-            self._status.error = str(e)
-            await self._publish_status("connect BLE result", "error", str(e))
-            return {"success": False, "message": str(e), "error_code": None}
-
-        success = cast(bool, response.get("success", False))
-        message = cast(str, response.get("message", ""))
-        error_code = cast("str | None", response.get("error_code"))
-
-        if success:
-            self._status.state = ConnectionState.CONNECTED
-            self._status.device_address = mac
-            self._last_connect_attempt = 0
-            await self._publish_status("connect BLE result", "ok", f"Connected to {mac}")
-            self._arm_ble_register_reconciler(reason="BLEClientRemote.ensure_connected succeeded")
-        else:
-            self._status.state = ConnectionState.ERROR
-            self._status.error = message or "Connection failed"
-            await self._publish_status(
-                "connect BLE result", "error", self._status.error, error_code=error_code
-            )
-
-        return {"success": success, "message": message, "error_code": error_code}
-
     async def disconnect(self) -> bool:
         """Disconnect via remote service"""
         try:
@@ -682,6 +601,7 @@ class BLEClientRemote(BLEStatusMixin, BLEClientBase):
                 "GET", "/api/ble/status", retries=STARTUP_STATUS_RETRIES, quiet=True
             )
             logger.info("Remote service status: %s", status.get("state", "unknown"))
+            self._apply_transport_fields(status)
 
             # Update local status based on remote
             if status.get("connected"):
@@ -1171,6 +1091,7 @@ class BLEClientRemote(BLEStatusMixin, BLEClientBase):
         """Refresh status from remote service"""
         try:
             response = await self._request("GET", "/api/ble/status")
+            self._apply_transport_fields(response)
 
             if response.get("connected"):
                 self._status.state = ConnectionState.CONNECTED

@@ -19,6 +19,7 @@ def build_ble_connect_status(status: BLEStatus) -> dict[str, Any]:
             "device_name": status.device_name,
             "mode": status.mode.value,
             "timestamp": now_ms(),
+            **status.transport_fields(),
         }
     return {
         "src_type": "BLE",
@@ -27,6 +28,7 @@ def build_ble_connect_status(status: BLEStatus) -> dict[str, Any]:
         "result": "ok",
         "msg": "BLE not connected",
         "timestamp": now_ms(),
+        **status.transport_fields(),
     }
 
 

@@ -99,6 +99,17 @@ def origin_allowed(origin: str | None, host_header: str | None, extra: Sequence[
     return origin_host is not None and origin_host.rstrip(".").lower() == host
 
 
+def check_lan_request(request: Request, allowed_origins: Sequence[str], feature: str) -> None:
+    """403 unless Host is this box on the LAN and Origin (if present) matches it.
+
+    Shared by every LAN-only router (Node Admin, App Link)."""
+    host_header = request.headers.get("host")
+    if not host_allowed(host_header):
+        raise HTTPException(status_code=403, detail=f"{feature} is LAN-only")
+    if not origin_allowed(request.headers.get("origin"), host_header, allowed_origins):
+        raise HTTPException(status_code=403, detail="Cross-origin request refused")
+
+
 def _parse_key_body(raw: bytes) -> NodeAdminKeyRequest:
     """Parse a key request; the failure text never contains any of the input."""
     invalid = HTTPException(status_code=_HTTP_UNPROCESSABLE, detail=_KEY_REQUEST_INVALID)
@@ -133,11 +144,7 @@ def build_node_admin_router(
     allowed_origins: Callable[[], Sequence[str]] = lambda: (),
 ) -> APIRouter:
     async def _guard(request: Request) -> None:
-        host_header = request.headers.get("host")
-        if not host_allowed(host_header):
-            raise HTTPException(status_code=403, detail="Node admin is LAN-only")
-        if not origin_allowed(request.headers.get("origin"), host_header, allowed_origins()):
-            raise HTTPException(status_code=403, detail="Cross-origin request refused")
+        check_lan_request(request, allowed_origins(), "Node admin")
 
     router = APIRouter(dependencies=[Depends(_guard)])
 

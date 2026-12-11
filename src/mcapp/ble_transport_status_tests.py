@@ -1,0 +1,270 @@
+"""App Link W5a: transport fields on the BLE status path, meshmap identity, DISABLED mode."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .ble_client import BLEMode, BLEStatus, ConnectionState
+from .ble_client_remote import BLEClientRemote
+from .ble_client_status import STATUS_RECONNECTING
+from .ble_setup import setup_ble_client
+from .commands.constants import has_console
+from .internet_feed import IdentityInputs, build_identity, identity_key
+from .internet_feed_identity import (
+    NO_MAC,
+    choose_identity_mac,
+    remember_ble_identity,
+    stored_ble_identity,
+)
+from .sse_ble_status import build_ble_connect_status
+
+MAC = "AC:A7:04:06:B8:79"
+OLD_KEYS = {"src_type", "TYP", "command", "result", "msg", "timestamp"}
+NEW_KEYS = ["transport", "peer", "stop_reason", "stop_detail", "awaiting_credentials"]
+
+Record = Callable[[str, bool], None]
+
+
+class Router:
+    def __init__(self) -> None:
+        self.published: list[dict[str, Any]] = []
+        self.registered: dict[str, Any] = {}
+
+    async def publish(self, _src: str, _kind: str, payload: dict[str, Any]) -> None:
+        self.published.append(payload)
+
+    def register_protocol(self, name: str, obj: Any) -> None:
+        self.registered[name] = obj
+
+    async def requery_reused_ble_connection(self) -> None:
+        return None
+
+
+def _client(router: Router) -> BLEClientRemote:
+    client = BLEClientRemote(remote_url="http://127.0.0.1:1", message_router=router)
+    client._arm_ble_register_reconciler = lambda **_kw: None  # type: ignore[method-assign]  # test stub
+    return client
+
+
+def _ev(**kw: Any) -> str:
+    return json.dumps(kw)
+
+
+async def _test_status(record: Record) -> None:
+    router = Router()
+    c = _client(router)
+    await c._handle_status(_ev(state="connected", device_address=MAC, device_name="n"))
+    st = c.status
+    record(
+        "old payload -> defaults", (st.transport, st.peer, st.stop_reason) == ("ble", None, None)
+    )
+    record("old payload -> not awaiting", st.awaiting_credentials is False)
+    await c._handle_status(
+        _ev(
+            state="disconnected",
+            transport="applink",
+            peer="192.168.1.20",
+            stop_reason="auth_failed",
+            stop_detail="lan 192.168.1.20",
+            awaiting_credentials=False,
+        )
+    )
+    record(
+        "new keys parsed",
+        (st.transport, st.peer, st.stop_reason, st.stop_detail)
+        == ("applink", "192.168.1.20", "auth_failed", "lan 192.168.1.20"),
+    )
+    last = router.published[-1]
+    record(
+        "stop_reason disconnect is a result, not lost",
+        last["command"] == "disconnect BLE"
+        and last["result"] == "ok"
+        and last["stop_reason"] == "auth_failed",
+    )
+    record("no lost frame published", all(p["result"] != "lost" for p in router.published))
+    record("new keys appended at end", list(last)[-5:] == NEW_KEYS)
+    n = len(router.published)
+    await c._handle_status(
+        _ev(state="disconnected", transport="applink", stop_reason="auth_failed")
+    )
+    record("repeat of same stop is silent", len(router.published) == n)
+    await c._handle_status(_ev(state="disconnected", transport="applink", stop_reason="locked_out"))
+    record("changed stop while disconnected publishes", len(router.published) == n + 1)
+
+    # plain loss without stop_reason keeps the old flavour
+    router2 = Router()
+    c2 = _client(router2)
+    await c2._handle_status(_ev(state="connected", device_address=MAC))
+    await c2._handle_status(_ev(state="disconnected"))
+    p = router2.published[-1]
+    record(
+        "no stop_reason -> lost, old keys identical",
+        p["result"] == "lost"
+        and p["msg"] == "BLE connection lost (device reboot)"
+        and set(p) >= OLD_KEYS
+        and list(p)[:6] == ["src_type", "TYP", "command", "result", "msg", "timestamp"],
+    )
+    await c2._handle_status(_ev(state=STATUS_RECONNECTING, attempt=1, max_attempts=4))
+    record("reconnecting carries new keys", list(router2.published[-1])[-5:] == NEW_KEYS)
+    await c2._publish_status("x", "ok", "m", error_code="E")
+    record(
+        "publish_status keeps error_code, appends new",
+        list(router2.published[-1])[-6] == "error_code",
+    )
+
+
+async def _test_snapshot(record: Record) -> None:
+    st = BLEStatus(state=ConnectionState.CONNECTED, device_address=MAC, mode=BLEMode.REMOTE)
+    snap = build_ble_connect_status(st)
+    record(
+        "snapshot connected carries fields",
+        list(snap)[-5:] == NEW_KEYS and snap["transport"] == "ble",
+    )
+    st2 = BLEStatus(transport="applink", stop_reason="refused", awaiting_credentials=True)
+    snap2 = build_ble_connect_status(st2)
+    record(
+        "snapshot disconnected carries fields",
+        snap2["stop_reason"] == "refused"
+        and snap2["awaiting_credentials"] is True
+        and snap2["transport"] == "applink",
+    )
+
+
+async def _test_hook(record: Record) -> None:
+    router = Router()
+    c = _client(router)
+    calls: list[int] = []
+    gate = asyncio.Event()
+
+    async def hook() -> None:
+        calls.append(1)
+        await gate.wait()
+        raise RuntimeError("boom")
+
+    c.on_awaiting_credentials = hook
+    await c._handle_status(_ev(state="disconnected", awaiting_credentials=True))
+    record("hook not awaited inline", calls == [] and c._credentials_task is not None)
+    await asyncio.sleep(0)
+    await c._handle_status(_ev(state="disconnected", awaiting_credentials=True))
+    await asyncio.sleep(0)
+    record("hook once while in flight", calls == [1])
+    task = c._credentials_task
+    gate.set()
+    assert task is not None
+    await task
+    record("hook exception swallowed and logged", task.done() and task.exception() is None)
+    await c._handle_status(_ev(state="disconnected", awaiting_credentials=False))
+    record("not scheduled when not awaiting", calls == [1])
+
+
+def _test_identity(record: Record) -> None:
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "runtime.json"
+        remember_ble_identity("applink", MAC, "DK5EN-98", path)
+        record("applink does not persist", stored_ble_identity(path) is None)
+        remember_ble_identity("ble", "9F1C2E3A-0000-4000-8000-000000000000", "DK5EN-98", path)
+        record("macOS UUID not persisted", stored_ble_identity(path) is None)
+        remember_ble_identity("ble", MAC.lower(), "DK5EN-98", path)
+        stored = stored_ble_identity(path)
+        record(
+            "ble + MAC persisted (base call, upper MAC)", stored == {"call": "DK5EN", "mac": MAC}
+        )
+        record("ble -> peer", choose_identity_mac("ble", MAC, "DK5EN-98", stored) == MAC)
+        record(
+            "applink + same base -> MAC",
+            choose_identity_mac("applink", "192.168.1.20", "DK5EN-14", stored) == MAC,
+        )
+        record(
+            "applink + other call -> none",
+            choose_identity_mac("applink", "192.168.1.20", "DL1ABC-1", stored) == NO_MAC,
+        )
+        record(
+            "applink + nothing stored -> none",
+            choose_identity_mac("applink", "1.2.3.4", "DK5EN", None) == NO_MAC,
+        )
+        mac = choose_identity_mac("applink", "192.168.1.20", "DK5EN-14", stored)
+        inp = IdentityInputs(
+            registers={"I": {"CALL": "DK5EN-14"}},
+            ble_connected=True,
+            ble_mac=mac,
+        )
+        ident = build_identity(inp)
+        record(
+            "applink identity keeps idKind ble + MAC",
+            ident["idKind"] == "ble" and identity_key(ident) == f"DK5EN-14|BLE|{MAC}",
+        )
+        inp.ble_mac = NO_MAC
+        record("applink w/o MAC -> CALL|BLE|", identity_key(build_identity(inp)) == "DK5EN-14|BLE|")
+        inp2 = IdentityInputs(
+            registers={"I": {"CALL": "DK5EN-98"}},
+            ble_connected=True,
+            ble_mac="9F1C2E3A-0000-4000-8000-000000000000",
+        )
+        ident2 = build_identity(inp2)
+        record("macOS UUID stays omitted", "mac" not in ident2 and ident2["idKind"] == "ble")
+
+
+async def _test_disabled(record: Record) -> None:
+    class Ble:
+        mode = "disabled"
+        api_key = None
+
+    class Cfg:
+        ble = Ble()
+
+    async def up(_u: str, _k: str | None) -> bool:
+        return True
+
+    async def down(_u: str, _k: str | None) -> bool:
+        return False
+
+    async def noop_start(self: Any) -> None:
+        return None
+
+    orig = BLEClientRemote.start
+    BLEClientRemote.start = noop_start  # type: ignore[method-assign]  # no network in tests
+    try:
+        r1 = Router()
+        client, mode = await setup_ble_client(Cfg(), r1, probe=up)
+        record(
+            "DISABLED + reachable -> remote client, mode DISABLED",
+            isinstance(client, BLEClientRemote)
+            and mode == BLEMode.DISABLED
+            and client.status.mode == BLEMode.DISABLED
+            and r1.registered["ble_client"] is client,
+        )
+        r2 = Router()
+        client2, mode2 = await setup_ble_client(Cfg(), r2, probe=down)
+        record(
+            "DISABLED + unreachable -> disabled client",
+            type(client2).__name__ == "BLEClientDisabled" and mode2 == BLEMode.DISABLED,
+        )
+    finally:
+        BLEClientRemote.start = orig  # type: ignore[method-assign]
+
+
+async def run_ble_transport_status_tests() -> bool:
+    if has_console:
+        print("\n🧪 Testing BLE transport status (App Link W5a):")
+        print("=" * 55)
+    results: list[tuple[str, bool]] = []
+
+    def record(label: str, ok: bool) -> None:
+        results.append((label, ok))
+        if has_console:
+            print(f"{'✅ PASS' if ok else '❌ FAIL'} | {label}")
+
+    await _test_status(record)
+    await _test_snapshot(record)
+    await _test_hook(record)
+    _test_identity(record)
+    await _test_disabled(record)
+    failed = [label for label, ok in results if not ok]
+    if has_console:
+        print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+    return not failed

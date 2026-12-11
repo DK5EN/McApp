@@ -13,11 +13,15 @@ from ..schemas import (
     UpdateStartRequest,
 )
 from ..weblite import APIRouter, HTTPException, Request
+from .applink import prepare_applink_connect
 
 if TYPE_CHECKING:
     from ..sse_handler import SSEManager
 
 logger = get_logger(__name__)
+
+# Default for the injected `request` so a direct call without one (tests) still works.
+_NO_REQUEST = cast(Request, None)
 
 
 def build_deploy_router(manager: SSEManager) -> APIRouter:
@@ -41,7 +45,11 @@ def build_deploy_router(manager: SSEManager) -> APIRouter:
         return {"ok": ok}
 
     @router.post("/api/ble/ensure_connected")
-    async def ensure_connected(body: BleEnsureConnectRequest) -> dict[str, Any]:
+    async def ensure_connected(
+        body: BleEnsureConnectRequest,
+        # Injected by weblite; only read for transport "applink".
+        request: Request = _NO_REQUEST,
+    ) -> dict[str, Any]:
         """Forward the implicit-pairing composite connect to the BLE service.
 
         The browser only ever reaches mcapp (Caddy/lighttpd proxy ^/api/ ->
@@ -71,11 +79,21 @@ def build_deploy_router(manager: SSEManager) -> APIRouter:
           hydrating after a failed connect would just fire ten commands at a
           radio that is not there.
         """
+        if body.transport == "applink":
+            await prepare_applink_connect(
+                request,
+                body.device_address,
+                manager.node_admin_allowed_origins,
+                getattr(manager, "applink_service", None),
+            )
         ble = manager.message_router.get_protocol("ble_client") if manager.message_router else None
         if not ble or not hasattr(ble, "ensure_connected"):
             raise HTTPException(status_code=503, detail="BLE client not available")
         try:
-            result = await ble.ensure_connected(body.device_address, body.pin)
+            if body.transport == "applink":
+                result = await ble.ensure_connected(body.device_address, body.pin, "applink")
+            else:
+                result = await ble.ensure_connected(body.device_address, body.pin)
         except Exception as e:
             logger.exception("ensure_connected forward failed")
             raise HTTPException(status_code=502, detail=str(e)) from e

@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     # RF Monitor wire contract (docs/rf-monitor-plan.md); import deferred to
     # TYPE_CHECKING only — wire_monitor.py imports broadcast_verdict from
     # THIS module at runtime, so a real top-level import here would cycle.
+    from .applink_service import ApplinkService
     from .internet_feed_types import InternetFeedApi
     from .internet_positions import InternetPositionCache
     from .node_admin_types import NodeAdminService
@@ -223,21 +224,9 @@ logger = get_logger(__name__)
 try:
     from starlette.routing import Route
 
-    from .sse_routes.acks import build_acks_router
-    from .sse_routes.classifier import build_classifier_router
-    from .sse_routes.deploy import build_deploy_router
-    from .sse_routes.internet_feed import build_internet_feed_router
-    from .sse_routes.labels import build_labels_router, current_label_payload
-    from .sse_routes.linkcheck import build_linkcheck_router
-    from .sse_routes.monitor import build_monitor_router
-    from .sse_routes.node_admin import build_node_admin_router
+    from .sse_routes.labels import current_label_payload
     from .sse_routes.prefs import build_prefs_router
-    from .sse_routes.push import build_push_router
-    from .sse_routes.qrz import build_qrz_router
-    from .sse_routes.stalls import build_stalls_router
-    from .sse_routes.stream import build_stream_router
-    from .sse_routes.uptime import build_uptime_router
-    from .sse_routes.weather import build_weather_router
+    from .sse_routes.registry import include_all_routers
     from .stall_middleware import StallMiddleware
     from .weblite import CORSMiddleware, FastAPI, HTTPException
 
@@ -332,6 +321,7 @@ class SSEManager:
         # (startup tests build a manager without one) keeps /api/node-admin/* at a
         # 503, which the webapp treats as "feature absent".
         self.node_admin_service: NodeAdminService | None = None
+        self.applink_service: ApplinkService | None = None  # App Link password (main.py)
         # Extra Origin values the node-admin guard accepts (webapp cross-origin proxy
         # mode, Vite dev server); set from `node_admin.allowed_origins`.
         self.node_admin_allowed_origins: list[str] = []
@@ -644,23 +634,7 @@ class SSEManager:
         if self.stall_recorder is not None:
             app.add_middleware(StallMiddleware, recorder=self.stall_recorder)
 
-        app.include_router(build_stream_router(self, VERSION))
-        app.include_router(build_prefs_router(self))
-        app.include_router(build_classifier_router(self))
-        app.include_router(build_weather_router(self))
-        app.include_router(build_deploy_router(self))
-        app.include_router(build_push_router(self))
-        app.include_router(build_qrz_router(self))
-        app.include_router(build_labels_router(self))
-        app.include_router(build_node_admin_router(self, lambda: self.node_admin_allowed_origins))
-        app.include_router(
-            build_internet_feed_router(self, lambda: self.node_admin_allowed_origins)
-        )
-        app.include_router(build_linkcheck_router(self))
-        app.include_router(build_monitor_router(self))
-        app.include_router(build_uptime_router(self))
-        app.include_router(build_acks_router(self))
-        app.include_router(build_stalls_router(self))
+        include_all_routers(app, self, VERSION)
 
         return app
 
