@@ -116,11 +116,10 @@ def activate_slot_error(slot_info: dict[str, Any], slot: int) -> str | None:
     return None
 
 
-# The exact command-back replies the firmware sends for the session command
-# ble_service itself sends on every BLE connect (`ACK_ATTRIBUTION_COMMAND` in
-# `ble_service/src/ble_adapter.py`, duplicated here because ble_service is a
-# separate process with its own import graph). `--ackinfo` is the only such
-# auto-command MCProxy issues today; the "off"/"--wrong command" spellings are
+# The exact command-back replies to commands McApp itself sends on every connect:
+# ble_service's `--ackinfo on` (`ACK_ATTRIBUTION_COMMAND`, duplicated here: separate
+# process) and the register sweep's bare `--applink`, which firmware without App Link
+# answers with `--wrong command --applink`. The "off"/"--wrong command" spellings are
 # included so a firmware change of `on`->`off` or an older firmware's
 # unrecognized-command prefix doesn't silently reopen this leak. Storage
 # (`storage.ingest._should_filter_message`) and push
@@ -138,6 +137,7 @@ _AUTO_COMMAND_ECHOES: frozenset[str] = frozenset(
         "--ackinfo off",
         "--wrong command --ackinfo on",
         "--wrong command --ackinfo off",
+        "--wrong command --applink",
     }
 )
 

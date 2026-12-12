@@ -18,6 +18,9 @@ from typing import Any
 
 from .applink_service import ApplinkService
 
+# New modular imports
+from .backpressure import RecentOutbound
+
 # BLE client abstraction - supports local, remote, and disabled modes
 from .ble_client import BLEMode, ConnectionState
 from .ble_client_remote import register_replay_active, set_wire_log
@@ -39,8 +42,7 @@ from .config_loader import (
     Config,
     hours_to_dd_hhmm,
 )
-
-# New modular imports
+from .inbound_gate import gate_inbound, send_failed_event
 from .logging_setup import get_logger, setup_logging
 from .logging_setup import has_console as check_console
 from .meteo import is_valid_position
@@ -53,6 +55,7 @@ from .runtime_state import RUNTIME_PATH
 from .runtime_state import (
     save_runtime_state as save_runtime_state,  # noqa: PLC0414 - explicit re-export for mypy
 )
+from .secret_redact import redact_command_text, redact_frame_text, redact_outbound_text
 from .suppression import get_suppression_reason, should_suppress_outbound
 from .system_converge import converge_watchdog
 from .udp_handler import UDPHandler
@@ -84,6 +87,7 @@ from .internet_feed_types import POSITIONS_EVENT, WWW_MESSAGE_TOPIC
 from .internet_positions import InternetPositionCache
 from .node_admin_service import NodeAdminService
 from .qrz_service import QrzLookupService
+from .register_types import COMMAND_REGISTERS, REGISTER_TYPES, REQUIRED_REGISTER_TYPES
 from .secret_box import SecretBox
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .stalls import StallRecorder
@@ -116,26 +120,10 @@ SHUTDOWN_TIMEOUT_UDP_S = 3.0
 SHUTDOWN_TIMEOUT_SSE_S = 3.0
 # Config registers the device emits: once per genuine hello handshake as its own
 # post-hello burst, and otherwise only when explicitly asked (see
-# MessageRouter._query_ble_registers, which asks for all fourteen). Cached here
+# MessageRouter._query_ble_registers, which asks for all of them). Cached here
 # so an SSE reconnect is served instantly instead of re-querying the radio.
-# IS1 (build date, follows I) and SN1 (via state, follows SN) are the newest
-# two -- see doc/archive/2026-09-25_2041-is1-sn1-registers-plan.md.
-BLE_REGISTER_TYPES = (
-    "I",
-    "SN",
-    "G",
-    "SA",
-    "SE",
-    "S1",
-    "SW",
-    "S2",
-    "W",
-    "AN",
-    "IO",
-    "TM",
-    "IS1",
-    "SN1",
-)
+# The table lives in register_types.py (shared with ble_service).
+BLE_REGISTER_TYPES = REGISTER_TYPES
 
 # The subset of BLE_REGISTER_TYPES the webapp's frontend actually depends on
 # (its own REQUIRED row) -- everything else the sweep fetches anyway, but must
@@ -147,7 +135,7 @@ BLE_REGISTER_TYPES = (
 # brand new firmware registers (2026-09-25), so a node running any older
 # firmware never sends them at all -- requiring either would mean the
 # reconciler never reaches completeness on that firmware and warns forever.
-REQUIRED_BLE_REGISTER_TYPES = frozenset({"I", "SN", "G", "SA"})
+REQUIRED_BLE_REGISTER_TYPES = REQUIRED_REGISTER_TYPES
 
 # Re-exported from util so `main.PLACEHOLDER_CALLSIGN_BASES` keeps resolving for
 # existing import sites. The definition moved to util.py when transform_mh needed
@@ -164,7 +152,7 @@ is_dev: bool = False
 # BLE Register Query Timing Constants (seconds)
 BLE_HELLO_WAIT = 1.0  # Wait after hello handshake before queries
 BLE_QUERY_DELAY_STANDARD = 0.8  # Delay between standard register queries
-BLE_QUERY_DELAY_MULTIPART = 1.2  # Multi-part responses (I+IS1, SN+SN1, SE+S1, SW+S2)
+BLE_QUERY_DELAY_MULTIPART = 1.2  # Multi-frame replies (I+IS1+IS2, SN+SN1+SN2, SE+S1, SW+S2)
 BLE_RETRY_BASE_DELAY = 0.5  # Base delay for exponential backoff retries
 # Head start handed to the node's OWN post-hello config burst before a
 # scheduled hydration sweep starts pushing register commands of its own.
@@ -209,10 +197,10 @@ BLE_HYDRATE_REPLAY_GRACE_DELAY_S = 3.0
 # Ceiling for ONE scheduled hydration sweep (the register commands plus the
 # closing device-info push; the initial delay above is deliberately outside the
 # budget, being a deterministic sleep rather than something that can wedge).
-# Nominal cost is 8 * BLE_QUERY_DELAY_STANDARD + 2 * BLE_QUERY_DELAY_MULTIPART
-# = 8.8 s of spacing plus ten loopback HTTP calls; the unbounded worst case is
-# 10 commands * BLE_CMD_MAX_RETRIES * the remote client's 30 s request timeout
-# = 15 minutes. The sweep runs as a detached background task now, so this no
+# Nominal cost is 9 * BLE_QUERY_DELAY_STANDARD + 2 * BLE_QUERY_DELAY_MULTIPART
+# = 9.6 s of spacing plus eleven loopback HTTP calls; the unbounded worst case is
+# 11 commands * BLE_CMD_MAX_RETRIES * the remote client's 30 s request timeout
+# = 16 minutes. The sweep runs as a detached background task now, so this no
 # longer gates startup — but a wedged ble_service must still not leave a task
 # pinned for a quarter of an hour, blocking every later hydration through the
 # single-flight guard. See MessageRouter.schedule_ble_register_hydration.
@@ -388,6 +376,8 @@ def _log_missing_registers_despammed(
     )
 
 
+_redact_rm1 = redact_outbound_text  # log lines + send_failed: RM1 tag and secret commands
+
 block_list = [
     "response",
     "OE0XXX-99",
@@ -405,6 +395,7 @@ class MessageRouter:
         self._protocols: dict[str, Any] = {}
         self.storage_handler: SQLiteStorage | None = message_storage_handler
         self.my_callsign: str | None = None
+        self.recent_outbound = RecentOutbound()  # originals behind a node NOT SENT nack
         self.validator: MessageValidator | None = None
         self._logger = get_logger(f"{__name__}.MessageRouter")
         self.cached_gps: dict[str, float] | None = None
@@ -668,7 +659,8 @@ class MessageRouter:
 
     async def publish(self, source: str, message_type: str, data: dict[str, Any]) -> None:
         """Publish message from one protocol to all subscribers"""
-        # Add routing metadata
+        if await gate_inbound(self, source, message_type, data):
+            return
         routed_message: dict[str, Any] = {
             "source": source,
             "type": message_type,
@@ -714,7 +706,8 @@ class MessageRouter:
         **_kwargs: Any,
     ) -> None:
         """Route commands to appropriate protocol handlers"""
-        self._logger.debug("Routing command '%s'", command)
+        safe_command = redact_command_text(command)  # --webpwd/--passwd/--btcode never in clear
+        self._logger.debug("Routing command '%s'", safe_command)
 
         try:
             # Smart initial payload (paginated)
@@ -780,23 +773,27 @@ class MessageRouter:
                 await self._handle_device_a0_command(command)
 
             else:
-                self._logger.warning("Unknown command '%s'", command)
+                self._logger.warning("Unknown command '%s'", safe_command)
                 if websocket:
                     error_msg = {
                         "src_type": "system",
                         "type": "error",
-                        "msg": f"Unknown command: {command}",
+                        "msg": f"Unknown command: {safe_command}",
                         "timestamp": now_ms(),
                     }
                     await self.publish("router", "websocket_message", error_msg)
 
         except Exception as e:
-            self._logger.warning("Failed to route command '%s': %s", command, e, exc_info=True)
+            safe_error = redact_command_text(str(e))
+            traceback_ok = safe_command == command  # a traceback would echo the secret
+            self._logger.warning(
+                "Failed to route command '%s': %s", safe_command, safe_error, exc_info=traceback_ok
+            )
             if websocket:
                 error_msg = {
                     "src_type": "system",
                     "type": "error",
-                    "msg": f"Command failed: {command} - {e!s}",
+                    "msg": f"Command failed: {safe_command} - {safe_error}",
                     "timestamp": now_ms(),
                 }
                 await self.publish("router", "websocket_message", error_msg)
@@ -1196,20 +1193,8 @@ class MessageRouter:
         # header read) and "G" (the GPS fix that seeds the weather location).
         # A sweep cut short by BLE_REQUERY_TIMEOUT_S then still delivered the
         # load-bearing part.
-        register_queries = [
-            ("--info", BLE_QUERY_DELAY_MULTIPART),  # TYP: I + IS1 — FWVER/.../BDATE, two frames
-            ("--pos", BLE_QUERY_DELAY_STANDARD),  # TYP: G  — GPS fix
-            ("--nodeset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SN + SN1 — node + via, two frames
-            ("--aprsset", BLE_QUERY_DELAY_STANDARD),  # TYP: SA — APRS settings
-            ("--seset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SE + S1 — two frames
-            ("--wifiset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SW + S2 — two frames
-            ("--wx", BLE_QUERY_DELAY_STANDARD),  # TYP: W  — weather sensors
-            ("--analogset", BLE_QUERY_DELAY_STANDARD),  # TYP: AN — analog inputs
-            ("--io", BLE_QUERY_DELAY_STANDARD),  # TYP: IO — GPIO status
-            ("--tel", BLE_QUERY_DELAY_STANDARD),  # TYP: TM — telemetry config
-        ]
-
-        for cmd, delay in register_queries:
+        for cmd, registers in COMMAND_REGISTERS.items():
+            delay = BLE_QUERY_DELAY_MULTIPART if len(registers) > 1 else BLE_QUERY_DELAY_STANDARD
             success = await self._send_ble_command_with_retry(client, cmd)
             if not success:
                 logger.warning("Register query %s failed (non-critical)", cmd)
@@ -1217,7 +1202,7 @@ class MessageRouter:
 
         logger.debug(
             "Register queries complete (%d commands covering %d registers)",
-            len(register_queries),
+            len(COMMAND_REGISTERS),
             len(BLE_REGISTER_TYPES),
         )
 
@@ -2089,7 +2074,7 @@ class MessageRouter:
         # in place (`_send_via_udp` strips `src_type`) — `capture()` also
         # deep-copies, but taking the snapshot here keeps the envelope
         # independent of what a given transport happens to pop/add.
-        monitor_frame = dict(normalized_data)
+        monitor_frame = redact_frame_text(normalized_data)
         monitor_frame.setdefault("type", "msg")
 
         suppress_result, reason = self._should_suppress_outbound(normalized_data)
@@ -2112,6 +2097,7 @@ class MessageRouter:
             await self._capture_tx(monitor_frame, "suppressed", "self_message")
             return
 
+        self.recent_outbound.add(normalized_data)
         failure_reason = await send(normalized_data)
         if failure_reason is None:
             await self._capture_tx(monitor_frame, "sent", None)
@@ -2205,18 +2191,7 @@ class MessageRouter:
         the message content and the webapp correlates by (src, dst, msg), the
         same matching it already uses for the echoed frame.
         """
-        await self.publish(
-            "system",
-            "msg_status",
-            {
-                "send_failed": True,
-                "src": normalized_data.get("src"),
-                "dst": normalized_data.get("dst"),
-                "msg": _redact_rm1(normalized_data.get("msg")),
-                "reason": reason,
-                "timestamp": now_ms(),
-            },
-        )
+        await self.publish("system", "msg_status", send_failed_event(normalized_data, reason))
 
     async def _ble_message_handler(self, routed_message: dict[str, Any]) -> None:
         """Handle BLE messages from WebSocket and route to BLE client"""
@@ -2355,6 +2330,7 @@ class MessageRouter:
 
     async def _route_to_command_handler(self, synthetic_message: dict[str, Any]) -> None:
         """Route synthetic message to CommandHandler"""
+        synthetic_message = redact_frame_text(synthetic_message)  # secret commands, copy
         self._logger.debug("Creating synthetic message: %s", synthetic_message)
 
         routed_message: dict[str, Any] = {
@@ -3074,18 +3050,6 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         internet_feed_service=internet_feed_service,
         telemetry_fill_service=telemetry_fill_service,
     )
-
-
-def _redact_rm1(msg: Any) -> Any:
-    """Drop the trailing HMAC tag from an RM1 frame before it is logged or broadcast.
-
-    Node Admin frames are signed commands: the tag of a frame that may never
-    have gone on air must not leak into the journal or the `send_failed` SSE
-    event (a collected valid frame could be replayed). Anything else passes through.
-    """
-    if isinstance(msg, str) and msg.startswith("RM1 ") and " " in msg[4:]:
-        return msg.rsplit(" ", 1)[0]
-    return msg
 
 
 def _ble_connected(ble_client: Any) -> bool:

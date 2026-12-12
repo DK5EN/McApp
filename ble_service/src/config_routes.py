@@ -11,6 +11,7 @@ from typing import Any
 
 from .ble_models import ConnectRequest, ResultResponse
 from .ble_types import BackendUnsupportedError, BleBackend
+from .post_connect import set_time_locked
 from .weblite import APIRouter, Depends, HTTPException
 
 logger = logging.getLogger("ble_service.src.main")
@@ -188,7 +189,7 @@ def build_node_router(  # noqa: PLR0915 - route factory: one nested handler per 
             raise HTTPException(status_code=409, detail="Not connected")
 
         try:
-            success = await adapter.set_time()
+            success = await set_time_locked(adapter)
             # The branch (utcoff / settz / rule / unknown) says what was done about
             # the node's UTC offset; see BLEAdapter.set_time.
             branch = adapter.last_time_sync_branch

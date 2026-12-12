@@ -66,6 +66,7 @@ from .command_echo import expect_command_echo
 from .console_parse import ConsoleParsed, parse_console_line
 from .frame_decode import decode_frame
 from .logging_setup import get_logger
+from .secret_redact import redact_console_line
 from .util import now_ms
 
 if TYPE_CHECKING:
@@ -393,11 +394,10 @@ class NodeConsoleSession:
             logger.exception("NodeConsoleSession: notice capture failed (%s)", msg)
 
     async def _emit_line(self, text: str) -> None:
-        text = text.rstrip("\r")
+        # The node prints every command line it runs (`ONE:<...>`/`MORE:<...>`): mask first.
+        text = redact_console_line(text.rstrip("\r"))[:MAX_LINE_CHARS]
         if not text:
             return
-        if len(text) > MAX_LINE_CHARS:
-            text = text[:MAX_LINE_CHARS]
         frame: dict[str, Any] = {"type": "con", "msg": text, "src": self.host}
         try:
             parsed = _parse_for_monitor(text)

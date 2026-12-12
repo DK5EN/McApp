@@ -46,8 +46,10 @@ from bootstrap_tunnel_backup_tests import run_bootstrap_tunnel_backup_tests
 from bootstrap_venv_tests import run_bootstrap_venv_tests
 from bootstrap_version_check_tests import run_bootstrap_version_check_tests
 from caddy_config_tests import run_caddy_config_tests
+from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
 from health_probe_tests import run_health_probe_tests
+from register_types_tests import run_register_types_tests_async
 from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
 from slot_info_tests import run_slot_info_tests
@@ -60,6 +62,7 @@ from webapp_deploy_tests import run_webapp_deploy_tests
 from mcapp.applink_r1_tests import run_applink_r1_tests
 from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
+from mcapp.backpressure_tests import run_backpressure_tests
 from mcapp.ble_hydration_tests import run_ble_hydration_tests
 from mcapp.ble_protocol_tests import run_ble_protocol_tests
 from mcapp.ble_transport_status_tests import run_ble_transport_status_tests
@@ -89,6 +92,7 @@ from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
 from mcapp.meteo_tests import run_meteo_tests
+from mcapp.mh_register_tests import run_mh_register_tests
 from mcapp.msg_core_tests import run_msg_core_tests
 from mcapp.node_admin_observed_tests import run_node_admin_observed_tests
 from mcapp.node_admin_routes_tests import run_node_admin_routes_tests
@@ -102,6 +106,7 @@ from mcapp.remote_cmd_tests import run_remote_cmd_tests
 from mcapp.rm1_suppression_tests import run_rm1_suppression_tests
 from mcapp.rm_blocklist_tests import run_rm_blocklist_tests
 from mcapp.route_table_tests import run_route_table_tests
+from mcapp.secret_redact_tests import run_secret_redact_tests
 from mcapp.send_path_tests import run_send_path_tests
 from mcapp.server_imports_tests import run_server_imports_tests
 from mcapp.sqlite_storage import run_startup_tests as run_storage_tests
@@ -124,6 +129,7 @@ from mcapp.storage.label_overrides_tests import run_label_overrides_tests
 from mcapp.storage.linkcheck_ingest_tests import run_linkcheck_ingest_tests
 from mcapp.storage.live_classification_tests import run_live_classification_tests
 from mcapp.storage.message_axes_tests import run_message_axes_tests
+from mcapp.storage.mh_ingest_tests import run_mh_ingest_tests
 from mcapp.storage.mheard_attribution_tests import run_mheard_attribution_tests
 from mcapp.storage.migration_chain_tests import run_migration_chain_tests
 from mcapp.storage.node_admin_hook_tests import run_node_admin_hook_tests
@@ -222,6 +228,18 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     transport_manager_r1_ok = await run_transport_manager_r1_tests()
     print(f"transport_manager_r1: {'PASS' if transport_manager_r1_ok else 'FAIL'}")
+    clock_sync_ok = await run_clock_sync_tests()
+    print(f"clock_sync: {'PASS' if clock_sync_ok else 'FAIL'}")
+    register_types_ok = await run_register_types_tests_async()
+    print(f"register_types: {'PASS' if register_types_ok else 'FAIL'}")
+    mh_register_ok = await run_mh_register_tests()
+    print(f"mh_register: {'PASS' if mh_register_ok else 'FAIL'}")
+    mh_ingest_ok = await run_mh_ingest_tests()
+    print(f"mh_ingest: {'PASS' if mh_ingest_ok else 'FAIL'}")
+    backpressure_ok = await run_backpressure_tests()
+    print(f"backpressure: {'PASS' if backpressure_ok else 'FAIL'}")
+    secret_redact_ok = await run_secret_redact_tests()
+    print(f"secret_redact: {'PASS' if secret_redact_ok else 'FAIL'}")
 
     identity_ok = await run_identity_tests()
     print(f"identity: {'PASS' if identity_ok else 'FAIL'}")
@@ -571,6 +589,12 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and applink_routes_ok
         and transport_manager_ok
         and transport_manager_r1_ok
+        and clock_sync_ok
+        and register_types_ok
+        and mh_register_ok
+        and mh_ingest_ok
+        and backpressure_ok
+        and secret_redact_ok
         and udp_ok
         and udp_parsing_ok
         and storage_ok

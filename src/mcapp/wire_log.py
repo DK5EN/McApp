@@ -6,8 +6,9 @@ day is gzipped on rotation; nothing is ever pruned.
 
 The writer never blocks or raises into the caller: ``log()`` only does a
 ``put_nowait`` on a bounded queue (a full queue drops the record and counts
-it), and a background thread does all file I/O. I/O errors are logged at most
-once per minute.
+it), and a background thread does all file I/O. That thread masks secrets first
+(`secret_redact.redact_wire_payload`: BPIN/WSPWD, `--webpwd`/`--passwd` text). I/O
+errors are logged at most once per minute.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import TextIO
 
 from .logging_setup import get_logger
+from .secret_redact import redact_wire_payload
 
 logger = get_logger(__name__)
 
@@ -247,6 +249,7 @@ class WireLog:
 
     def _write(self, item: _Item) -> None:
         ts, node, direction, chan, peer, payload = item
+        payload = redact_wire_payload(payload)  # BPIN/WSPWD and --webpwd text never hit the disk
         date = self._date_str(ts)
         if date != self._fh_date or self._fh is None:
             self._open_for(date)

@@ -5,6 +5,64 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.30 (2026-12-11)
+
+**McApp can now reach the node over the LAN instead of Bluetooth.** Firmware from 4.41a offers App
+Link, a WebSocket on the node's WiFi; pick it in the connect dialog and McApp works exactly as over
+BLE. Nothing changes for boxes that keep using Bluetooth.
+
+> Update from the Update page as usual. Schema 46 → 47 (one new table for the App Link password),
+> `SYSTEM_EPOCH` stays at 10, no re-sort of stored messages.
+
+### Highlights
+
+- **App Link as a second node connection.** The connect dialog has a Bluetooth and an App Link tab.
+  App Link lists the nodes it finds on the LAN, takes the node's App Link password once and then
+  connects, reconnects and survives a node reboot like BLE.
+  - Needs MeshCom firmware 4.41a or later with App Link switched on and a password set on the node.
+  - Bench on mcapp.local with DK5EN-98 (Heltec V3, 4.41a, 2026-12-11): connect, node settings, chat
+    in and out, reconnect after a node reboot (back in 20 s).
+- **Current dependencies** in the backend and the webapp.
+
+### Backend (MCProxy)
+
+- **App Link transport in the BLE service.** Messages, positions and node settings arrive in the same
+  form as over BLE, so chat, maps, Node Admin and the RF monitor work unchanged.
+- **Wrong password, lockout and takeover are stops, not retry loops.** A wrong password is never
+  retried, because the node locks a repeating address out. When a phone takes the node over, McApp
+  stops and says so instead of fighting back.
+- **The password is stored encrypted** on the box (same scheme as the QRZ password) and never shown
+  or logged.
+- **LAN only.** McApp connects only to private or link-local IPv4 addresses on port 8002, and the App
+  Link routes refuse requests from outside the LAN.
+- **Meshmap identity** over App Link uses the node's last known Bluetooth address for the same
+  callsign.
+- Dependencies refreshed (uvicorn 0.56, uvloop 0.24, regex); new: `websockets`.
+
+### Frontend (webapp)
+
+- **App Link tab in the connect dialog**: node search, password, connect and disconnect. Nodes whose
+  App Link is off or has no password are marked and cannot be picked.
+- **Connection chip and dialog show the transport** and plain-language stop reasons (wrong password,
+  taken over, node busy, locked out).
+- Dependencies refreshed (Vite 8.4.2, MapLibre GL 6.22, Vue Router 5.7).
+
+### Known gaps
+
+- **RAK4631 with an Ethernet module:** App Link switches the node's Extern-UDP off, so no RSSI/SNR on
+  positions and no UDP fallback. The dialog warns before connecting.
+- **Not on the bench:** a phone taking the node over while McApp is connected.
+- **Accepted behaviour:** a McApp box on Bluetooth takes the node back from a phone on App Link. After
+  McApp reconnects, messages the node received in between are not replayed.
+- **Open, not new in this release:** McApp does not set the node clock after a connect on either
+  transport (backlog B29).
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
+- To use App Link: update the node to 4.41a or later, switch App Link on and set its password on the
+  node, then pick the node in the App Link tab.
+
 ## v2.1.29 (2026-12-06)
 
 **Board names for the newest MeshCom hardware.** Nodes with hardware IDs 59 to 64 showed only their

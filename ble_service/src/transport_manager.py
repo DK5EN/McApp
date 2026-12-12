@@ -11,6 +11,7 @@ what an App Link backend recorded about its last failed attempt.
 """
 
 import asyncio
+import functools
 import ipaddress
 import logging
 from collections.abc import Callable, Mapping
@@ -26,6 +27,7 @@ from .ble_types import (
     DisconnectInfo,
     EnsureConnectedResult,
 )
+from .post_connect import cancel_clock_sync
 from .weblite import HTTPException
 
 logger = logging.getLogger("ble_service.src.main")
@@ -205,10 +207,17 @@ class TransportManager:
             )
         backend.pairing_passkey = self.pairing_passkey
         if isinstance(backend, BleSessionBase):  # every backend derives from it
-            backend._disconnect_callback = self._on_disconnect  # noqa: SLF001 - framework wiring
+            backend._disconnect_callback = functools.partial(  # noqa: SLF001 - framework wiring
+                self._backend_disconnected, backend
+            )
         self._backend = backend
         self._kind = kind
         return backend
+
+    def _backend_disconnected(self, backend: BleBackend, info: DisconnectInfo) -> None:
+        """A backend's disconnect callback: drop its clock-sync task, then tell `main`."""
+        cancel_clock_sync(backend)
+        self._on_disconnect(info)
 
     async def switch(self, kind: TransportKind) -> BleBackend:
         """Make `kind` active. Same kind: no-op. Otherwise detach, disconnect, rebuild."""
@@ -217,6 +226,7 @@ class TransportManager:
                 return self._backend
             old = self._backend
             if old is not None:
+                cancel_clock_sync(old)
                 if isinstance(old, BleSessionBase):
                     old._disconnect_callback = None  # noqa: SLF001 - detach BEFORE disconnecting
                 try:

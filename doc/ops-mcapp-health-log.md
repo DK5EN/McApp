@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §66, 2026-12-06 11:02 CET, post-release sweep of production v2.1.29, green, zero findings.
+**Newest run:** §68, 2026-12-12 09:27 CET, pre-release sweep of v2.1.31-dev.2 before the v2.1.31 promotion, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3593,3 +3593,87 @@ extension did not connect).
 **Absent:** restarts, journal warnings, a version or slot mismatch in the runner's result, untrusted UDP sources.
 
 **Not measured:** a soak of v2.1.29 (promoted without one, §65); a node with `hw_id` 62-64 on the air.
+
+## 67. 2026-12-11 23:04 CET — post-release sweep of production v2.1.30 (1 min after the deploy)
+
+**Verdict: green for the release, one finding (F15, node side), two watch points.** App Link is the node transport
+since 22:29 (DK5EN-98, Heltec V3, firmware 4.41a). Deployed through the runner endpoint the Update page calls
+(`POST /api/update/start {"dev": false}`); the Claude Chrome extension did not connect. Promoted 23 min after
+v2.1.30-dev.3 landed, without a soak (operator decision).
+
+- **Runner:** `Finished: {"status": "success", "version": "v2.1.30", "slot": 2, "converge": "ok", "duration_s": 111}`.
+  Version and slot match the release and `current`. The unit showed `activating` for about a minute after the
+  Finished line and was `inactive (dead)` at the sweep.
+- **Running:** `webapp/version.html` v2.1.30, active slot-2 (was slot-0 with v2.1.30-dev.3). `mcapp`, `mcapp-ble`,
+  `caddy`, `lighttpd` active, `mcapp` restarted 23:03:04, `NRestarts` 0 on both McApp units.
+- **Versions:** `LATEST_SCHEMA_VERSION` 47 in the active slot, DB 47 (migration 47, `applink_credentials`, 1 row).
+  System epoch 10, classifier 10, 0 unclassified rows in the last hour.
+- **The change is in the artefact:** `_switch_lock` in the active slot's `ble_service/src/transport_manager.py`.
+- **Packaging:** exactly the three runtime data files, no test modules.
+- **App Link:** ble_service `/health` `backend: applink`, `peer: 192.168.68.65`, `stop_reason: null`; reconnected
+  by itself after the restart. Bench earlier the same evening: node reboot via `--reboot` back in 20 s (22:41).
+- **`/api/status`:** `udp_target_kind` `config` (still 2 min after the restart, see F15); `udp_multiple_sources`
+  false, no untrusted IPs, 0 suppressed target changes.
+- **Rates:** 28 msg, 51 pos, 109 signal rows in the last hour; last `{CET}` beacon 543 s ago, heartbeat 8 s.
+- **Journal, 24 h:** only BLE connect timeouts from 22:23-22:25 while the node was being flashed (15 D-Bus
+  timeouts, one `reconnect exhausted`), and one App Link silence close (W30). None since the restart.
+- **Host:** 213 MB RAM available, swap 21 MB used of 462 MB, disk 12 %, 46 °C. PSS `mcapp` 70.0 MB, `mcapp-ble`
+  37.8 MB (43 MB on BLE in earlier sweeps).
+- **Secrets:** `vapid.json`, `ble_state.json`, `secret.key` 0600; `config.json` 0640 (W2, unchanged).
+
+**F15 (open, node side, cause unverified): no Extern-UDP from DK5EN-98 since 21:33.** Last `udp` row 21:33:26,
+last `lora` (UDP-carried) row 22:06:41, so `udp_target_kind` stays `config`. It started before the App Link
+connect (22:29) and around the firmware update to 4.41a. Effect: positions lose RSSI/SNR, no UDP fallback.
+Check EXT UDP and the EXT IP on the node; if App Link on an ESP32 also switches Extern-UDP off, it belongs in the
+App Link known gaps.
+
+**W30 (new): App Link silence close.** 22:48:22 `App Link silence for 45.0 s, closing`; reconnected in 5 s. One
+occurrence; watch whether it repeats in normal operation.
+
+**W31 (new): node clock not synced after a connect** (backlog B29), on BLE and App Link alike.
+
+**Absent:** restarts, journal warnings since the restart, a version or slot mismatch in the runner's result,
+untrusted UDP sources, an App Link stop.
+
+**Not measured:** a soak of v2.1.30; a phone takeover (4409) against McApp.
+
+**§67 addendum, 23:18 CET: F15 resolved (operator setting).** The operator had switched Extern-UDP off on
+DK5EN-98 and switched it back on at about 23:07. `/api/status` reads `udp_target_kind: identified`, known source
+192.168.68.65, no untrusted IPs; `node` rows arrive again (23:14). UDP and App Link run side by side without a
+conflict. Not a McApp or firmware defect.
+
+## 68. 2026-12-12 09:27 CET — pre-release sweep of v2.1.31-dev.2 before the v2.1.31 promotion (20 min soak)
+
+**Verdict: green, zero findings.** The box runs v2.1.31-dev.2 (phone interface campaign plus the `--applink`
+post-connect fix), deployed 09:07. Promoting after a 20-minute soak instead of hours is the operator's decision
+(2026-12-12). The promoted tree adds only a dependency refresh and docs on top of the dev tag.
+
+| Anchor      | Value                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.31-dev.2, slot-0, `mcapp` up since 09:07 CET |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`                                |
+| Versions    | schema 47 = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 10     |
+| Rate window | last hour unless stated                                                 |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active.
+- **`/api/status`:** `udp_target_kind` `identified`, `udp_multiple_sources` false, no untrusted IPs, 0 suppressed
+  target changes (F15 stays resolved).
+- **Database:** 85 MB, WAL 4.1 MB. 0 unclassified chat rows in the last hour. 0 `signal_log` rows stamped in the
+  future (MH time from `AGE`, new in this release).
+- **Rates:** 0 msg in the last hour (71 over 6 h, newest seconds old), 53 pos, 187 signal rows. Last `{CET}` beacon
+  107 s ago, heartbeat 27 s.
+- **Journal since 09:07:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 196 MB RAM available, swap 22 MB used of 462 MB, disk 12 %, 41.9 °C, load 0.34.
+- **Secrets:** `vapid.json` 0600.
+
+**W31 resolved in code by this release:** ble_service syncs the node clock after every connect (`7e4f158`); live
+confirmation belongs to the post-release sweep.
+
+**Gate for this promotion:** `./scripts/gate.sh` PASS after the dependency refresh (`uv lock --upgrade`:
+flatbuffers 26.12.11; standalone `ble_service` lock unchanged; `npm update`). Subtrees and the six hand-copied
+corpora in sync. ICSSW label refresh: no change.
+
+**Absent:** restarts, journal warnings, untrusted UDP sources, schema or epoch mismatch, unclassified rows,
+future-dated signal rows.
+
+**Not measured:** a soak of hours; stall rows; W27 (`mcapp` RSS at matched load); W30 recurrence.

@@ -1421,9 +1421,9 @@ async def _test_post_connect_burst_opts_into_ack_attribution(record: Any) -> Non
         ble_adapter.asyncio.sleep = original_sleep
 
     record(
-        "post-connect burst: `--ackinfo on` is sent first, then the register queries "
+        "post-connect burst: `--ackinfo on` first, then IO/TM/AL queries (AL is never pushed) "
         f"-- observed: {sent}",
-        sent == [ble_adapter.ACK_ATTRIBUTION_COMMAND, "--io", "--tel"]
+        sent == [ble_adapter.ACK_ATTRIBUTION_COMMAND, "--io", "--tel", "--applink"]
         and ble_adapter.ACK_ATTRIBUTION_COMMAND == "--ackinfo on",
     )
 

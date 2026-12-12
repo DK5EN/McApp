@@ -1,67 +1,78 @@
 # Release History
 
-## v2.1.30 (2026-12-11)
+## v2.1.31 (2026-12-12)
 
-**McApp can now reach the node over the LAN instead of Bluetooth.** Firmware from 4.41a offers App
-Link, a WebSocket on the node's WiFi; pick it in the connect dialog and McApp works exactly as over
-BLE. Nothing changes for boxes that keep using Bluetooth.
+**McApp now understands everything MeshCom firmware 4.41a reports, and the node settings page can
+configure it.** Ten new setting cards, a correct heard list on 4.41a, clear feedback when the node's
+send queue is full, and node passwords that never appear in clear.
 
-> Update from the Update page as usual. Schema 46 → 47 (one new table for the App Link password),
-> `SYSTEM_EPOCH` stays at 10, no re-sort of stored messages.
+> Update from the Update page as usual. No schema change (stays 47), `SYSTEM_EPOCH` stays at 10, no
+> re-sort of stored messages.
 
 ### Highlights
 
-- **App Link as a second node connection.** The connect dialog has a Bluetooth and an App Link tab.
-  App Link lists the nodes it finds on the LAN, takes the node's App Link password once and then
-  connects, reconnects and survives a node reboot like BLE.
-  - Needs MeshCom firmware 4.41a or later with App Link switched on and a password set on the node.
-  - Bench on mcapp.local with DK5EN-98 (Heltec V3, 4.41a, 2026-12-11): connect, node settings, chat
-    in and out, reconnect after a node reboot (back in 20 s).
+- **Node settings complete for firmware 4.41a.** Ten new cards: App Link with the node password, network
+  credentials, battery and power, beeper, advanced radio, wind/UV/INA226 sensors, remote management,
+  firmware update, APRS-IS weather and store node. Existing cards gained the new 4.41a values.
+- **The node clock is set after every connect.**
+  - Cause: only an old command path set the time, so connects from the dialog, auto-connect and
+    reconnects left the node clock unsynced (backlog B29).
+  - Now: one clock sync runs after every successful connect, over Bluetooth and App Link.
+- **"Not sent" from the node turns the message red.** When the node's send queue is full it reports
+  `NOT SENT`; McApp marks the matching message as failed instead of showing it as a chat line.
+- **Node passwords are never shown in clear.** The Bluetooth PIN and the web password appear as "set"
+  or "not set" only, and are masked in logs, the RF monitor and the debug console.
 - **Current dependencies** in the backend and the webapp.
 
 ### Backend (MCProxy)
 
-- **App Link transport in the BLE service.** Messages, positions and node settings arrive in the same
-  form as over BLE, so chat, maps, Node Admin and the RF monitor work unchanged.
-- **Wrong password, lockout and takeover are stops, not retry loops.** A wrong password is never
-  retried, because the node locks a repeating address out. When a phone takes the node over, McApp
-  stops and says so instead of fighting back.
-- **The password is stored encrypted** on the box (same scheme as the QRZ password) and never shown
-  or logged.
-- **LAN only.** McApp connects only to private or link-local IPv4 addresses on port 8002, and the App
-  Link routes refuse requests from outside the LAN.
-- **Meshmap identity** over App Link uses the node's last known Bluetooth address for the same
-  callsign.
-- Dependencies refreshed (uvicorn 0.56, uvloop 0.24, regex); new: `websockets`.
+- **Heard list for firmware 4.41a.** The time a station was heard comes from the node's age field,
+  never from the node's local clock. A gateway flag now marks the station on every frame.
+  - A heard list the node replays on connect never overwrites newer signal data.
+  - Older firmware without the age field is stamped with the arrival time.
+- **Queue notices (QRS, QRT, QTA, QRV) from the node are absorbed**, not shown as chat. A human writing
+  "QRT, 73" stays a normal message, because only the node's own exact text is matched.
+- **The register sweep after a connect also asks for the App Link state**, so the App Link card fills
+  after auto-connect and reconnect too (found on the bench with v2.1.31-dev.1).
+- **One register table** shared by McApp and the Bluetooth service decides which command answers with
+  which register.
+- Dependencies refreshed (flatbuffers 26.12).
 
 ### Frontend (webapp)
 
-- **App Link tab in the connect dialog**: node search, password, connect and disconnect. Nodes whose
-  App Link is off or has no password are marked and cannot be picked.
-- **Connection chip and dialog show the transport** and plain-language stop reasons (wrong password,
-  taken over, node busy, locked out).
-- Dependencies refreshed (Vite 8.4.2, MapLibre GL 6.22, Vue Router 5.7).
+- **Node settings in six collapsible sections**, with refusal reasons when a value is out of range for
+  the board. Each board shows only the cards it supports; a section with none says so.
+- **Dangerous commands need a confirmation**, also when typed into the custom command box. Commands
+  that transmit or expose settings ask first.
+- **Changing the node password updates the stored App Link password** right after the node accepts it.
+- **Settings clear on disconnect** and when switching node or transport, so no stale values remain.
+- Dependencies refreshed.
 
 ### Known gaps
 
-- **RAK4631 with an Ethernet module:** App Link switches the node's Extern-UDP off, so no RSSI/SNR on
-  positions and no UDP fallback. The dialog warns before connecting.
-- **Not on the bench:** a phone taking the node over while McApp is connected.
-- **Accepted behaviour:** a McApp box on Bluetooth takes the node back from a phone on App Link. After
-  McApp reconnects, messages the node received in between are not replayed.
-- **Open, not new in this release:** McApp does not set the node clock after a connect on either
-  transport (backlog B29).
+- **Short soak:** promoted about an hour after the dev build reached mcapp.local, not after
+  hours (operator decision, 2026-12-12). The read-only bench on DK5EN-98 (Heltec V3, 4.41a, App Link) passed.
+- **Not on the bench:** none of the new setting cards sent a change to a node; the bench was
+  read-only.
+- **Open:** the APRS weather call cannot be cleared from the GUI yet. Wire-log files and stall
+  records written before this release may still hold a node secret (backlog B30).
+- **Firmware, not McApp:** the node refuses `--txfreq 869.525` at 250 kHz although the band allows
+  it. Reported to the firmware side.
 
 ### Upgrade notes
 
 - Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
-- To use App Link: update the node to 4.41a or later, switch App Link on and set its password on the
-  node, then pick the node in the App Link tab.
+- The new setting cards need firmware 4.41a; older firmware shows the cards it supports.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.1.30 (2026-12-11)
+
+- App Link: McApp can reach the node over the LAN (firmware 4.41a+) instead of Bluetooth.
+- Schema 47 (encrypted App Link password), `SYSTEM_EPOCH` 10.
 
 ### v2.1.29 (2026-12-06)
 
