@@ -87,7 +87,7 @@ from .internet_feed_types import POSITIONS_EVENT, WWW_MESSAGE_TOPIC
 from .internet_positions import InternetPositionCache
 from .node_admin_service import NodeAdminService
 from .qrz_service import QrzLookupService
-from .register_types import REGISTER_TYPES, REQUIRED_REGISTER_TYPES
+from .register_types import COMMAND_REGISTERS, REGISTER_TYPES, REQUIRED_REGISTER_TYPES
 from .secret_box import SecretBox
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .stalls import StallRecorder
@@ -1193,21 +1193,8 @@ class MessageRouter:
         # header read) and "G" (the GPS fix that seeds the weather location).
         # A sweep cut short by BLE_REQUERY_TIMEOUT_S then still delivered the
         # load-bearing part.
-        register_queries = [
-            ("--info", BLE_QUERY_DELAY_MULTIPART),  # TYP: I + IS1 (+ IS2) — FWVER/.../BDATE
-            ("--pos", BLE_QUERY_DELAY_STANDARD),  # TYP: G  — GPS fix
-            ("--nodeset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SN + SN1 + SN2 — node settings
-            ("--aprsset", BLE_QUERY_DELAY_STANDARD),  # TYP: SA — APRS settings
-            ("--seset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SE + S1 — two frames
-            ("--wifiset", BLE_QUERY_DELAY_MULTIPART),  # TYP: SW + S2 — two frames
-            ("--wx", BLE_QUERY_DELAY_STANDARD),  # TYP: W  — weather sensors
-            ("--analogset", BLE_QUERY_DELAY_STANDARD),  # TYP: AN — analog inputs
-            ("--io", BLE_QUERY_DELAY_STANDARD),  # TYP: IO — GPIO status
-            ("--tel", BLE_QUERY_DELAY_STANDARD),  # TYP: TM — telemetry config
-            ("--applink", BLE_QUERY_DELAY_STANDARD),  # TYP: AL — App Link status (pure query)
-        ]
-
-        for cmd, delay in register_queries:
+        for cmd, registers in COMMAND_REGISTERS.items():
+            delay = BLE_QUERY_DELAY_MULTIPART if len(registers) > 1 else BLE_QUERY_DELAY_STANDARD
             success = await self._send_ble_command_with_retry(client, cmd)
             if not success:
                 logger.warning("Register query %s failed (non-critical)", cmd)
@@ -1215,7 +1202,7 @@ class MessageRouter:
 
         logger.debug(
             "Register queries complete (%d commands covering %d registers)",
-            len(register_queries),
+            len(COMMAND_REGISTERS),
             len(BLE_REGISTER_TYPES),
         )
 

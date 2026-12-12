@@ -69,6 +69,20 @@ async def _case_replay_history(storage: Any, put: Any) -> tuple[str, bool]:
     )
 
 
+async def _case_older_reading_age_zero(storage: Any, put: Any) -> tuple[str, bool]:
+    """An older reading with AGE 0 is still a replay: only the `ts < stored`
+    branch of `_is_mh_replay` catches it (the AGE branch needs AGE > 0)."""
+    await put(_mh("OE7OLD-1", _T0, rssi=-80, mh_age=0))
+    await put(_mh("OE7OLD-1", _T0 - 10 * 60_000, rssi=-95, mh_age=0))
+    rows = await storage._query(
+        "SELECT COUNT(*) AS n FROM signal_log WHERE callsign = ?", ("OE7OLD-1",)
+    )
+    return (
+        "an older MH reading with AGE 0 adds no second signal_log row",
+        int(rows[0]["n"]) == 1,
+    )
+
+
 async def run_mh_ingest_tests() -> bool:
     """True iff every case passes."""
     results: list[tuple[str, bool]] = []
@@ -181,6 +195,7 @@ async def run_mh_ingest_tests() -> bool:
             )
 
             results.append(await _case_replay_history(storage, put))
+            results.append(await _case_older_reading_age_zero(storage, put))
         finally:
             await storage.close()
 

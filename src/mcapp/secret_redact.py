@@ -52,6 +52,8 @@ _UNSET: dict[str, tuple[Any, ...]] = {
     "WSPWD": ("", None, 0, False),
 }
 _SECRET_NAME_PARTS = ("PWD", "PASS", "SECRET", "TOKEN", "HMAC", "CRED")
+# `PW` is a flag in AL (0/1) but SW.PW is the WLAN password string on firmware before
+# 5531e0e3: it is masked by value type (a set string), see `_is_set_pw`.
 _NOT_SECRET = frozenset({"ALPW", "PW"})
 _GENERIC_UNSET: tuple[Any, ...] = ("", 0, None, False)
 
@@ -76,6 +78,10 @@ def _is_secret_key(key: str) -> bool:
     return upper in _UNSET or any(part in upper for part in _SECRET_NAME_PARTS)
 
 
+def _is_set_pw(key: str, value: Any) -> bool:
+    return key.upper() == "PW" and isinstance(value, str) and value != ""
+
+
 def _is_unset(key: str, value: Any) -> bool:
     forms = _UNSET.get(key.upper(), _GENERIC_UNSET)
     # `0 == False` and `"" == 0` are handled by identity of type below.
@@ -91,7 +97,9 @@ def redact_register(typ: str, data: dict[str, Any]) -> dict[str, Any]:
     del typ
     out = dict(data)
     for key, value in data.items():
-        if isinstance(key, str) and _is_secret_key(key) and not _is_unset(key, value):
+        if not isinstance(key, str):
+            continue
+        if _is_set_pw(key, value) or (_is_secret_key(key) and not _is_unset(key, value)):
             out[key] = MASK
     return out
 
@@ -143,13 +151,17 @@ _WIRE_KEY_RE = re.compile(rb'"([A-Za-z0-9_]{1,24})"(\s*:\s*)("(?:[^"\\]|\\.)*"?|
 
 def _mask_wire_key(match: re.Match[bytes]) -> bytes:
     key = match.group(1).decode("ascii")
-    if not _is_secret_key(key):
+    is_pw = key.upper() == "PW"
+    if not is_pw and not _is_secret_key(key):
         return match.group(0)
     try:
         value: Any = json.loads(match.group(3))
     except ValueError:  # a cut register: the value is unterminated, mask it
         value = match.group(3)
-    if _is_unset(key, value):
+    if is_pw:
+        if not _is_set_pw(key, value) and not (isinstance(value, bytes) and value[:1] == b'"'):
+            return match.group(0)
+    elif _is_unset(key, value):
         return match.group(0)
     return b'"' + match.group(1) + b'"' + match.group(2) + b'"' + MASK.encode() + b'"'
 
@@ -198,3 +210,23 @@ def redact_wire_payload(payload: bytes) -> bytes:
     """
     masked = _mask_wire_commands(_WIRE_KEY_RE.sub(_mask_wire_key, payload))
     return payload if masked == payload else masked
+
+
+_CONSOLE_PIN_RE = re.compile(r"(?P<head>BTCODE\s+|PassKeyRequest\s*<)(?P<pin>\d+)", re.IGNORECASE)
+
+
+def _mask_console_pin(match: re.Match[str]) -> str:
+    if int(match.group("pin")) == 0:  # 0 = no PIN set, kept so "unset" stays visible
+        return match.group(0)
+    return f"{match.group('head')}{MASK}"
+
+
+def redact_console_line(text: str) -> str:
+    """Mask secrets on one DBG console line.
+
+    Command arguments (`redact_command_text`), the 6-digit PIN the node prints as
+    `BTCODE <n>` (`--info` reply) and `PassKeyRequest <n>`, and BPIN/WSPWD/PW values
+    inside any JSON register text (`--bledebug on` prints whole `D{...}` frames).
+    """
+    masked = redact_wire_payload(text.encode("utf-8")).decode("utf-8", errors="replace")
+    return _CONSOLE_PIN_RE.sub(_mask_console_pin, masked)

@@ -18,6 +18,7 @@ import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from . import ble_protocol, mh_register
@@ -203,14 +204,17 @@ def _test_timestamp(rec: Record) -> None:
             (_mh(_with(FULL, AGE=5000)) or {}).get("timestamp") == arrival - 720 * MIN_MS,
         )
         rec("AGE=-3 clamped to 0", (_mh(_with(FULL, AGE=-3)) or {}).get("timestamp") == arrival)
-        fb: list[Any] = []
-        for tz in ("UTC", "Pacific/Auckland"):
-            with _tz(tz):
-                fb.append((_mh(_with(FULL, AGE=_DROP)) or {}).get("timestamp"))
-        rec(
-            "no AGE: DATE/TIME fallback follows the Pi zone (differs by zone)",
-            fb[0] != fb[1] and None not in fb,
-        )
+        for label, delta in (("ahead", 3_600_000), ("behind", -3_600_000)):
+            node_clock = datetime.fromtimestamp((arrival + delta) / 1000, tz=UTC)
+            skewed = _with(
+                FULL,
+                AGE=_DROP,
+                DATE=node_clock.strftime("%Y-%m-%d"),
+                TIME=node_clock.strftime("%H:%M:%S"),
+            )
+            with _tz("UTC"):
+                stamp = (_mh(skewed) or {}).get("timestamp")
+            rec(f"no AGE + node DATE/TIME 1 h {label} -> arrival", stamp == arrival)
         zero = _mh(_with(FULL, AGE=_DROP, DATE="0000-00-00", TIME="00:00:00")) or {}
         rec("no AGE + zeroed DATE/TIME -> arrival, never 1970", zero.get("timestamp") == arrival)
         junk = _mh(_with(FULL, AGE="soon", DATE="", TIME="")) or {}
@@ -313,11 +317,7 @@ def _test_remote_path_timestamp(rec: Record) -> None:
     )
     with _tz("UTC"):
         dated = _remote_transform(_with(FULL, AGE=_DROP), arrival) or {}
-        expect = ble_protocol.timestamp_from_date_time("2026-12-11", "12:30:00")
-    rec(
-        "remote path: no AGE -> DATE/TIME fallback survives finalize",
-        dated.get("timestamp") == expect and expect != arrival,
-    )
+    rec("remote path: no AGE -> arrival survives finalize", dated.get("timestamp") == arrival)
     zero = _remote_transform(_with(FULL, AGE=_DROP, DATE="0000-00-00", TIME="00:00:00"), arrival)
     rec(
         "remote path: no AGE + zeroed DATE/TIME -> notification arrival",

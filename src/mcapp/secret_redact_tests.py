@@ -36,6 +36,17 @@ def _unit_cases() -> list[tuple[str, bool]]:
         ("S3 BPIN unset (0) kept", redact_register("I", {"BPIN": 0})["BPIN"] == 0),
         ("S4 WSPWD set -> ***", sn1["WSPWD"] == "***" and sn1["VIA"] is True),
         ("S5 WSPWD unset ('') kept", redact_register("SN1", {"WSPWD": ""})["WSPWD"] == ""),
+        (
+            "S6b SW.PW set -> ***, unset kept, AL.PW flag kept",
+            redact_register("SW", {"PW": "wlanpw"})["PW"] == "***"
+            and redact_register("SW", {"PW": ""})["PW"] == ""
+            and redact_register("AL", {"PW": 1})["PW"] == 1,
+        ),
+        (
+            "S6c SW.PW masked on the wire, AL.PW flag kept",
+            b"wlanpw" not in redact_wire_payload(b'D{"TYP":"SW","PW":"wlanpw","X":1}')
+            and b'"PW":1' in redact_wire_payload(b'D{"TYP":"AL","PW":1}'),
+        ),
         ("S6 ALPW flag is not a secret", masked["ALPW"] == 1),
         ("S7 generic *PWD key masked", redact_register("X", {"NEWPWD": "a"})["NEWPWD"] == "***"),
         ("T1 --passwd masked", cmd("--passwd secret") == "--passwd ***"),
@@ -180,6 +191,35 @@ class _Capture(logging.Handler):
         self.lines.append(record.getMessage())
 
 
+def _client_debug_log() -> str:
+    """B3: the DEBUG lines of the BLE remote client for a register and a command echo."""
+    from . import ble_client_remote as bcr
+
+    client = bcr.BLEClientRemote("http://127.0.0.1:9", message_router=None)
+    log_capture = _Capture()
+    bcr_logger = vars(bcr)["logger"]
+    old_level = bcr_logger.level
+    bcr_logger.addHandler(log_capture)
+    bcr_logger.setLevel(logging.DEBUG)
+    try:
+        client._transform_notification(
+            {
+                "format": "json",
+                "parsed": {"TYP": "I", "CALL": OWN, "BPIN": 777888, "WSPWD": "wlanx1"},
+                "timestamp": 1,
+            }
+        )
+        client._decode_binary_frame = lambda _raw: (  # type: ignore[method-assign, assignment]  # fixed frame
+            {"payload_type": 58, "msg": "--webpwd echo99", "path": OWN, "dest": OWN},
+            None,
+        )
+        client._transform_notification({"format": "binary", "raw_base64": "QA==", "timestamp": 1})
+    finally:
+        bcr_logger.removeHandler(log_capture)
+        bcr_logger.setLevel(old_level)
+    return "\n".join(log_capture.lines)
+
+
 async def _leak_cases(tmp: Path) -> list[tuple[str, bool]]:
     """Echoes, TX monitor, logs, toasts, the self-DM path, DBG console, wire log."""
     storage = await create_sqlite_storage(tmp / "leak.db")
@@ -241,7 +281,19 @@ async def _leak_cases(tmp: Path) -> list[tuple[str, bool]]:
     console = NodeConsoleSession(monitor, "127.0.0.1", 1, "pw", 60)
     await console._emit_line("[MC-DBG] ONE:<--webpwd hunter2>")
     await console._emit_line("[MC-DBG] MORE:<--btcode 123456>")
+    await console._emit_line("Info: BTCODE 123456")
+    await console._emit_line("Server PassKeyRequest <654321>")
+    await console._emit_line(
+        '[BLE] <9> D{"TYP":"I","BPIN":424242,"WSPWD":"s3cretpw","PW":"wlanpass","ALPW":1}'
+    )
     console_ring = json.dumps(list(monitor._console_ring))
+    console_ok = (
+        all(x not in console_ring for x in ("654321", "424242", "s3cretpw", "wlanpass"))
+        and "PassKeyRequest" in console_ring
+        and '\\"ALPW\\":1' in console_ring
+    )
+
+    bcr_log = _client_debug_log()
 
     wire = tmp / "wire"
     wl = WireLog(wire, node_provider=lambda: "mcproxy-test")
@@ -271,6 +323,14 @@ async def _leak_cases(tmp: Path) -> list[tuple[str, bool]]:
             "hunter2" not in console_ring
             and "123456" not in console_ring
             and "ONE:<" in console_ring,
+        ),
+        ("L8 console PIN / PassKeyRequest / D{...} secrets masked, flags kept", console_ok),
+        (
+            "L9 BLE client DEBUG logs mask registers and --webpwd echo",
+            "777888" not in bcr_log
+            and "wlanx1" not in bcr_log
+            and "echo99" not in bcr_log
+            and "BLE JSON TYP=I" in bcr_log,
         ),
         (
             "L7 wire log holds no secret",

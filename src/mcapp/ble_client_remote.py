@@ -31,6 +31,7 @@ from .ble_client_applink import ApplinkClientMixin
 from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
 from .ble_undecodable import _drop_notification
+from .secret_redact import redact_command_text, redact_register
 from .util import now_ms
 from .wire_log import WireLog
 
@@ -969,10 +970,8 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         # own transform_mh() path) and CONFFIN (handled before this method is
         # even called) as routine for logging purposes.
         _routine_typs = {*ROUTINE_JSON_TYPS, "MH", "CONFFIN"}
-        if typ in _routine_typs:
-            logger.debug("BLE JSON TYP=%s: %s", typ, parsed)
-        else:
-            logger.info("BLE JSON TYP=%s: %s", typ, parsed)
+        log = logger.debug if typ in _routine_typs else logger.info
+        log("BLE JSON TYP=%s: %s", typ, redact_register(str(typ), parsed))
         output = dispatcher(parsed, own_call, arrival_ms=notification.get("timestamp"))
         if output:
             return self._finalize_transformed_output(output, notification)
@@ -1028,7 +1027,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             decoded.get("last_hw_id", 0),
             decoded.get("path", ""),
             decoded.get("dest", ""),
-            msg,
+            redact_command_text(msg) if isinstance(msg, str) else msg,
         )
         output = dispatcher(decoded, own_call)
         if output:

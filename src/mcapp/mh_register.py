@@ -9,9 +9,12 @@ Every member except `TYP` is optional (the node trims whole trailing members at
 * `CALL` is the LAST HOP: `RSSI`/`SNR` measure its transmission, and it keys
   `src` (migration v22). A frame without it is dropped.
 * Observation time comes from `AGE` (minutes since the last direct reception,
-  0..720): `timestamp = arrival - AGE`. `DATE`/`TIME` are node LOCAL time and
-  are parsed in the Pi's zone, so they are only the fallback when `AGE` is
-  absent; a zeroed or unparseable pair falls back to arrival, never 1970.
+  0..720): `timestamp = arrival - AGE`. Without `AGE` (all firmware before
+  4.41a) the observation time is the arrival time, as before the campaign.
+  `DATE`/`TIME` are node LOCAL time on an unsynchronised clock: a node clock
+  ahead would block signal writes (`signal_ts` guard, `_is_mh_replay`), one
+  behind would drop every reading. They are never used. No computed time ever
+  exceeds the arrival.
 * `GW` is the neighbour-matrix flag describing `CALL` on every frame (decision
   D1). `1` is emitted as `1`; `0` and absent are `None`, so a stored `1` is
   never cleared (the writer uses `COALESCE(excluded.gw, gw)`).
@@ -29,7 +32,6 @@ from .ble_protocol import (
     _coerce_optional_float,
     coerce_lora_mod,
     coerce_optional_int,
-    timestamp_from_date_time,
 )
 from .hey_path import parse_hey_chain
 from .util import is_placeholder_callsign, now_ms
@@ -38,8 +40,6 @@ logger = logging.getLogger(__name__)
 
 AGE_MAX_MIN = 720  # NBR_WINDOW_MIN: the node's 12 h heard window
 _MS_PER_MIN = 60_000
-# Anything before 2001 is the 1970 fallback of a zeroed DATE/TIME, not a reception.
-_MIN_PLAUSIBLE_MS = 978_307_200_000
 
 
 def _coerce_gw(value: Any) -> int | None:
@@ -140,14 +140,9 @@ def _coerce_mh_origin(value: Any) -> str | None:
 def _observation_ms(input_dict: dict[str, Any], arrival_ms: int) -> int:
     """When the node last heard `CALL` directly, in epoch ms."""
     age = coerce_optional_int(input_dict.get("AGE"))
-    if age is not None:
-        return arrival_ms - min(max(age, 0), AGE_MAX_MIN) * _MS_PER_MIN
-    date, time_str = input_dict.get("DATE"), input_dict.get("TIME")
-    if isinstance(date, str) and isinstance(time_str, str):
-        parsed = timestamp_from_date_time(date, time_str)
-        if parsed >= _MIN_PLAUSIBLE_MS:
-            return parsed
-    return arrival_ms
+    if age is None:
+        return arrival_ms
+    return min(arrival_ms, arrival_ms - min(max(age, 0), AGE_MAX_MIN) * _MS_PER_MIN)
 
 
 def transform_mh(

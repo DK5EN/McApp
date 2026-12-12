@@ -66,7 +66,7 @@ from .command_echo import expect_command_echo
 from .console_parse import ConsoleParsed, parse_console_line
 from .frame_decode import decode_frame
 from .logging_setup import get_logger
-from .secret_redact import redact_command_text
+from .secret_redact import redact_console_line
 from .util import now_ms
 
 if TYPE_CHECKING:
@@ -395,7 +395,7 @@ class NodeConsoleSession:
 
     async def _emit_line(self, text: str) -> None:
         # The node prints every command line it runs (`ONE:<...>`/`MORE:<...>`): mask first.
-        text = redact_command_text(text.rstrip("\r"))[:MAX_LINE_CHARS]
+        text = redact_console_line(text.rstrip("\r"))[:MAX_LINE_CHARS]
         if not text:
             return
         frame: dict[str, Any] = {"type": "con", "msg": text, "src": self.host}
