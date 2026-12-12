@@ -48,8 +48,12 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
 - W8 clock sync committed 7e4f158. Spec + audits aabf99d. Decisions D1-D5 approved 2026-12-12 (D2 without PIN reveal).
 - Wave 1 done 2026-12-12: MCProxy c763b72 (register table, sweep adds `--applink`), webapp 51a9c76 (register slots,
   board caps, builders, danger guard, sections). Two advisor rework rounds; full gate PASS, e2e layout 10/10. Not pushed.
-- Wave 2 next: P3 (2 backend writers: MH register per D1, back-pressure notices as send_failed, secret stripping per D2)
-  - P4 (3 webapp writers fixing existing cards; use `nodeSetting()`, `autoUpdateNotify`, `setBtCode`). Then P5 (5 new
-    cards, App Link card per D5), then P6 (docs, campaign-end review, dev release, read-only bench).
-- Open question to the operator: fix the three firmware WiFi TX power findings? (config import accepts 0..100,
-  apply clamp 21 vs 20, no reply on a rejected value). Not started.
+- Wave 2 done 2026-12-12: MCProxy 77baf73 (MH via mh_register.py, AGE time, GW per D1, replay guards; back-pressure
+  notices -> send_failed with original text, 60 s window; secrets "***" + command masking everywhere incl. wire log,
+  stall PIN keys), webapp 78addbc (P4 cards). Two review rounds each; gate PASS, e2e layout 13/13. Not pushed.
+- Deferred to P6 docs: CLAUDE.md MHeard section (20 members, GW = neighbour matrix flag on CALL, AGE time),
+  back-pressure + secret masking notes; tempswap tile skipped (no register key to read back).
+- Wave 3 next: P5, five new webapp cards (App Link card per D5 updates McApp's stored password in the same step;
+  battery/power + beeper; radio advanced + wind/UV/INA226; remote mgmt + firmware update owning BtAdvancedActions.vue,
+  drop --autoupdate off/auto; APRS-IS weather + store node). Section placement is an orchestrator edit.
+- WiFi TX power firmware findings: issue report on the operator's Desktop (firmware-issue-wifi-txpower.md), no fix here.
