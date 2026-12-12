@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §67, 2026-12-11 23:04 CET, post-release sweep of production v2.1.30 (App Link), green for the release, one node-side finding (F15).
+**Newest run:** §68, 2026-12-12 09:27 CET, pre-release sweep of v2.1.31-dev.2 before the v2.1.31 promotion, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3641,3 +3641,39 @@ untrusted UDP sources, an App Link stop.
 DK5EN-98 and switched it back on at about 23:07. `/api/status` reads `udp_target_kind: identified`, known source
 192.168.68.65, no untrusted IPs; `node` rows arrive again (23:14). UDP and App Link run side by side without a
 conflict. Not a McApp or firmware defect.
+
+## 68. 2026-12-12 09:27 CET — pre-release sweep of v2.1.31-dev.2 before the v2.1.31 promotion (20 min soak)
+
+**Verdict: green, zero findings.** The box runs v2.1.31-dev.2 (phone interface campaign plus the `--applink`
+post-connect fix), deployed 09:07. Promoting after a 20-minute soak instead of hours is the operator's decision
+(2026-12-12). The promoted tree adds only a dependency refresh and docs on top of the dev tag.
+
+| Anchor      | Value                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.31-dev.2, slot-0, `mcapp` up since 09:07 CET |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`                                |
+| Versions    | schema 47 = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 10     |
+| Rate window | last hour unless stated                                                 |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active.
+- **`/api/status`:** `udp_target_kind` `identified`, `udp_multiple_sources` false, no untrusted IPs, 0 suppressed
+  target changes (F15 stays resolved).
+- **Database:** 85 MB, WAL 4.1 MB. 0 unclassified chat rows in the last hour. 0 `signal_log` rows stamped in the
+  future (MH time from `AGE`, new in this release).
+- **Rates:** 0 msg in the last hour (71 over 6 h, newest seconds old), 53 pos, 187 signal rows. Last `{CET}` beacon
+  107 s ago, heartbeat 27 s.
+- **Journal since 09:07:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 196 MB RAM available, swap 22 MB used of 462 MB, disk 12 %, 41.9 °C, load 0.34.
+- **Secrets:** `vapid.json` 0600.
+
+**W31 resolved in code by this release:** ble_service syncs the node clock after every connect (`7e4f158`); live
+confirmation belongs to the post-release sweep.
+
+**Gate for this promotion:** `./scripts/gate.sh` PASS after the dependency refresh (`uv lock --upgrade`:
+flatbuffers 26.12.11; standalone `ble_service` lock unchanged; `npm update`). Subtrees and the six hand-copied
+corpora in sync. ICSSW label refresh: no change.
+
+**Absent:** restarts, journal warnings, untrusted UDP sources, schema or epoch mismatch, unclassified rows,
+future-dated signal rows.
+
+**Not measured:** a soak of hours; stall rows; W27 (`mcapp` RSS at matched load); W30 recurrence.
