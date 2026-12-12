@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from mcapp.weblite import APIRoute, HTTPException
 
-from . import ble_client_remote as ble_client_remote_module
+from . import ble_undecodable
 from . import main as main_module
 from .ble_client import BLEMode, BLEStatus, ConnectionState
 from .ble_client_remote import BLEClientRemote, BLEServiceError
@@ -1799,7 +1799,7 @@ def _undecodable_count() -> int:
     """Total tally across all drop reasons in `ble_client_remote`'s
     module-level counter — used to assert a drop happened without pinning
     the exact reason string."""
-    return sum(ble_client_remote_module.undecodable_notification_counts.values())
+    return sum(ble_undecodable.undecodable_notification_counts.values())
 
 
 def _ble_notification_publishes(
@@ -1973,7 +1973,7 @@ async def _test_finalize_transformed_output_node_rx_ts(record: _RecordFn) -> Non
 
     arrival = 1_700_000_000_000
     finalized_no_trailer = BLEClientRemote._finalize_transformed_output(
-        {"transformer": "mh", "node_rx_ts_ms": None}, {"timestamp": arrival}
+        {"transformer": "ack", "node_rx_ts_ms": None}, {"timestamp": arrival}
     )
     record(
         "finalize: node_rx_ts_ms is None -> timestamp falls back to ble_service's arrival "

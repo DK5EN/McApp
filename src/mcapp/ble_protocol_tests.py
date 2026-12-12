@@ -25,11 +25,13 @@ from .ble_protocol import (
     parse_aprs_position,
     split_path,
     timestamp_from_date_time,
-    transform_mh,
     transform_msg,
     transform_pos,
 )
+from .mh_register import transform_mh as _transform_mh
 from .util import FEET_TO_METERS, now_ms
+
+transform_mh: Any = _transform_mh  # Any: every frame here carries CALL, results are subscripted
 
 # --- @-frame layout constants (see ble_protocol.py header/footer comment) ---
 FRAME_PREFIX = 0x40  # '@'
@@ -378,12 +380,14 @@ MH_DUMP_DICT: dict[str, Any] = {
 MH_PP_UNPARSEABLE = "R99,99;"
 
 # GW coercion: (wire value, expected coerced int).
-MH_GW_VECTORS: tuple[tuple[Any, int], ...] = (
-    (0, 0),
+# Neighbour-matrix GW (firmware 4.41a, decision D1): only `1` is a claim; `0`
+# never clears a stored 1, so it maps to None.
+MH_GW_VECTORS: tuple[tuple[Any, int | None], ...] = (
+    (0, None),
     (1, 1),
     (True, 1),
     ("1", 1),
-    ("0", 0),
+    ("0", None),
 )
 
 MH_NONNUMERIC = "not-a-number"
@@ -1610,8 +1614,8 @@ def _test_mh_transform(results: list[tuple[str, bool]]) -> None:
         coerced = transform_mh(gw_dict)["gw"]
         _check(
             results,
-            f"MH gw coercion: {wire_value!r} -> {expected} (int, not bool)",
-            coerced == expected and isinstance(coerced, int) and not isinstance(coerced, bool),
+            f"MH gw coercion: {wire_value!r} -> {expected} (int or None, not bool)",
+            coerced == expected and not isinstance(coerced, bool),
         )
 
     # Non-numeric NCNT/PL/DIST must become None, never raise.
@@ -1681,37 +1685,32 @@ def _test_mh_sentinel_coercion(results: list[tuple[str, bool]]) -> None:
         zero_hey_chain is not None and zero_hey_chain["origin_ncnt"] == 0,
     )
 
-    # Contrast: GW: 0 is unchanged by this change (already covered by the GW
-    # coercion vectors in _test_mh_transform, MH_GW_VECTORS' (0, 0) case) —
-    # the new rules are field-specific (DIST negativity, NCNT-only zero),
-    # never a blanket falsy filter across the whole register.
+    # Contrast: GW: 0 is "no claim" (None) since D1, covered by the GW vectors.
     gw_zero_dict: dict[str, Any] = {**MH_ORIGIN_DIRECT_DICT, "GW": 0}
     _check(
         results,
-        "MH GW: 0 still yields gw == 0 (contrast: not swept up by the sentinel rules)",
-        transform_mh(gw_zero_dict)["gw"] == 0,
+        "MH GW: 0 yields gw None (never clears a stored 1)",
+        transform_mh(gw_zero_dict)["gw"] is None,
     )
 
 
 def _test_mh_plt_gate(results: list[tuple[str, bool]]) -> None:
-    """F1: `gw` is derived only from a HEY frame's `PLT` (`_MH_PAYLOAD_TYPE_HEY`
-    == 0x40); `mh_origin` stays ungated regardless of payload type. See
-    `transform_mh`'s docstring and `_coerce_mh_payload_type`.
+    """D1: `gw` is the neighbour-matrix flag describing CALL; `PLT` no longer
+    gates it. `mh_origin` stays ungated. See `mh_register`'s module docstring.
     """
-    # PLT=HEY, GW=0: a real "not a gateway" and must NOT become None.
+    # PLT=HEY, GW=0: no claim, so None (never overwrites a stored 1).
     not_gw_dict: dict[str, Any] = {**MH_ORIGIN_DIRECT_DICT, "GW": 0}
     _check(
         results,
-        "MH PLT=HEY, GW=0: gw stays int 0, not coerced to None",
-        transform_mh(not_gw_dict)["gw"] == 0,
+        "MH PLT=HEY, GW=0: gw None",
+        transform_mh(not_gw_dict)["gw"] is None,
     )
 
-    # PLT=MSG (not HEY), GW=0: gw must gate to None even though GW itself
-    # coerces cleanly — the destination path is unrelated on this frame type.
-    # mh_origin must stay ungated: SRC is set unconditionally on every frame.
-    non_hey_dict: dict[str, Any] = {**MH_ORIGIN_DIRECT_DICT, "PLT": MH_PLT_MSG, "GW": 0}
+    # PLT=MSG (not HEY), GW=1: the flag is not gated on payload type any more.
+    # mh_origin stays ungated.
+    non_hey_dict: dict[str, Any] = {**MH_ORIGIN_DIRECT_DICT, "PLT": MH_PLT_MSG, "GW": 1}
     non_hey = transform_mh(non_hey_dict)
-    _check(results, "MH PLT=MSG (not HEY): gw gates to None", non_hey["gw"] is None)
+    _check(results, "MH PLT=MSG (not HEY): gw 1 passes", non_hey["gw"] == 1)
     _check(
         results,
         "MH PLT=MSG (not HEY): mh_origin stays ungated",
@@ -1722,8 +1721,8 @@ def _test_mh_plt_gate(results: list[tuple[str, bool]]) -> None:
     no_plt_dict: dict[str, Any] = {k: v for k, v in MH_ORIGIN_DIRECT_DICT.items() if k != "PLT"}
     _check(
         results,
-        "MH PLT absent: gw gates to None (fail closed)",
-        transform_mh(no_plt_dict)["gw"] is None,
+        "MH PLT absent: gw still derived from GW",
+        transform_mh(no_plt_dict)["gw"] == MH_GW,
     )
 
     # A HEY whose PP was dropped by the firmware's 244-char size budget: PP

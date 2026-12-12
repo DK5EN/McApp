@@ -18,6 +18,9 @@ from typing import Any
 
 from .applink_service import ApplinkService
 
+# New modular imports
+from .backpressure import RecentOutbound
+
 # BLE client abstraction - supports local, remote, and disabled modes
 from .ble_client import BLEMode, ConnectionState
 from .ble_client_remote import register_replay_active, set_wire_log
@@ -39,8 +42,7 @@ from .config_loader import (
     Config,
     hours_to_dd_hhmm,
 )
-
-# New modular imports
+from .inbound_gate import gate_inbound, send_failed_event
 from .logging_setup import get_logger, setup_logging
 from .logging_setup import has_console as check_console
 from .meteo import is_valid_position
@@ -53,6 +55,7 @@ from .runtime_state import RUNTIME_PATH
 from .runtime_state import (
     save_runtime_state as save_runtime_state,  # noqa: PLC0414 - explicit re-export for mypy
 )
+from .secret_redact import redact_command_text, redact_frame_text, redact_outbound_text
 from .suppression import get_suppression_reason, should_suppress_outbound
 from .system_converge import converge_watchdog
 from .udp_handler import UDPHandler
@@ -373,6 +376,8 @@ def _log_missing_registers_despammed(
     )
 
 
+_redact_rm1 = redact_outbound_text  # log lines + send_failed: RM1 tag and secret commands
+
 block_list = [
     "response",
     "OE0XXX-99",
@@ -390,6 +395,7 @@ class MessageRouter:
         self._protocols: dict[str, Any] = {}
         self.storage_handler: SQLiteStorage | None = message_storage_handler
         self.my_callsign: str | None = None
+        self.recent_outbound = RecentOutbound()  # originals behind a node NOT SENT nack
         self.validator: MessageValidator | None = None
         self._logger = get_logger(f"{__name__}.MessageRouter")
         self.cached_gps: dict[str, float] | None = None
@@ -653,7 +659,8 @@ class MessageRouter:
 
     async def publish(self, source: str, message_type: str, data: dict[str, Any]) -> None:
         """Publish message from one protocol to all subscribers"""
-        # Add routing metadata
+        if await gate_inbound(self, source, message_type, data):
+            return
         routed_message: dict[str, Any] = {
             "source": source,
             "type": message_type,
@@ -699,7 +706,8 @@ class MessageRouter:
         **_kwargs: Any,
     ) -> None:
         """Route commands to appropriate protocol handlers"""
-        self._logger.debug("Routing command '%s'", command)
+        safe_command = redact_command_text(command)  # --webpwd/--passwd/--btcode never in clear
+        self._logger.debug("Routing command '%s'", safe_command)
 
         try:
             # Smart initial payload (paginated)
@@ -765,23 +773,27 @@ class MessageRouter:
                 await self._handle_device_a0_command(command)
 
             else:
-                self._logger.warning("Unknown command '%s'", command)
+                self._logger.warning("Unknown command '%s'", safe_command)
                 if websocket:
                     error_msg = {
                         "src_type": "system",
                         "type": "error",
-                        "msg": f"Unknown command: {command}",
+                        "msg": f"Unknown command: {safe_command}",
                         "timestamp": now_ms(),
                     }
                     await self.publish("router", "websocket_message", error_msg)
 
         except Exception as e:
-            self._logger.warning("Failed to route command '%s': %s", command, e, exc_info=True)
+            safe_error = redact_command_text(str(e))
+            traceback_ok = safe_command == command  # a traceback would echo the secret
+            self._logger.warning(
+                "Failed to route command '%s': %s", safe_command, safe_error, exc_info=traceback_ok
+            )
             if websocket:
                 error_msg = {
                     "src_type": "system",
                     "type": "error",
-                    "msg": f"Command failed: {command} - {e!s}",
+                    "msg": f"Command failed: {safe_command} - {safe_error}",
                     "timestamp": now_ms(),
                 }
                 await self.publish("router", "websocket_message", error_msg)
@@ -2075,7 +2087,7 @@ class MessageRouter:
         # in place (`_send_via_udp` strips `src_type`) — `capture()` also
         # deep-copies, but taking the snapshot here keeps the envelope
         # independent of what a given transport happens to pop/add.
-        monitor_frame = dict(normalized_data)
+        monitor_frame = redact_frame_text(normalized_data)
         monitor_frame.setdefault("type", "msg")
 
         suppress_result, reason = self._should_suppress_outbound(normalized_data)
@@ -2098,6 +2110,7 @@ class MessageRouter:
             await self._capture_tx(monitor_frame, "suppressed", "self_message")
             return
 
+        self.recent_outbound.add(normalized_data)
         failure_reason = await send(normalized_data)
         if failure_reason is None:
             await self._capture_tx(monitor_frame, "sent", None)
@@ -2191,18 +2204,7 @@ class MessageRouter:
         the message content and the webapp correlates by (src, dst, msg), the
         same matching it already uses for the echoed frame.
         """
-        await self.publish(
-            "system",
-            "msg_status",
-            {
-                "send_failed": True,
-                "src": normalized_data.get("src"),
-                "dst": normalized_data.get("dst"),
-                "msg": _redact_rm1(normalized_data.get("msg")),
-                "reason": reason,
-                "timestamp": now_ms(),
-            },
-        )
+        await self.publish("system", "msg_status", send_failed_event(normalized_data, reason))
 
     async def _ble_message_handler(self, routed_message: dict[str, Any]) -> None:
         """Handle BLE messages from WebSocket and route to BLE client"""
@@ -2341,6 +2343,7 @@ class MessageRouter:
 
     async def _route_to_command_handler(self, synthetic_message: dict[str, Any]) -> None:
         """Route synthetic message to CommandHandler"""
+        synthetic_message = redact_frame_text(synthetic_message)  # secret commands, copy
         self._logger.debug("Creating synthetic message: %s", synthetic_message)
 
         routed_message: dict[str, Any] = {
@@ -3060,18 +3063,6 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         internet_feed_service=internet_feed_service,
         telemetry_fill_service=telemetry_fill_service,
     )
-
-
-def _redact_rm1(msg: Any) -> Any:
-    """Drop the trailing HMAC tag from an RM1 frame before it is logged or broadcast.
-
-    Node Admin frames are signed commands: the tag of a frame that may never
-    have gone on air must not leak into the journal or the `send_failed` SSE
-    event (a collected valid frame could be replayed). Anything else passes through.
-    """
-    if isinstance(msg, str) and msg.startswith("RM1 ") and " " in msg[4:]:
-        return msg.rsplit(" ", 1)[0]
-    return msg
 
 
 def _ble_connected(ble_client: Any) -> bool:

@@ -19,11 +19,8 @@ This is an ADDITIVE change, and the distinction is the whole point of it:
     migration-v22 bug (see migrations.py's `current_version < 22` block:
     rssi/snr once stored keyed by the wrong station).
 
-`gw` is derived from the beacon's destination path ("HG" vs "H"), which the
-ORIGINATOR sets and relays never modify — it describes SRC, never CALL. A `0`
-is an authoritative "not a gateway" and correctly overwrites a stored `1`;
-`gw` absent (None) — the `--mheard` table-dump schema, which carries no
-SRC/GW at all — leaves a previously-stored value untouched (COALESCE).
+`gw` (firmware 4.41a `GW`, decision D1) describes CALL, never SRC: the SRC row gets
+`last_seen` only. CALL's `gw` is covered by `mh_ingest_tests.py`.
 
 Placement is load-bearing: the 'heard' upsert call in `store_message` MUST run
 before the `_store_mheard` throttle branch's early return, or it is silently
@@ -110,11 +107,12 @@ async def run_mheard_attribution_tests() -> bool:  # noqa: PLR0915 - flat list o
             results.append(
                 (
                     (
-                        "relayed beacon: SRC's row exists with gw=1 and a last_seen,"
-                        " and carries NO signal fields (rssi/snr/signal_ts/signal_via)"
+                        "relayed beacon: SRC's row exists with a last_seen and NO gw (the"
+                        " flag describes CALL), and carries NO signal fields"
+                        " (rssi/snr/signal_ts/signal_via)"
                     ),
                     origin_row is not None
-                    and origin_row.get("gw") == 1
+                    and origin_row.get("gw") != 1
                     and bool(origin_row.get("last_seen"))
                     and origin_row.get("rssi") is None
                     and origin_row.get("snr") is None
@@ -147,8 +145,8 @@ async def run_mheard_attribution_tests() -> bool:  # noqa: PLR0915 - flat list o
                 )
             )
 
-            # 3. gw=0 overwrites a previously-stored gw=1 for the same station
-            #    (authoritative per-beacon) — reuse origin_1 (gw=1 from case 1).
+            # 3. A frame carrying gw=1 never sets gw on SRC's row (gw describes
+            #    CALL, decision D1) but still advances SRC's last_seen.
             call_3 = "OE3GHI-1"
             msg_3 = _mheard_msg(
                 src=call_3,
@@ -156,21 +154,21 @@ async def run_mheard_attribution_tests() -> bool:  # noqa: PLR0915 - flat list o
                 rssi=-95,
                 snr=1.0,
                 mh_origin=origin_1,
-                gw=0,
+                gw=1,
             )
             await storage.store_message(msg_3, json.dumps(msg_3))
             origin_row_3 = await _station_row(origin_1)
             results.append(
                 (
-                    "gw=0 overwrites a previously-stored gw=1 for the same SRC station",
+                    "gw=1 on the frame never lands on SRC's row; SRC's last_seen advances",
                     origin_row_3 is not None
-                    and origin_row_3.get("gw") == 0
+                    and origin_row_3.get("gw") != 1
                     and origin_row_3.get("last_seen") == _BASE_TS + 3,
                 )
             )
 
-            # 4. gw absent (None) leaves a previously-stored gw intact (the
-            #    COALESCE path — the `--mheard` table-dump schema, no SRC/GW).
+            # 4. gw absent (the `--mheard` table-dump schema): SRC's last_seen
+            #    still advances and gw stays untouched.
             call_4 = "OE4JKL-1"
             msg_4 = _mheard_msg(
                 src=call_4,
@@ -184,9 +182,9 @@ async def run_mheard_attribution_tests() -> bool:  # noqa: PLR0915 - flat list o
             origin_row_4 = await _station_row(origin_1)
             results.append(
                 (
-                    "gw absent (None) leaves the previously-stored gw (0, from case 3) intact",
+                    "gw absent: SRC's gw stays unset and its last_seen advances",
                     origin_row_4 is not None
-                    and origin_row_4.get("gw") == 0
+                    and origin_row_4.get("gw") != 1
                     and origin_row_4.get("last_seen") == _BASE_TS + 4,
                 )
             )

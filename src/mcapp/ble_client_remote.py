@@ -12,7 +12,6 @@ import contextvars
 import json
 import logging
 import time
-from collections import Counter
 from collections.abc import Callable
 from http import HTTPStatus
 from typing import Any, cast
@@ -31,10 +30,12 @@ from .ble_client import (
 from .ble_client_applink import ApplinkClientMixin
 from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
+from .ble_undecodable import _drop_notification
 from .util import now_ms
 from .wire_log import WireLog
 
 logger = logging.getLogger(__name__)
+
 
 # True while `BLEClientRemote._replay_cached_registers` feeds ble_service's cached
 # registers through the notification path. A ContextVar rather than a payload
@@ -84,60 +85,11 @@ SSE_READ_TIMEOUT_S = 90.0
 # here since only its value "busy" is needed and it already equals this).
 ERROR_CODE_BUSY = "busy"
 
-# Cap on the hex excerpt logged for a dropped, undecodable notification (M1) —
-# enough to fingerprint a frame shape without flooding the log with an entire
-# register dump.
-_UNDECODABLE_EXCERPT_MAX_BYTES = 64
-
 # RX-01: how far behind ble_service's arrival time a frame's node_rx_ts_ms may
 # be before it's worth a DEBUG log — evidence of the firmware's 20-entry text
 # ring delivering a post-outage backlog in a burst, all stamped at the
 # reconnect second by arrival time but each carrying its own true node clock.
 _BACKLOG_LOG_THRESHOLD_MS = 5000
-
-# Module-level tally of dropped, undecodable BLE notifications, keyed by a
-# short human-readable reason string (e.g. "binary decode raised ValueError",
-# "unrecognized format 'raw'"). Never published, never blocks anything — it
-# exists purely so a field diagnosis ("are we silently dropping traffic?")
-# doesn't require re-adding logging first. Read via
-# `ble_client_remote.undecodable_notification_counts`.
-undecodable_notification_counts: Counter[str] = Counter()
-
-
-def _payload_excerpt(notification: dict[str, Any]) -> str:
-    """Best-effort hex excerpt of a notification's raw payload, capped at
-    _UNDECODABLE_EXCERPT_MAX_BYTES, for the one-warning-per-drop log line."""
-    raw_hex = notification.get("raw_hex")
-    if isinstance(raw_hex, str) and raw_hex:
-        return raw_hex[: _UNDECODABLE_EXCERPT_MAX_BYTES * 2]
-    raw_b64 = notification.get("raw_base64")
-    if isinstance(raw_b64, str) and raw_b64:
-        try:
-            raw_bytes = base64.b64decode(raw_b64)
-        except Exception:
-            return raw_b64[:_UNDECODABLE_EXCERPT_MAX_BYTES]
-        return raw_bytes[:_UNDECODABLE_EXCERPT_MAX_BYTES].hex()
-    return "<no payload>"
-
-
-def _drop_notification(reason: str, notification: dict[str, Any]) -> None:
-    """Record an undecodable BLE notification that must NOT be published on
-    "ble_notification" (M1): a notification neither JSON-dispatched nor
-    binary-decoded used to fall through to a raw-passthrough dict with no
-    `type`/`src`/`msg`, which every downstream filter waved through as a
-    sender-less, text-less chat row. Every drop path in
-    `_transform_notification` funnels through here instead: one WARNING (with
-    the format, the reason, and a capped hex excerpt) plus a bump of
-    `undecodable_notification_counts`, so field diagnosis stays possible
-    without the junk row.
-    """
-    undecodable_notification_counts[reason] += 1
-    logger.warning(
-        "Dropping undecodable BLE notification (format=%s, reason=%s): %s",
-        notification.get("format", "?"),
-        reason,
-        _payload_excerpt(notification),
-    )
 
 
 class BLEServiceError(RuntimeError):
@@ -950,8 +902,10 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         kept as-is — overwriting it with ble_service's arrival time is exactly
         what stamped a post-outage backlog burst with the reconnect second
         instead of each message's real time. Only the fallback case (no
-        trailer: ACK/MH/generic_ble frames, or a data frame whose trailer
-        failed the range check) still uses arrival time.
+        trailer: ACK/generic_ble frames, or a data frame whose trailer
+        failed the range check) still uses arrival time. MH is the exception:
+        `transform_mh` already stamped its own AGE-based observation time off
+        the notification's arrival (the node replays a 12 h list on connect).
         """
         arrival_ms = notification.get("timestamp", now_ms())
         node_rx_ts_ms = output.get("node_rx_ts_ms")
@@ -965,7 +919,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                     arrival_ms,
                     output.get("msg_id"),
                 )
-        else:
+        elif output.get("transformer") != "mh":
             output["timestamp"] = arrival_ms
         if output.get("transformer") not in ("generic_ble", "mh"):
             output["src_type"] = "ble_remote"
@@ -1019,9 +973,11 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             logger.debug("BLE JSON TYP=%s: %s", typ, parsed)
         else:
             logger.info("BLE JSON TYP=%s: %s", typ, parsed)
-        output = dispatcher(parsed, own_call)
+        output = dispatcher(parsed, own_call, arrival_ms=notification.get("timestamp"))
         if output:
             return self._finalize_transformed_output(output, notification)
+        if typ == "MH":  # no CALL: transform_mh already logged it at DEBUG
+            return None
         _drop_notification(f"dispatcher returned None for unknown TYP {typ!r}", notification)
         return None
 
@@ -1045,7 +1001,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             decoded = decode_binary_message(raw_bytes)
         except Exception as e:
             return None, f"decode_binary_message raised {type(e).__name__}"
-        if decoded is None:
+        if decoded is None and not raw_bytes.startswith(b"@@"):
             return None, "decode_binary_message returned None"
         return decoded, None
 
@@ -1055,7 +1011,8 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         """The `format == "binary"` arm of `_transform_notification`."""
         decoded, drop_reason = self._decode_binary_frame(notification.get("raw_base64"))
         if decoded is None:
-            _drop_notification(drop_reason or "binary decode failed", notification)
+            if drop_reason is not None:
+                _drop_notification(drop_reason, notification)
             return None
 
         pt = decoded.get("payload_type", 0)

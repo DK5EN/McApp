@@ -40,6 +40,7 @@ from typing import Any
 
 from .config_loader import StallsConfig
 from .logging_setup import get_logger
+from .stall_redact import redact as redact  # noqa: PLC0414 - explicit re-export for mypy
 from .storage.constants import db_read, db_write
 from .util import now_ms
 
@@ -126,43 +127,6 @@ _STACK_PATH_RE = re.compile(r'File "[^"]*?[\\/]((?:src[\\/]mcapp|ble_service[\\/
 
 def _trim_stack_paths(text: str) -> str:
     return _STACK_PATH_RE.sub(lambda m: f'File "{m.group(1)}"', text)
-
-
-# Redaction: exact key names (case-insensitive) plus a substring rule for the
-# many api-key spellings and any `*password*` key (the QRZ credentials PUT).
-# "auth" and "authorization" are both listed because real payloads use both
-# ("Authorization" headers, push subscriptions' "auth" secret) and neither is
-# a substring of the other.
-_REDACT_EXACT_KEYS = frozenset(
-    {"endpoint", "keys", "p256dh", "auth", "authorization", "api_key", "x-api-key", "token"}
-)
-_REDACTED = "[redacted]"
-
-
-def _is_sensitive_key(key: str) -> bool:
-    lowered = key.lower()
-    return (
-        lowered in _REDACT_EXACT_KEYS
-        or "api_key" in lowered
-        or "apikey" in lowered
-        or "password" in lowered
-    )
-
-
-def redact(obj: Any) -> Any:
-    """Recursively replace the VALUES of sensitive keys in a dict/list
-    structure with "[redacted]". Pure — never mutates `obj`. Non-dict/list
-    leaves (including anything that can't be JSON-serialised) pass through
-    unchanged; serialisation, if any, is the caller's job.
-    """
-    if isinstance(obj, dict):
-        return {
-            key: (_REDACTED if isinstance(key, str) and _is_sensitive_key(key) else redact(value))
-            for key, value in obj.items()
-        }
-    if isinstance(obj, list):
-        return [redact(item) for item in obj]
-    return obj
 
 
 def _str_or_none(value: Any, max_len: int = 4096) -> str | None:

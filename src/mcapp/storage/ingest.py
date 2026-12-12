@@ -976,6 +976,7 @@ class IngestMixin(StorageBase):
                        hw_id = COALESCE(excluded.hw_id, station_positions.hw_id),
                        lora_mod = COALESCE(excluded.lora_mod, station_positions.lora_mod),
                        mesh = COALESCE(excluded.mesh, station_positions.mesh)
+                   WHERE excluded.signal_ts >= COALESCE(station_positions.signal_ts, 0)
                 """,
                 (
                     callsign,
@@ -1067,35 +1068,13 @@ class IngestMixin(StorageBase):
             )
 
         elif update_type == "heard":
-            # MHeard originator (SRC): the ORIGINATING station of a relayed HEY
-            # beacon, as opposed to CALL — the last hop, whose transmission we
-            # actually measured and whose row `_ingest_signal`'s 'signal' branch
-            # writes rssi/snr/signal_via/signal_ts onto (unchanged, above). Upstream
-            # measured that on a typical site two thirds of HEY observations are
-            # relayed, so SRC != CALL is the common case: this station is alive and
-            # reachable via the mesh, but WE did not hear its transmission, so it
-            # gets no radio-quality columns at all.
-            #
-            # `hw_id`/`lora_mod`/`mesh` are deliberately excluded even though the
-            # 'signal' branch writes them: those three describe the transmission we
-            # heard, which came from CALL, not SRC. Writing them onto the
-            # originator's row would be a fresh instance of the exact bug migration
-            # v22 fixed (see migrations.py's `current_version < 22` block) — a
-            # measurement of one station's link stored under a different station's
-            # callsign. Do not "simplify" this by merging it into the 'signal'
-            # branch or rekeying the signal write onto SRC.
-            #
-            # `gw` is the MH `GW` flag, derived from the beacon's destination path
-            # ("HG" vs "H"), which the ORIGINATOR sets and relays never modify — it
-            # describes SRC, never CALL. But that destination path exists only on a
-            # HEY (`PLT == '@'`); on any other payload type it is unrelated to
-            # anything the frame carries, so `transform_mh` now emits `gw = None`
-            # for every non-HEY frame instead of a meaningless `0`. COALESCE means
-            # a `0` is still an authoritative "not a gateway" and correctly
-            # overwrites a previously-known 1 — but only when it actually came off
-            # a HEY; `gw` absent (None) leaves the stored value untouched, which is
-            # now the case for every non-HEY frame, not only for a frame that omits
-            # the key entirely.
+            # Signal-free liveness upsert, two callers (both before `_store_mheard`'s
+            # early return): SRC (`mh_origin`, the originator of a relayed HEY; inert
+            # on current firmware) gets `last_seen` only; CALL gets `gw` too, because
+            # the 4.41a `GW` flag describes CALL (decision D1). SRC must never get
+            # `hw_id`/`lora_mod`/`mesh` or the signal columns: they measure CALL's
+            # transmission (migration v22). `gw` None leaves a stored value alone, so
+            # neither `GW=0` nor an absent `GW` ever clears a stored 1.
             await self._mutate(
                 """INSERT INTO station_positions (callsign, gw, last_seen)
                    VALUES (?, ?, ?)
@@ -1201,6 +1180,8 @@ class IngestMixin(StorageBase):
             is_own_echo = (
                 bool(self._own_callsign) and callsign.strip().upper() == self._own_callsign
             )
+            if is_mheard and await self._is_mh_replay(callsign, timestamp, message):
+                return is_mheard
             if not is_own_echo:
                 await self._mutate(
                     "INSERT INTO signal_log (callsign, timestamp, rssi, snr, source)"
@@ -1218,6 +1199,21 @@ class IngestMixin(StorageBase):
                 )
 
         return is_mheard
+
+    async def _is_mh_replay(self, callsign: str, ts: int, message: dict[str, Any]) -> bool:
+        """An MH reading the node replays from its heard list (every connect).
+
+        Older than the stored reading, or AGE > 0 and within the minute AGE rounds
+        to: the same reception, already in signal_log and its bucket.
+        """
+        rows = await self._query(
+            "SELECT signal_ts FROM station_positions WHERE callsign = ?", (callsign,)
+        )
+        stored = rows[0]["signal_ts"] if rows else None
+        if not isinstance(stored, int):
+            return False
+        age = message.get("mh_age")
+        return ts < stored or (isinstance(age, int) and age > 0 and ts <= stored + 60_000)
 
     async def clear_own_signal(self, callsign: str) -> int:
         """One-shot, idempotent cleanup of a poisoned own-station signal reading.
@@ -2051,7 +2047,7 @@ class IngestMixin(StorageBase):
         no INSERT needed), False if no existing row was found (caller should INSERT).
         """
         existing = await self._query(
-            "SELECT id FROM messages"
+            "SELECT id, timestamp FROM messages"
             " WHERE src = ? AND src_type = 'ble'"
             " AND type = 'pos' AND msg_id IS NULL"
             " AND timestamp > ?"
@@ -2060,10 +2056,14 @@ class IngestMixin(StorageBase):
         )
         if not existing:
             return False
-        await self._mutate(
-            "UPDATE messages SET rssi = ?, snr = ?, timestamp = ?, raw_json = ? WHERE id = ?",
-            (rssi, snr, timestamp, raw, existing[0]["id"]),
-        )
+        # A replayed older reading never overwrites the newer row; a frame
+        # without the detail slot (no RSSI/SNR) never nulls what is stored.
+        if timestamp >= existing[0]["timestamp"]:
+            await self._mutate(
+                "UPDATE messages SET rssi = COALESCE(?, rssi), snr = COALESCE(?, snr),"
+                " timestamp = ?, raw_json = ? WHERE id = ?",
+                (rssi, snr, timestamp, raw, existing[0]["id"]),
+            )
         return True
 
     async def _insert_message_row(self, params: tuple[Any, ...], msg_id: Any, dst: str) -> None:
@@ -2581,26 +2581,17 @@ class IngestMixin(StorageBase):
         if is_position:
             await self._store_position(callsign, message, raw, relay_via)
 
-        # MHeard originator (SRC) attribution — additive to _ingest_signal above,
-        # never a replacement for it: CALL (the last hop, `callsign`) keeps its
-        # rssi/snr/signal_via via the 'signal' branch; SRC (`mh_origin`) gets only
-        # a signal-free 'heard' upsert (liveness + gw). Guarded on `is_mheard` so a
-        # UDP `pos` frame that happens to carry an `mh_origin` key can never reach
-        # this. Fires unconditionally on presence, including mh_origin == callsign
-        # (the direct-beacon case) — that is how `gw` gets recorded when we hear a
-        # station directly, not a special case to skip.
-        #
-        # MUST run before the `_store_mheard` throttle-early-return immediately
-        # below: `_store_mheard` returns True on a throttle hit and the caller
-        # (`if is_mheard and await self._store_mheard(...): return`) exits
-        # `store_message` entirely on that same line. Code placed after that
-        # return is silently skipped for every throttled MHeard frame — under
-        # real traffic, most of them (see CLAUDE.md's "Link Check" and "Gateway
-        # Uptime" gotchas for two prior instances of exactly this trap).
+        # MHeard hooks, additive to _ingest_signal above and MUST run before the
+        # `_store_mheard` throttle early-return below (code after it is skipped for
+        # every throttled frame; see CLAUDE.md's "Link Check" / "Gateway Uptime"):
+        # CALL's `GW=1` flag (decision D1; reaches us on frames without RSSI too), and
+        # SRC's (`mh_origin`) signal-free liveness row, which never gets `gw`.
         if is_mheard:
+            if message.get("gw") == 1:
+                await self._upsert_station_position(callsign, message, "heard")
             mh_origin = message.get("mh_origin")
             if mh_origin:
-                await self._upsert_station_position(mh_origin, message, "heard")
+                await self._upsert_station_position(mh_origin, {"timestamp": timestamp}, "heard")
 
         # --- LEGACY: Write to messages table (dual-write) ---
         if is_mheard and await self._store_mheard(src, rssi, snr, timestamp, raw):
