@@ -62,6 +62,12 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
   18 confirmed (verdict doc/plans/phone-interface-review-verdict.md), fixed in MCProxy 70fcbd9 + webapp fbf7eeb
   (advisor rework 1 item fixed by the orchestrator); gate PASS, e2e 13/13. Firmware report on the Desktop:
   firmware-issue-txfreq-float.md.
-- Next: dev release (both repos), deploy to mcapp.local, read-only bench (queries only; any setter needs the
-  operator's go per setting).
+- Released and deployed 2026-12-12: v2.1.31-dev.1 (slot-1), then v2.1.31-dev.2 (slot-0, 09:07) with a bench fix:
+  ble_service's post-connect burst now also sends `--applink` (864b52d); before, the AL register never arrived after an
+  auto-connect, reconnect or App Link connect. Read-only bench on DK5EN-98 (App Link, fw 4.41a, Heltec V3): no
+  warnings, NRestarts 0, live MH rows seconds old, none in the future, replay on connect wrote no rows; SSE burst
+  carries AL (ON 1, PW 1, SES 1), BPIN 0 / WSPWD "" (unset); Node Admin page in Chrome shows all six sections with
+  real values, no secret in clear. IS2 absent: correct, the Heltec V3 has no charge controller. No setter was sent.
+- Campaign complete. Open: soak, then production when the operator decides; backlog B30; firmware reports on the
+  Desktop (WiFi TX power, `--txfreq` float).
 - WiFi TX power firmware findings: issue report on the operator's Desktop (firmware-issue-wifi-txpower.md), no fix here.
