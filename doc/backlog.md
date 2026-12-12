@@ -247,3 +247,13 @@ The main gap is fixed (2026-12-11, W8): ble_service runs `set_time()` once after
 - An explicit Disconnect (`/api/ble/disconnect`) does not cancel a running sync; it then writes the `0x20` frame to a dead link (`write` returns False). Fix: `cancel_clock_sync()` before `disconnect()` once `ble_service/src/main.py` has room (size-pinned).
 - The hourly DST watcher (`ble_session.py` `_dst_check_loop`) calls `set_time()` outside the lock (only on a DST change; file size-pinned).
 - mcapp's legacy `connect BLE` path still sends `--settime` about 1 s after hello, so that path syncs twice back to back (safe behind the lock; can repeat a `--nodeset` probe). Drop it once nothing uses that path.
+
+## B30 — phone interface campaign follow-ups (2026-12-12)
+
+The phone interface gap campaign (plan `doc/plans/2026-12-12_0000-phone-interface-gap-plan.md`) left these open, all low impact:
+
+- MH `HM` (hops) and `ROLE` are live only (decision D3); storing them per station needs a migration.
+- The mc-chat mock knows neither the `IS2`/`SN2`/`AL` registers nor the six new MH keys, so mc-chat parity tests do not cover them.
+- No check that a BLE frame ends with the `0x7E` end marker the spec describes.
+- Webapp: `NodePasswordControl` says "App Link password" also on boards without App Link (cosmetic); a tempswap tile is missing (no register key reads its state back).
+- Own-network fields (`--setownip` etc.) cannot be cleared from the GUI: the node ignores the bare command; how a clear looks needs a hardware check.
