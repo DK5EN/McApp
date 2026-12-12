@@ -53,7 +53,13 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
   stall PIN keys), webapp 78addbc (P4 cards). Two review rounds each; gate PASS, e2e layout 13/13. Not pushed.
 - Deferred to P6 docs: CLAUDE.md MHeard section (20 members, GW = neighbour matrix flag on CALL, AGE time),
   back-pressure + secret masking notes; tempswap tile skipped (no register key to read back).
-- Wave 3 next: P5, five new webapp cards (App Link card per D5 updates McApp's stored password in the same step;
-  battery/power + beeper; radio advanced + wind/UV/INA226; remote mgmt + firmware update owning BtAdvancedActions.vue,
-  drop --autoupdate off/auto; APRS-IS weather + store node). Section placement is an orchestrator edit.
+- Wave 3 (P5) done 2026-12-12: webapp 6d3f364, ten new cards in all six sections plus NodePasswordControl (D5 store
+  before re-read, "none" refused), secrets masked in confirms, no reveal on node secret inputs, empty-section note.
+  One advisor rework round (6 MUST, 6 SHOULD) plus a re-pass APPROVED; gate PASS, e2e layout 13/13. Not pushed.
+- Follow-ups (P6 backlog): NodePasswordControl wording says "App Link password" also on boards without App Link
+  (advisor SHOULD, cosmetic); tempswap tile; screenshot check covered ESP32 + RAK4631 fixtures via Playwright only.
+- Next: P6 = CLAUDE.md MHeard section rewrite (20 keys, GW = gateway flag on CALL, AGE time, 244-char trim) +
+  back-pressure/secret masking notes; backlog entries (mc-chat mock lacks new registers/MH keys, HM/ROLE persistence,
+  0x7E end-marker check, items above); campaign-end review fan-out over both diffs; dev release; deploy; read-only
+  bench (queries only; any setter needs the operator's go per setting).
 - WiFi TX power firmware findings: issue report on the operator's Desktop (firmware-issue-wifi-txpower.md), no fix here.
