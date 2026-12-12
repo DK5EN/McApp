@@ -58,8 +58,10 @@ Plan: `doc/plans/2026-12-11_1500-applink-transport-plan.md` (sections 3, 6, 7 ar
   One advisor rework round (6 MUST, 6 SHOULD) plus a re-pass APPROVED; gate PASS, e2e layout 13/13. Not pushed.
 - Follow-ups (P6 backlog): NodePasswordControl wording says "App Link password" also on boards without App Link
   (advisor SHOULD, cosmetic); tempswap tile; screenshot check covered ESP32 + RAK4631 fixtures via Playwright only.
-- Next: P6 = CLAUDE.md MHeard section rewrite (20 keys, GW = gateway flag on CALL, AGE time, 244-char trim) +
-  back-pressure/secret masking notes; backlog entries (mc-chat mock lacks new registers/MH keys, HM/ROLE persistence,
-  0x7E end-marker check, items above); campaign-end review fan-out over both diffs; dev release; deploy; read-only
-  bench (queries only; any setter needs the operator's go per setting).
+- P6 docs done 254cc68 (CLAUDE.md MHeard/back-pressure/secrets, backlog B30). Campaign-end review: 64 candidates,
+  18 confirmed (verdict doc/plans/phone-interface-review-verdict.md), fixed in MCProxy 70fcbd9 + webapp fbf7eeb
+  (advisor rework 1 item fixed by the orchestrator); gate PASS, e2e 13/13. Firmware report on the Desktop:
+  firmware-issue-txfreq-float.md.
+- Next: dev release (both repos), deploy to mcapp.local, read-only bench (queries only; any setter needs the
+  operator's go per setting).
 - WiFi TX power firmware findings: issue report on the operator's Desktop (firmware-issue-wifi-txpower.md), no fix here.
