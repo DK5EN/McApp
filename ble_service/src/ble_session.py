@@ -632,8 +632,7 @@ class BleSessionBase:
         """
         Query device registers NOT auto-sent on connection.
 
-        The device auto-sends: I+IS1, SN+SN1, G, SA, SE+S1, SW+S2, W, AN
-        This only queries: IO (GPIO status) and TM (telemetry config).
+        Auto-sent on connect: I+IS1, SN+SN1, G, SA, SE+S1, SW+S2, W, AN; queried here: IO, TM, AL.
 
         The same burst carries the one per-session setting McApp needs on
         the node: `ACK_ATTRIBUTION_COMMAND`, sent FIRST so that every ACK
@@ -648,6 +647,7 @@ class BleSessionBase:
             (ACK_ATTRIBUTION_COMMAND, REGISTER_QUERY_DELAY_S),  # session flag, see constant
             ("--io", REGISTER_QUERY_DELAY_S),  # TYP: IO (GPIO status)
             ("--tel", REGISTER_QUERY_DELAY_S),  # TYP: TM (telemetry config)
+            ("--applink", REGISTER_QUERY_DELAY_S),  # TYP: AL (App Link card; never pushed)
         ]
 
         for cmd, delay in commands:
