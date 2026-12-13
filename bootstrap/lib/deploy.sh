@@ -268,7 +268,6 @@ deploy_app() {
 
   # Deploy into target slot (pass the already-resolved remote version)
   deploy_release "$force" "$dev_mode" "$deploy_target" "$pin_tag" "$remote_version"
-  deploy_webapp "$force" "$deploy_target" "$pin_tag"
 
   # Guard: if target slot is still empty after deploy steps (e.g. version
   # unchanged and slot was never populated), stay on the current slot.
@@ -283,6 +282,8 @@ deploy_app() {
   setup_python_env "$deploy_target"
   migrate_config
   deploy_shell_aliases
+  # Replace the served webapp only now: uv sync above must have succeeded (D-02)
+  deploy_webapp "$force" "$deploy_target" "$pin_tag"
 
   # Read new version from deployed slot
   local new_version
@@ -294,8 +295,6 @@ deploy_app() {
 
   # Write slot metadata
   write_slot_meta "$DEPLOY_SLOT" "$new_version" "active"
-
-  # Swap current symlink to new slot
   swap_current_symlink "$DEPLOY_SLOT"
 
   # Store versions for service restart logging
@@ -438,17 +437,16 @@ download_and_install_release() {
     return 1
   fi
 
-  # Download and verify SHA256 checksum
-  if curl -fsSL -o "${tmp_dir}/${checksum_name}" "${release_url}/${checksum_name}" 2>/dev/null; then
-    log_info "  Verifying SHA256 checksum..."
-    if ! (cd "$tmp_dir" && sha256sum -c "$checksum_name" --quiet 2>/dev/null); then
-      log_error "  Checksum verification failed!"
-      rm -rf "$tmp_dir"
-      return 1
-    fi
-    log_ok "  Checksum verified"
+  # Fail closed: a missing checksum aborts (MCAPP_SKIP_CHECKSUM=1 opts out)
+  if [[ "${MCAPP_SKIP_CHECKSUM:-0}" == "1" ]]; then
+    log_warn "  MCAPP_SKIP_CHECKSUM=1, skipping verification"
+  elif ! { curl -fsSL --retry 3 -o "${tmp_dir}/${checksum_name}" "${release_url}/${checksum_name}" 2>/dev/null &&
+           (cd "$tmp_dir" && sha256sum -c "$checksum_name" --quiet 2>/dev/null); }; then
+    log_error "  Checksum missing or verification failed, refusing tarball"
+    rm -rf "$tmp_dir"
+    return 1
   else
-    log_warn "  No checksum file available, skipping verification"
+    log_ok "  Checksum verified"
   fi
 
   # Clean target slot directory (fresh extraction)

@@ -22,11 +22,11 @@ from .ble_protocol import (
     normalise_ack_callsign,
 )
 from .commands.parsing import strip_relay_path
+from .inbound_clamp import normalize_altitude_feet
 from .logging_setup import get_logger
 from .runtime_state import save_runtime_state
 from .text_decode import decode_and_filter, filter_unsafe, sanitize_outbound
 from .util import (
-    FEET_TO_METERS,
     now_ms,
     undouble_aprs_symbol_escapes,
     unescape_firmware_msg_body,
@@ -88,8 +88,7 @@ _UDP_MAX_WIRE_FRAME_BYTES = 159  # 160-byte snprintf buffer minus its NUL termin
 
 def _normalize_altitude_to_meters(message: dict[str, Any]) -> None:
     """Convert APRS altitude from feet to meters in-place."""
-    if message.get("alt"):
-        message["alt"] = round(message["alt"] * FEET_TO_METERS)
+    normalize_altitude_feet(message)
 
 
 # The APRS symbol normalizer has exactly ONE definition, in `util`, shared with the

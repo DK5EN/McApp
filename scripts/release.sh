@@ -22,6 +22,9 @@ readonly WEBAPP_DIR="$(cd "${PROJECT_DIR}/../webapp" && pwd)"
 readonly GITHUB_REPO="DK5EN/McApp"
 readonly WEBAPP_BRANCH="${WEBAPP_BRANCH:-development}"
 
+# shellcheck source=release_tags.sh
+source "${SCRIPT_DIR}/release_tags.sh"
+
 # Colors
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -97,24 +100,8 @@ on_failure() {
     fi
   fi
 
-  # Delete tags from both repos
-  if [[ -n "$_CLEANUP_TAG" ]]; then
-    for repo_dir in "$PROJECT_DIR" "$WEBAPP_DIR"; do
-      local repo_name
-      repo_name=$(basename "$repo_dir")
-
-      # Delete local tag
-      if git -C "$repo_dir" tag -l "$_CLEANUP_TAG" | grep -q .; then
-        git -C "$repo_dir" tag -d "$_CLEANUP_TAG" &>/dev/null
-        log_warn "  Deleted local tag ${_CLEANUP_TAG} in ${repo_name}"
-      fi
-      # Delete remote tag
-      if git -C "$repo_dir" ls-remote --tags origin "refs/tags/${_CLEANUP_TAG}" | grep -q .; then
-        git -C "$repo_dir" push origin --delete "$_CLEANUP_TAG" &>/dev/null 2>&1 || true
-        log_warn "  Deleted remote tag ${_CLEANUP_TAG} in ${repo_name}"
-      fi
-    done
-  fi
+  # Delete tags (remote only where this run pushed them; see release_tags.sh)
+  cleanup_release_tags
 
   # Restore both repos to development if we switched to main
   if [[ "$_CLEANUP_SWITCHED_MAIN" == true ]]; then
@@ -271,26 +258,6 @@ prompt_release_type() {
 read_pyproject_version() {
   grep -oE '^version = "([^"]+)"' "${PROJECT_DIR}/pyproject.toml" \
     | head -1 | sed 's/version = "//;s/"//'
-}
-
-# Dev: find the next -dev.N tag for the current version
-get_next_dev_tag() {
-  local current
-  current=$(read_pyproject_version)
-  local prefix="v${current}-dev"
-
-  # Find existing dev tags for this version
-  local highest=0
-  while IFS= read -r tag; do
-    [[ -z "$tag" ]] && continue
-    local num="${tag##*.}"
-    if [[ "$num" =~ ^[0-9]+$ ]] && (( num > highest )); then
-      highest=$num
-    fi
-  done < <(git -C "$PROJECT_DIR" tag -l "${prefix}.*")
-
-  local next=$((highest + 1))
-  echo "${prefix}.${next}"
 }
 
 # Find the previous production tag (e.g., v1.4.0)
@@ -501,63 +468,8 @@ merge_main_back() {
 }
 
 #──────────────────────────────────────────────────────────────────
-# TAGGING (both repos)
+# TAGGING (both repos): see release_tags.sh
 #──────────────────────────────────────────────────────────────────
-
-tag_both_repos() {
-  local version="$1"
-  local annotated="${2:-false}"
-
-  log_info "Tagging ${version} in both repos..."
-
-  for repo_dir in "$PROJECT_DIR" "$WEBAPP_DIR"; do
-    local repo_name
-    repo_name=$(basename "$repo_dir")
-
-    if [[ "$annotated" == true ]]; then
-      git -C "$repo_dir" tag -a "$version" -m "Release ${version}"
-    else
-      git -C "$repo_dir" tag "$version"
-    fi
-
-    log_info "  ${repo_name}: tagged ${version}"
-  done
-
-  _CLEANUP_TAG="$version"
-}
-
-# Dev: push the tag only (no branch merge involved).
-# Must run BEFORE `gh release create` — see upload_dev.
-push_tags_both_repos() {
-  local version="$1"
-
-  log_info "Pushing tags in both repos..."
-
-  for repo_dir in "$PROJECT_DIR" "$WEBAPP_DIR"; do
-    local repo_name
-    repo_name=$(basename "$repo_dir")
-
-    git -C "$repo_dir" push origin "$version"
-
-    log_info "  ${repo_name}: pushed ${version}"
-  done
-}
-
-push_main_and_tags() {
-  local version="$1"
-
-  log_info "Pushing main + tags in both repos..."
-
-  for repo_dir in "$PROJECT_DIR" "$WEBAPP_DIR"; do
-    local repo_name
-    repo_name=$(basename "$repo_dir")
-
-    git -C "$repo_dir" push origin main
-    git -C "$repo_dir" push origin "$version"
-
-    log_info "  ${repo_name}: pushed main + ${version}"
-  done
-}
 
 #──────────────────────────────────────────────────────────────────
 # POST-RELEASE PREP (production only)

@@ -530,8 +530,8 @@ async def case_c_monotone(record: Record) -> None:
         await env.svc.drain()
         verified_events = [p for p in env.bc_for(r["log_id"]) if p["state"] == "verified"]
         record(
-            "c3. BLE + UDP copies racing: one verified transition, one broadcast, one hwm raise",
-            len(verified_events) == 1 and raises_seen == [r["ctr"]],
+            "c3. BLE + UDP copies racing: one verified transition, one broadcast, hwm = ctr",
+            len(verified_events) == 1 and raises_seen == [] and await env.hwm() == r["ctr"],
         )
 
 
@@ -1750,7 +1750,7 @@ async def case_q_blockcall_q10(record: Record) -> None:
         await env.svc.drain()
         await env.reply(r["ctr"], "ok b=DL1ABC,+3", dst="DK5EN-98", src_call="DK5EN-98", bad=True)
         await settle()
-        await env.time.advance(10_000)
+        await env.time.advance(120_000)  # P-13: a bad-tag reply leaves the row in flight
         try:
             again = await env.send_after_cooldown("blockcall", "DL2XYZ")
         except ValueError:

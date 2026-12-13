@@ -28,6 +28,7 @@ import math
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from .inbound_clamp import FUTURE_SLACK_POSITION_S, is_future_unix
 from .logging_setup import get_logger
 from .util import is_callsign_blocked, now_ms
 
@@ -64,6 +65,8 @@ def _clean_position(raw: Any) -> dict[str, Any] | None:
     coords = _clean_coords(raw.get("lat"), raw.get("lon"))
     seen = raw.get("lastSeenUnix")
     if coords is None or isinstance(seen, bool) or not isinstance(seen, int):
+        return None
+    if is_future_unix(seen, FUTURE_SLACK_POSITION_S):
         return None
     flat, flon = coords
     out: dict[str, Any] = {

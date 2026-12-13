@@ -48,10 +48,12 @@ from bootstrap_version_check_tests import run_bootstrap_version_check_tests
 from caddy_config_tests import run_caddy_config_tests
 from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
+from deploy_order_tests import run_deploy_order_tests
 from health_probe_tests import run_health_probe_tests
 from register_types_tests import run_register_types_tests_async
 from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
+from release_tag_cleanup_tests import run_release_tag_cleanup_tests
 from slot_info_tests import run_slot_info_tests
 from system_converge_tests import run_system_converge_tests
 from transport_manager_r1_tests import run_transport_manager_r1_tests
@@ -86,6 +88,7 @@ from mcapp.frame_decode_tests import run_frame_decode_tests
 from mcapp.group_labels_tests import run_group_labels_tests
 from mcapp.hey_path_tests import run_hey_path_tests
 from mcapp.identity_tests import run_identity_tests
+from mcapp.inbound_clamp_tests import run_inbound_clamp_tests
 from mcapp.internet_feed_routes_tests import run_internet_feed_routes_tests
 from mcapp.internet_feed_tests import run_internet_feed_tests
 from mcapp.internet_feed_wiring_tests import run_internet_feed_wiring_tests
@@ -96,6 +99,7 @@ from mcapp.main import MessageRouter
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
 from mcapp.msg_core_tests import run_msg_core_tests
+from mcapp.node_admin_guard_tests import run_node_admin_guard_tests
 from mcapp.node_admin_observed_tests import run_node_admin_observed_tests
 from mcapp.node_admin_routes_tests import run_node_admin_routes_tests
 from mcapp.node_admin_service_tests import run_node_admin_service_tests
@@ -142,6 +146,7 @@ from mcapp.storage.origin_tests import run_origin_tests
 from mcapp.storage.query_tests import run_query_tests
 from mcapp.storage.read_cursor_tests import run_read_cursor_tests
 from mcapp.storage.relayed_signal_tests import run_relayed_signal_tests
+from mcapp.storage.signal_rollup_tests import run_signal_rollup_tests
 from mcapp.storage.signal_via_tests import run_signal_via_tests
 from mcapp.storage.store_notice_tests import run_store_notice_tests
 from mcapp.storage.suppression_tests import run_suppression_predicate_tests
@@ -472,6 +477,16 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"ble_client_retry: {'PASS' if ble_client_retry_ok else 'FAIL'}")
     linkcheck_guard_ok = await run_linkcheck_guard_tests()
     print(f"linkcheck_guard: {'PASS' if linkcheck_guard_ok else 'FAIL'}")
+    signal_rollup_ok = await run_signal_rollup_tests()
+    print(f"signal_rollup: {'PASS' if signal_rollup_ok else 'FAIL'}")
+    node_admin_guard_ok = await run_node_admin_guard_tests()
+    print(f"node_admin_guard: {'PASS' if node_admin_guard_ok else 'FAIL'}")
+    inbound_clamp_ok = run_inbound_clamp_tests()
+    print(f"inbound_clamp: {'PASS' if inbound_clamp_ok else 'FAIL'}")
+    deploy_order_ok = run_deploy_order_tests()
+    print(f"deploy_order: {'PASS' if deploy_order_ok else 'FAIL'}")
+    release_tag_cleanup_ok = run_release_tag_cleanup_tests()
+    print(f"release_tag_cleanup: {'PASS' if release_tag_cleanup_ok else 'FAIL'}")
     weblite_ok = run_weblite_tests()
     print(f"weblite: {'PASS' if weblite_ok else 'FAIL'}")
     timezone_ok = await run_timezone_tests()
@@ -691,6 +706,11 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and push_bounded_read_ok
         and ble_client_retry_ok
         and linkcheck_guard_ok
+        and signal_rollup_ok
+        and node_admin_guard_ok
+        and inbound_clamp_ok
+        and deploy_order_ok
+        and release_tag_cleanup_ok
         and blocklist_history_ok
         and ble_protocol_ok
         and ble_hydration_ok

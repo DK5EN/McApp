@@ -439,6 +439,7 @@ class QueryMixin(StorageBase):
         # naive datetime whose .timestamp() is interpreted as LOCAL time, shifting every
         # cutoff below by the local UTC offset (2h in CEST). That used to leave only a
         # ~2h/day sliver of 5-min buckets for the rollup. See doc/plans/charts-wrong.md §13.
+        await self.aggregate_hourly_buckets()  # roll up first: no caller can skip it
         now = datetime.now(UTC)
         cutoff_msg_ms = int((now - timedelta(hours=prune_hours)).timestamp() * 1000)
         cutoff_pos_ms = int((now - timedelta(hours=prune_hours_pos)).timestamp() * 1000)
@@ -497,11 +498,7 @@ class QueryMixin(StorageBase):
             "DELETE FROM signal_log WHERE timestamp < ?",
             (cutoff_pos_ms,),
         )
-        # signal_buckets: 5-min buckets = 8 days, 1-hour buckets = 365 days
-        await self._mutate(
-            "DELETE FROM signal_buckets WHERE bucket_size = ? AND bucket_ts < ?",
-            (BUCKET_SECONDS * 1000, cutoff_pos_ms),
-        )
+        # signal_buckets: 5-min buckets are rolled up and deleted above; 1-hour = 365 days
         cutoff_1h_ms = int((now - timedelta(days=LONG_RETENTION_DAYS)).timestamp() * 1000)
         await self._mutate(
             "DELETE FROM signal_buckets WHERE bucket_size = ? AND bucket_ts < ?",
@@ -580,7 +577,7 @@ class QueryMixin(StorageBase):
         and rolls them up into 1-hour buckets for long-term storage.
         """
         now_ts_ms = now_ms()
-        cutoff_ms = now_ts_ms - EIGHT_DAYS_MS
+        cutoff_ms = (now_ts_ms - EIGHT_DAYS_MS) // HOURLY_BUCKET_MS * HOURLY_BUCKET_MS
         bucket_5min_ms = BUCKET_SECONDS * 1000
 
         await self._mutate(

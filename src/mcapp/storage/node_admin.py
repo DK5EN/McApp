@@ -58,6 +58,20 @@ _LOG_COLUMNS = (
 )
 
 
+def _raise_hwm(conn: sqlite3.Connection, target: str, hwm: int, sync_at_ms: int | None) -> None:
+    """`last_hwm = MAX(last_hwm, hwm)` on an open write connection; stamps `last_sync_at`."""
+    conn.execute("INSERT OR IGNORE INTO node_admin_state (target_call) VALUES (?)", (target,))
+    conn.execute(
+        "UPDATE node_admin_state SET last_hwm = MAX(last_hwm, ?) WHERE target_call = ?",
+        (hwm, target),
+    )
+    if sync_at_ms is not None:
+        conn.execute(
+            "UPDATE node_admin_state SET last_sync_at = ? WHERE target_call = ?",
+            (sync_at_ms, target),
+        )
+
+
 class NodeAdminMixin(StorageBase):
     # ── keys ────────────────────────────────────────────────────────────────
 
@@ -236,8 +250,14 @@ class NodeAdminMixin(StorageBase):
 
         await asyncio.to_thread(_run)
 
-    async def apply_node_admin_reply(
-        self, log_id: int, reply_text: str, reply_at: int, result: str, verified: bool
+    async def apply_node_admin_reply(  # noqa: PLR0913, PLR0917 - one transaction, flat arguments
+        self,
+        log_id: int,
+        reply_text: str,
+        reply_at: int,
+        result: str,
+        verified: bool,
+        hwm: tuple[str, int, int | None] | None = None,
     ) -> bool:
         """Record a reply. A verified row is final: nothing overwrites it.
 
@@ -247,6 +267,11 @@ class NodeAdminMixin(StorageBase):
         changed: a second verified reply returns False, so the caller can act
         on the verification exactly once. Callers must act on the True of a
         `verified=True` call only; an unverified update also returns True.
+
+        `hwm = (target, mark, sync_at_ms)` is raised in the SAME transaction when the row
+        changed (P-18): a write failure between the two can no longer drop a verified reply
+        without its mark. `_mutate` returns a rowcount and `_query` never commits, so this
+        stays one explicit `db_write` block.
         """
 
         def _run() -> bool:
@@ -257,7 +282,10 @@ class NodeAdminMixin(StorageBase):
                     " WHERE id = ? AND verified IS NOT 1",
                     (reply_text, reply_at, result, 1 if verified else 0, log_id),
                 )
-                return cursor.rowcount > 0
+                changed = cursor.rowcount > 0
+                if changed and hwm is not None:
+                    _raise_hwm(conn, *hwm)
+                return changed
 
         return await asyncio.to_thread(_run)
 
@@ -286,18 +314,7 @@ class NodeAdminMixin(StorageBase):
 
         def _run() -> None:
             with db_write(self.db_path) as conn:
-                conn.execute(
-                    "INSERT OR IGNORE INTO node_admin_state (target_call) VALUES (?)", (target,)
-                )
-                conn.execute(
-                    "UPDATE node_admin_state SET last_hwm = MAX(last_hwm, ?) WHERE target_call = ?",
-                    (hwm, target),
-                )
-                if sync_at_ms is not None:
-                    conn.execute(
-                        "UPDATE node_admin_state SET last_sync_at = ? WHERE target_call = ?",
-                        (sync_at_ms, target),
-                    )
+                _raise_hwm(conn, target, hwm, sync_at_ms)
 
         await asyncio.to_thread(_run)
 

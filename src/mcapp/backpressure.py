@@ -112,6 +112,6 @@ class RecentOutbound:
         for sent_at, item_dst, msg in reversed(self._items):
             if sent_at < oldest or item_dst.upper() != dst.upper():
                 continue
-            if shown in (nack_text(msg), nack_text(_dm_escape(msg))):
+            if shown.rstrip() in (nack_text(msg).rstrip(), nack_text(_dm_escape(msg)).rstrip()):
                 return item_dst, msg
         return None
