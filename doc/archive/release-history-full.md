@@ -5,6 +5,64 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.32 (2026-12-13)
+
+**The node settings page is rebuilt on one pattern: every setting is one row, changed in place, and
+nothing takes effect before you confirm it.** Plus a blocklist entry that covers every SSID of a
+call, and a custom command box that shows what the node answers.
+
+> Update from the Update page as usual. No schema change (stays 47), `SYSTEM_EPOCH` stays at 10, no
+> re-sort of stored messages.
+
+### Highlights
+
+- **One row per setting, no "Set" buttons.** Each value is edited where it is shown and sent on
+  Enter or when you leave the field. Settings that can cut the link (radio, WiFi, gateway server,
+  PIN, time zone, remote management) ask first; Cancel sends nothing and restores the value.
+- **Fewer, clearer cards.** Radio is one card (frequency, bandwidth, SF and CR only editable with
+  country MAN), the Bluetooth PIN sits in Identity, WiFi and network credentials are one card,
+  on/off tiles live in the card they belong to, and one-off actions sit in one row at the bottom.
+- **Dropdowns where the firmware has a fixed set:** beacon interval (15 to 60 min, showing the node's
+  current value), gateway server (OE, DL, IT, HC, HB, SP, TT) and battery display (volts or percent).
+- **A bare blocklist entry blocks every SSID**: `DK5EN` now also blocks `DK5EN-98` and `DK5EN-14`.
+- **Custom Command shows the node's answer** under the box: text replies and the register data that
+  arrive within 10 s of the command.
+
+### Backend (MCProxy)
+
+- **Blocklist: a bare-call entry matches every SSID of that call**, for messages, push notifications,
+  positions and ctcping (push contract v12). NF0JN-13 is on the curated list (unlicensed callsign).
+- **Bluetooth scan works again after an App Link disconnect** (the scan used the App Link backend
+  and failed).
+- Dependencies refreshed (sse-starlette 3.7.3).
+
+### Frontend (webapp)
+
+- **Node Admin Bluetooth page on one row pattern** (see Highlights). Settings the node does not
+  report back show the last value sent, and only once the command was actually transmitted.
+  Without a connected node every row is read-only.
+- **Tiles sorted by name** in each card; "BME(P)280" is now "BME280". Relay noise and the MSS line
+  are gone; Track, GW No Pos and "GPS based Symbol switch" sit in the GPS card.
+- **Custom Command** turns a leading en dash or single dash into `--` (macOS replaces a typed `--`),
+  so the node no longer answers "wrong command".
+- **App Link panel** shows the connected node's IPv4 address and `*****` when a password is stored.
+- Dependencies refreshed.
+
+### Known gaps
+
+- **Short soak:** promoted about 15 minutes after the last dev build reached mcapp.local (operator
+  decision, 2026-12-13).
+- **Not sent to a node by the release tests:** the reworked controls were checked against a mocked
+  node and on the live page without transmitting.
+- **The node's full text output** (`--info` as on the serial console) is not available over
+  Bluetooth; it appears only in the DBG console on the Monitor page.
+- **Open:** the Boost tile is offered on boards that ignore the command.
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser); the service worker may
+  need a second reload.
+
 ## v2.1.31 (2026-12-12)
 
 **McApp now understands everything MeshCom firmware 4.41a reports, and the node settings page can

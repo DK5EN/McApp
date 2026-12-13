@@ -1,57 +1,44 @@
 # Release History
 
-## v2.1.32 (2026-12-13)
+## v2.1.33 (2026-12-13)
 
-**The node settings page is rebuilt on one pattern: every setting is one row, changed in place, and
-nothing takes effect before you confirm it.** Plus a blocklist entry that covers every SSID of a
-call, and a custom command box that shows what the node answers.
+**Signal strength now belongs to the station you actually heard.** When a message reaches your node
+over a relay, its RSSI and SNR describe the last relay's transmission, not the far-away sender.
+McApp now records it that way, and the position lists no longer fill up with stations that have no
+position.
 
-> Update from the Update page as usual. No schema change (stays 47), `SYSTEM_EPOCH` stays at 10, no
-> re-sort of stored messages.
+> Update from the Update page as usual. Schema 47 to 48 (cleans up stored signal data, see below),
+> `SYSTEM_EPOCH` stays at 10.
 
 ### Highlights
 
-- **One row per setting, no "Set" buttons.** Each value is edited where it is shown and sent on
-  Enter or when you leave the field. Settings that can cut the link (radio, WiFi, gateway server,
-  PIN, time zone, remote management) ask first; Cancel sends nothing and restores the value.
-- **Fewer, clearer cards.** Radio is one card (frequency, bandwidth, SF and CR only editable with
-  country MAN), the Bluetooth PIN sits in Identity, WiFi and network credentials are one card,
-  on/off tiles live in the card they belong to, and one-off actions sit in one row at the bottom.
-- **Dropdowns where the firmware has a fixed set:** beacon interval (15 to 60 min, showing the node's
-  current value), gateway server (OE, DL, IT, HC, HB, SP, TT) and battery display (volts or percent).
-- **A bare blocklist entry blocks every SSID**: `DK5EN` now also blocks `DK5EN-98` and `DK5EN-14`.
-- **Custom Command shows the node's answer** under the box: text replies and the register data that
-  arrive within 10 s of the command.
+- **RSSI/SNR of a relayed frame go to the last hop.** A chat message from a distant station that
+  came in over a relay no longer shows up as that station with the relay's signal.
+- **Position lists show only stations with a position.** The chat sidebar and the Positions page no
+  longer list stations at 0 / 0 that were only known from a relayed chat message.
+- **The message details say where the signal came from:** `Signal (via <last hop>)` when the frame
+  was relayed.
 
 ### Backend (MCProxy)
 
-- **Blocklist: a bare-call entry matches every SSID of that call**, for messages, push notifications,
-  positions and ctcping (push contract v12). NF0JN-13 is on the curated list (unlicensed callsign).
-- **Bluetooth scan works again after an App Link disconnect** (the scan used the App Link backend
-  and failed).
-- Dependencies refreshed (sse-starlette 3.7.3).
+- **Signal attribution follows the last hop** for the signal log and the station signal columns, as
+  the signal buckets already did. A relayed chat message no longer creates a station row for its
+  originator; an existing row keeps its last-seen time and hardware. A relayed position still puts
+  its coordinates on the originator.
+- **Schema 48 repairs stored data:** signal readings that were filed under the originator move to
+  the last hop, foreign signal values are cleared from station rows, and station rows left with no
+  data at all are removed.
 
 ### Frontend (webapp)
 
-- **Node Admin Bluetooth page on one row pattern** (see Highlights). Settings the node does not
-  report back show the last value sent, and only once the command was actually transmitted.
-  Without a connected node every row is read-only.
-- **Tiles sorted by name** in each card; "BME(P)280" is now "BME280". Relay noise and the MSS line
-  are gone; Track, GW No Pos and "GPS based Symbol switch" sit in the GPS card.
-- **Custom Command** turns a leading en dash or single dash into `--` (macOS replaces a typed `--`),
-  so the node no longer answers "wrong command".
-- **App Link panel** shows the connected node's IPv4 address and `*****` when a password is stored.
-- Dependencies refreshed.
+- **Live relayed frames are attributed the same way** as on the server, so the map and lists agree
+  before and after a reload.
+- **Chat and Positions lists require a position fix**; the message popover names the relay.
 
 ### Known gaps
 
-- **Short soak:** promoted about 15 minutes after the last dev build reached mcapp.local (operator
+- **Short soak:** promoted about 20 minutes after the dev build reached mcapp.local (operator
   decision, 2026-12-13).
-- **Not sent to a node by the release tests:** the reworked controls were checked against a mocked
-  node and on the live page without transmitting.
-- **The node's full text output** (`--info` as on the serial console) is not available over
-  Bluetooth; it appears only in the DBG console on the Monitor page.
-- **Open:** the Boost tile is offered on boards that ignore the command.
 
 ### Upgrade notes
 
@@ -62,6 +49,11 @@ call, and a custom command box that shows what the node answers.
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.1.32 (2026-12-13)
+
+- Node settings page rebuilt on one row per setting; a bare blocklist entry covers every SSID.
+- No schema change (47), `SYSTEM_EPOCH` 10.
 
 ### v2.1.31 (2026-12-12)
 
