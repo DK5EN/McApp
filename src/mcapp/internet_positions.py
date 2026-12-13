@@ -29,7 +29,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .logging_setup import get_logger
-from .util import now_ms
+from .util import is_callsign_blocked, now_ms
 
 logger = get_logger(__name__)
 
@@ -90,7 +90,7 @@ def _clean_position(raw: Any) -> dict[str, Any] | None:
 
 def _is_blocked(call: str, blocked: Collection[str]) -> bool:
     """Exact callsign or its base call (SSID stripped) is in the blocked set."""
-    return call in blocked or call.split("-", 1)[0] in blocked
+    return is_callsign_blocked(call, blocked)
 
 
 class InternetPositionCache:

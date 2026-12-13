@@ -5,6 +5,70 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.31 (2026-12-12)
+
+**McApp now understands everything MeshCom firmware 4.41a reports, and the node settings page can
+configure it.** Ten new setting cards, a correct heard list on 4.41a, clear feedback when the node's
+send queue is full, and node passwords that never appear in clear.
+
+> Update from the Update page as usual. No schema change (stays 47), `SYSTEM_EPOCH` stays at 10, no
+> re-sort of stored messages.
+
+### Highlights
+
+- **Node settings complete for firmware 4.41a.** Ten new cards: App Link with the node password, network
+  credentials, battery and power, beeper, advanced radio, wind/UV/INA226 sensors, remote management,
+  firmware update, APRS-IS weather and store node. Existing cards gained the new 4.41a values.
+- **The node clock is set after every connect.**
+  - Cause: only an old command path set the time, so connects from the dialog, auto-connect and
+    reconnects left the node clock unsynced (backlog B29).
+  - Now: one clock sync runs after every successful connect, over Bluetooth and App Link.
+- **"Not sent" from the node turns the message red.** When the node's send queue is full it reports
+  `NOT SENT`; McApp marks the matching message as failed instead of showing it as a chat line.
+- **Node passwords are never shown in clear.** The Bluetooth PIN and the web password appear as "set"
+  or "not set" only, and are masked in logs, the RF monitor and the debug console.
+- **Current dependencies** in the backend and the webapp.
+
+### Backend (MCProxy)
+
+- **Heard list for firmware 4.41a.** The time a station was heard comes from the node's age field,
+  never from the node's local clock. A gateway flag now marks the station on every frame.
+  - A heard list the node replays on connect never overwrites newer signal data.
+  - Older firmware without the age field is stamped with the arrival time.
+- **Queue notices (QRS, QRT, QTA, QRV) from the node are absorbed**, not shown as chat. A human writing
+  "QRT, 73" stays a normal message, because only the node's own exact text is matched.
+- **The register sweep after a connect also asks for the App Link state**, so the App Link card fills
+  after auto-connect and reconnect too (found on the bench with v2.1.31-dev.1).
+- **One register table** shared by McApp and the Bluetooth service decides which command answers with
+  which register.
+- Dependencies refreshed (flatbuffers 26.12).
+
+### Frontend (webapp)
+
+- **Node settings in six collapsible sections**, with refusal reasons when a value is out of range for
+  the board. Each board shows only the cards it supports; a section with none says so.
+- **Dangerous commands need a confirmation**, also when typed into the custom command box. Commands
+  that transmit or expose settings ask first.
+- **Changing the node password updates the stored App Link password** right after the node accepts it.
+- **Settings clear on disconnect** and when switching node or transport, so no stale values remain.
+- Dependencies refreshed.
+
+### Known gaps
+
+- **Short soak:** promoted about an hour after the dev build reached mcapp.local, not after
+  hours (operator decision, 2026-12-12). The read-only bench on DK5EN-98 (Heltec V3, 4.41a, App Link) passed.
+- **Not on the bench:** none of the new setting cards sent a change to a node; the bench was
+  read-only.
+- **Open:** the APRS weather call cannot be cleared from the GUI yet. Wire-log files and stall
+  records written before this release may still hold a node secret (backlog B30).
+- **Firmware, not McApp:** the node refuses `--txfreq 869.525` at 250 kHz although the band allows
+  it. Reported to the firmware side.
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser).
+- The new setting cards need firmware 4.41a; older firmware shows the cards it supports.
+
 ## v2.1.30 (2026-12-11)
 
 **McApp can now reach the node over the LAN instead of Bluetooth.** Firmware from 4.41a offers App

@@ -6,6 +6,7 @@ Not used by ble_service (a separate process/deployment) — it keeps its own cop
 
 import re
 import time
+from collections.abc import Collection
 from typing import Any
 
 FEET_TO_METERS = 0.3048
@@ -24,6 +25,22 @@ FEET_TO_METERS = 0.3048
 # refuses to RECORD one as a heard station. main.py re-exports the name for
 # import-site stability.
 PLACEHOLDER_CALLSIGN_BASES = frozenset({"XX0XXX", "DK0XXX", "DX0XXX"})
+
+
+def is_callsign_blocked(callsign: str, blocked: Collection[str]) -> bool:
+    """True if `callsign` is covered by an entry of the global blocklist.
+
+    An entry WITH an SSID (`NF0JN-12`) blocks exactly that SSID; an entry
+    WITHOUT one (`NF0JN`) blocks the bare call and every SSID of it, the same
+    rule as the node firmware's `--blockcall` list (BLK-01). Case-preserving
+    like the exact match it replaced (the lowercase `response` entry must keep
+    matching); the push path upper-cases both sides itself. The caller passes
+    the relay-stripped sender. Pinned by blocklist_decision_vectors.json (v3).
+    """
+    call = callsign.strip()
+    if not call:
+        return False
+    return call in blocked or call.split("-", 1)[0] in blocked
 
 
 def is_placeholder_callsign(callsign: str) -> bool:

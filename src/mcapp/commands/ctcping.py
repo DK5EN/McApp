@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import Any
 
 from ..logging_setup import get_logger
-from ..util import match_ack_suffix, now_ms
+from ..util import is_callsign_blocked, match_ack_suffix, now_ms
 from ._base import CommandHandlerBase
 from .constants import CALLSIGN_STRICT_RE
 from .parsing import strip_relay_path
@@ -524,7 +524,7 @@ class CTCPingMixin(CommandHandlerBase):
         if ping_target == self.my_callsign:
             return "❌ Cannot ping yourself"
 
-        if hasattr(self, "blocked_callsigns") and ping_target in self.blocked_callsigns:
+        if is_callsign_blocked(ping_target, getattr(self, "blocked_callsigns", ())):
             return f"❌ Target {ping_target} is blocked"
 
         try:

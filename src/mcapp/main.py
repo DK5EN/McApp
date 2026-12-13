@@ -95,7 +95,7 @@ from .storage.uptime import gateway_mode_from_register
 from .telemetry_fill_service import TelemetryFillService
 from .text_decode import sanitize_outbound
 from .util import PLACEHOLDER_CALLSIGN_BASES as _PLACEHOLDER_CALLSIGN_BASES
-from .util import now_ms
+from .util import is_callsign_blocked, now_ms
 
 _MSG_PREVIEW_CHARS = 20
 _FORCE_EXIT_WINDOW_S = 5.0  # second Ctrl-C within this window forces exit
@@ -582,11 +582,11 @@ class MessageRouter:
             await self.storage_handler.store_message(message_data, raw_json)
 
     def _is_callsign_blocked(self, callsign: str) -> bool:
-        """Check if callsign is blocked"""
+        """Check if callsign is blocked (a bare-call entry covers every SSID)."""
         # Get blocked list from CommandHandler
         command_handler = self.get_protocol("commands")
         if hasattr(command_handler, "blocked_callsigns"):
-            return callsign in command_handler.blocked_callsigns
+            return is_callsign_blocked(callsign, command_handler.blocked_callsigns)
         return False
 
     def blocklist_decision(self, data: dict[str, Any]) -> str:
