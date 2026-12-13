@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §74, 2026-12-13 16:15 CET, live verification of production v2.1.33 (relayed-signal fix), green, zero findings.
+**Newest run:** §75, 2026-12-13 20:07 CET, 4 h soak sweep of production v2.1.33 ahead of the three-repo review, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3836,3 +3836,57 @@ is what `current` points to. The runner unit stays `activating` for its grace pe
 **Watch:** `udp_target_kind` should read `identified` at the next sweep.
 
 **Not measured:** a soak of hours.
+
+## 75. 2026-12-13 20:07 CET — soak sweep of production v2.1.33 (4 h after the deploy)
+
+**Verdict: green, zero findings.** Run as the live half of the three-repo review of 2026-12-13
+(`doc/plans/2026-12-13_2030-three-repo-review-verdict.md`). Closes the "soak of hours" gap of §73/§74 and the §74
+watch on `udp_target_kind`.
+
+| Anchor      | Value                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.33, slot-2, `mcapp` up since 16:06 CET (`uptime` 14 399 s) |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`                                              |
+| Versions    | schema 48 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 10              |
+| Rate window | last hour unless stated                                                               |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `/health` healthy.
+- **`/api/status`:** `udp_target_kind` `identified` (closes the §74 watch), single source `192.168.68.65`,
+  `udp_multiple_sources` false, no untrusted source IPs, 0 suppressed target changes. Node firmware `4.41 a`, build
+  `20261212-203450`. `features`: `node_admin`, `internet_feed`.
+- **Database:** 86 MB, WAL 4 MB. 18 752 messages (newest 20:07), 152 stations, 26 989 `signal_log` rows, 0 `{CET}`
+  rows, 0 unclassified in the last hour. 10 msg, 89 pos and 227 `signal_log` rows in the last hour.
+- **Uptime ledger:** last `{CET}` beacon 559 s ago, heartbeat 27 s, 191 gap/dark rows (unchanged from §72).
+  `/api/uptime?range=24h`: `active`, uptime 100.0 %, coverage 100.0 %, longest outage 0.
+- **Journal:** `mcapp` and `mcapp-ble`, 24 h at `-p warning`: no entries.
+- **Host:** 191 MB RAM available, swap 25 MB used of 462 MB, disk 12 %, 40.8 °C, load 0.00, up 2 d 5 h. `mcapp`
+  RSS 97 MB after 4 h (§74: 90 MB after 9 min; W27 stays open, no trend judged from one point), `caddy` 29 MB.
+- **Secrets/TLS:** `vapid.json` 0600 (JSON key file), `secret.key` 0600, `config.json` 0640 (W2 as recorded); Caddy
+  internal CA leaf issued 18:03 UTC, 12 h validity.
+
+**Stall rows (context, not a rate):** `/api/stalls/summary` over the retained rows of one LAN client, window about
+03:05 to 20:03.
+
+| Path                        | n   | p50 ms | p95 ms | max ms | Known as                         |
+| --------------------------- | --- | ------ | ------ | ------ | -------------------------------- |
+| `/api/telemetry/yearly`     | 6   | 4 391  | 9 690  | 9 690  | §55 (6.5 s)                      |
+| `/api/telemetry/fill`       | 9   | 5 489  | 6 281  | 6 281  | W29                              |
+| `/api/telemetry`            | 21  | 2 813  | 5 218  | 5 972  | §55 (2.2 s)                      |
+| `/api/classifier/templates` | 64  | 1 273  | 3 381  | 7 081  | §62 (first load 2.0-2.5 s)       |
+| `/api/send`                 | 68  | 807    | 3 113  | 5 389  | §55 (2.1 s)                      |
+| `/api/read_cursor`          | 550 | 736    | 1 383  | 5 482  | W17 (543 of 550 above the 0.5 s) |
+
+`loop_lag` critical rows cluster at the six service starts of the day (12:44, 13:26, 13:55, 14:14, 15:42, 16:06):
+about 2.6 s inside `regex.compile` for the classifier and axes contracts, then 1.3 s and 0.36 s in lazy imports
+(W19). Outside the starts: 100 to 500 ms rows without a stack. These paths are handed to the review as leads; no
+new watch point is opened here.
+
+**Absent:** restarts 0, warnings 0, untrusted UDP sources 0, suppressed target changes 0, unclassified rows 0,
+`{CET}` rows 0, new gap/dark rows 0.
+
+**Also checked, other host:** `rpizero.local` runs mc-chat, not McApp. `mc-chat` active since 17:42 CET,
+`NRestarts` 0, code byte-identical to mc-chat `ac87aa0` (91 files compared by sha256), `/health` healthy, 1 warning
+line in 24 h, 0 OOM, zram 102 MB of 624 MB, overflow swap 0, `ppp0` up. The webapp served there is **v2.1.27**,
+six releases behind the webapp repo (v2.1.33); recorded in the review verdict, not a McApp finding.
+
+**Not measured:** stall rates per hour (the summary has no per-window rate); W27 at matched load; W30 recurrence.
