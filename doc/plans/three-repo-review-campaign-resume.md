@@ -11,7 +11,7 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 0 running (plan section 6).
+- **Next step:** wave 2 (plan section 6). Waves 0 and 1 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -31,10 +31,27 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
 
 - Wave 0 (2026-12-13): MCProxy `1b05a06`, mc-chat `ac87aa0`, webapp `a3b20b2`; all clean, equal
   to `origin/development`.
+- Wave 2 start: MCProxy `254cb9f` (+ docs commit), mc-chat `12c73f2`, webapp `cd05cb1`; all clean.
+
+## Wave results
+
+- **Wave 1** (2026-12-13): 7 writers, advisor APPROVED with 3 should-fix, all applied (positions panel
+  "-74W", `*.localhost` + bare suffix as LAN names in both ports, a test pinning the BLE client's
+  in-flight reset). Orchestrator fixes: mc-chat first-run password to a 0600 file
+  `mcp_admin_password` (it would otherwise be unrecoverable), mc-chat size ratchet. Proof:
+  lenient-origin mutant red on the rebinding rows. Gate: MCProxy `GATE: PASS`; mc-chat
+  `pytest -m "not live"` 3275 passed (the `profile/` tests are live-only, CI excludes them).
+  Real surface: curl against the launcher; Chrome: W2NYC-1 drawn at -74, Munich unchanged, a
+  cross-origin write from the dev origin is accepted, no CORS errors.
 
 ## Open items and follow-ups
 
-None yet.
+- BLE client `keepalive_expiry` (5 s) equals uvicorn's keep-alive; a dropped idle connection now
+  fails a send instead of retrying it. Consider 2 s (advisor note, wave 1). Decide at campaign end.
+- mc-chat's origin guard skips any path starting with `/health`, MCProxy only `/health` exactly.
+  Harmless; noted for the end review.
+- `/tmp/mcchat-probe.FFso` (wave 0 scout) holds a generated mc-chat MCP admin password in
+  `run.log`; deleting it was refused in this session, so the operator should delete it.
 
 ## Local launchers
 
