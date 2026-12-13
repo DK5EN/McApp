@@ -982,8 +982,8 @@ class MessageRouter:
             "type": "response",
             "msg": "messages_page",
             "dst": dst,
-            "data": page_data["messages"],
-            "has_more": page_data["has_more"],
+            "data": page_data.pop("messages"),
+            **page_data,  # has_more, next_before
         }
         if request_id is not None:
             payload["request_id"] = request_id

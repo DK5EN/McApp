@@ -49,11 +49,13 @@ from caddy_config_tests import run_caddy_config_tests
 from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
 from deploy_order_tests import run_deploy_order_tests
+from deploy_slot_guard_tests import run_deploy_slot_guard_tests
 from health_probe_tests import run_health_probe_tests
 from register_types_tests import run_register_types_tests_async
 from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
 from release_tag_cleanup_tests import run_release_tag_cleanup_tests
+from replay_stall_tests import run_replay_stall_tests
 from slot_info_tests import run_slot_info_tests
 from system_converge_tests import run_system_converge_tests
 from transport_manager_r1_tests import run_transport_manager_r1_tests
@@ -96,6 +98,7 @@ from mcapp.internet_positions_tests import run_internet_positions_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
+from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
 from mcapp.msg_core_tests import run_msg_core_tests
@@ -108,6 +111,7 @@ from mcapp.node_admin_wiring_tests import run_node_admin_wiring_tests
 from mcapp.node_console_tests import run_node_console_tests
 from mcapp.origin_guard_tests import run_origin_guard_tests
 from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
+from mcapp.push_endpoint_tests import run_push_endpoint_tests
 from mcapp.push_tests import run_push_tests
 from mcapp.qrz_tests import run_qrz_tests
 from mcapp.remote_cmd_tests import run_remote_cmd_tests
@@ -143,6 +147,7 @@ from mcapp.storage.migration_chain_tests import run_migration_chain_tests
 from mcapp.storage.node_admin_hook_tests import run_node_admin_hook_tests
 from mcapp.storage.node_admin_storage_tests import run_node_admin_storage_tests
 from mcapp.storage.origin_tests import run_origin_tests
+from mcapp.storage.page_cursor_tests import run_page_cursor_tests
 from mcapp.storage.query_tests import run_query_tests
 from mcapp.storage.read_cursor_tests import run_read_cursor_tests
 from mcapp.storage.relayed_signal_tests import run_relayed_signal_tests
@@ -485,6 +490,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"inbound_clamp: {'PASS' if inbound_clamp_ok else 'FAIL'}")
     deploy_order_ok = run_deploy_order_tests()
     print(f"deploy_order: {'PASS' if deploy_order_ok else 'FAIL'}")
+    deploy_slot_guard_ok = run_deploy_slot_guard_tests()
+    print(f"deploy_slot_guard: {'PASS' if deploy_slot_guard_ok else 'FAIL'}")
+    replay_stall_ok = run_replay_stall_tests()
+    print(f"replay_stall: {'PASS' if replay_stall_ok else 'FAIL'}")
     release_tag_cleanup_ok = run_release_tag_cleanup_tests()
     print(f"release_tag_cleanup: {'PASS' if release_tag_cleanup_ok else 'FAIL'}")
     weblite_ok = run_weblite_tests()
@@ -494,6 +503,12 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     blocklist_history_ok = await run_blocklist_history_tests()
     print(f"blocklist_history: {'PASS' if blocklist_history_ok else 'FAIL'}")
+    push_endpoint_ok = await run_push_endpoint_tests()
+    print(f"push_endpoint: {'PASS' if push_endpoint_ok else 'FAIL'}")
+    page_cursor_ok = await run_page_cursor_tests()
+    messages_page_frame_ok = await run_messages_page_frame_tests()
+    print(f"messages_page_frame: {'PASS' if messages_page_frame_ok else 'FAIL'}")
+    print(f"page_cursor: {'PASS' if page_cursor_ok else 'FAIL'}")
 
     ble_protocol_ok = run_ble_protocol_tests()
     print(f"ble_protocol: {'PASS' if ble_protocol_ok else 'FAIL'}")
@@ -710,6 +725,11 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and node_admin_guard_ok
         and inbound_clamp_ok
         and deploy_order_ok
+        and deploy_slot_guard_ok
+        and replay_stall_ok
+        and push_endpoint_ok
+        and page_cursor_ok
+        and messages_page_frame_ok
         and release_tag_cleanup_ok
         and blocklist_history_ok
         and ble_protocol_ok

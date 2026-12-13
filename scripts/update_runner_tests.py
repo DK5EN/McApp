@@ -18,6 +18,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from update_runner_fixtures import write_slot as _write_slot
+
 _RUNNER_PATH = Path(__file__).resolve().parent / "update-runner.py"
 
 
@@ -244,33 +246,6 @@ class _FakeSubprocess:
     def run(self, cmd: list[str], **_kwargs: Any) -> _FakeCompletedProcess:
         self.calls.append(list(cmd))
         return _FakeCompletedProcess()
-
-
-def _write_slot(  # noqa: PLR0913 - keyword-only fixture knobs
-    slots_dir: Path,
-    slot_id: int,
-    version: str,
-    *,
-    webapp: bool = True,
-    pyproject: bool = True,
-    schema: int | None = 38,
-) -> None:
-    """Lay down a slot directory shaped well enough to pass activation
-    validation (and, if `webapp` is set, to prove which slot's bundle got
-    installed via a distinct version.html).
-    """
-    slot_dir = slots_dir / f"slot-{slot_id}"
-    slot_dir.mkdir(parents=True, exist_ok=True)
-    if schema is not None:
-        consts = slot_dir / "src" / "mcapp" / "storage" / "constants.py"
-        consts.parent.mkdir(parents=True, exist_ok=True)
-        consts.write_text(f"LATEST_SCHEMA_VERSION: int = {schema}\n", encoding="utf-8")
-    if pyproject:
-        (slot_dir / "pyproject.toml").write_text('[project]\nname = "mcapp"\n', encoding="utf-8")
-    if webapp:
-        webapp_dir = slot_dir / "webapp"
-        webapp_dir.mkdir(parents=True, exist_ok=True)
-        (webapp_dir / "version.html").write_text(version, encoding="utf-8")
 
 
 def _write_meta(

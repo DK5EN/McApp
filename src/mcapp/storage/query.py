@@ -62,6 +62,7 @@ from .constants import (
     escape_like,
     sender_base_sql,
 )
+from .page_cursor import fetch_page
 from .suppression import (
     SuppressionPolicy,
     is_suppressed,
@@ -691,7 +692,7 @@ class QueryMixin(StorageBase):
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Get smart initial payload + summary in a single thread call.
 
-        Uses a ROW_NUMBER() window function partitioned by conversation_key
+        Uses a RANK() window function (ties at the edge stay whole) partitioned by conversation_key
         to fetch the last N messages per conversation in one query, instead
         of N+1 queries (one per destination).
 
@@ -720,7 +721,7 @@ class QueryMixin(StorageBase):
                 # 1. Messages: window function, partition by conversation_key
                 msg_rows = conn.execute(
                     f"SELECT {_MSG_SELECT} FROM ("  # noqa: S608 - identifiers from fixed set; values parameterized
-                    f"  SELECT *, ROW_NUMBER() OVER ("
+                    f"  SELECT *, RANK() OVER ("
                     f"    PARTITION BY COALESCE(conversation_key, dst)"
                     f"    ORDER BY timestamp DESC"
                     f"  ) AS rn FROM messages"
@@ -1093,19 +1094,17 @@ class QueryMixin(StorageBase):
             )
             params = (before_timestamp, limit + 1)
 
-        rows = await self._query(query, params)
-
         # has_more stays keyed on the RAW row count, deliberately: a page whose
         # rows are all filtered out must still report has_more so the client keeps
         # walking backwards instead of concluding it reached the start of history.
-        has_more = len(rows) > limit
+        rows, has_more, extra = await fetch_page(self._query, query, params, limit)
         result = [
             emitted
-            for row in rows[:limit]
+            for row in rows
             if (emitted := _emit_row(self._build_message_dict(row), blocklist_filter)) is not None
         ]
         result.reverse()
-        return {"messages": result, "has_more": has_more}
+        return {"messages": result, "has_more": has_more, **extra}
 
     async def get_full_dump(self) -> list[str]:
         """Get full message dump."""

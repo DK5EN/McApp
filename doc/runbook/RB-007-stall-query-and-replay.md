@@ -58,6 +58,8 @@ sub-key = default):
 
 **Replay a recorded stall** against a running instance:
 
+> Only GET and HEAD rows replay. A POST (for example `/api/send`, which transmits on air) is refused unless you pass `--allow-mutating`; it then runs once unless `--repeat` is given.
+
 ```bash
 # Re-issue row 42's exact request 10x, print p50/p95/max next to the recorded duration
 uv run python scripts/replay_stall.py --base http://mcapp.local --id 42

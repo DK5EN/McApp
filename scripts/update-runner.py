@@ -721,11 +721,11 @@ def _validate_activation_target(slot: int, active_slot: int | None) -> str | Non
         return f"slot {slot} is out of range (must be 0, 1 or 2)"
     if slot == active_slot:
         return f"slot-{slot} is already active"
-    meta = get_slot_meta(slot)
-    if not meta.get("version"):
+    if not get_slot_meta(slot).get("version"):
         return f"slot-{slot} has no deployed version"
-    if not (SLOTS_DIR / f"slot-{slot}" / "pyproject.toml").exists():
-        return f"slot-{slot} is missing pyproject.toml"
+    slot_dir = SLOTS_DIR / f"slot-{slot}"
+    if not all((slot_dir / r).exists() for r in ("pyproject.toml", ".venv/bin/mcapp")):
+        return f"slot-{slot} is missing pyproject.toml or .venv/bin/mcapp"
     return slot_block_reason(slot)
 
 

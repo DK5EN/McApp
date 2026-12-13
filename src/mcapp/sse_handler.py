@@ -38,6 +38,7 @@ from .linkcheck import is_link_check_payload
 from .logging_setup import get_logger
 from .rm1_shape import is_rm1_frame
 from .schemas import DeleteMessagesRequest, ReadCursorRequest
+from .slot_guard import slot_blocked_reason
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .sse_ble_status import build_ble_connect_status, is_ble_status_frame
 from .storage.constants import db_write
@@ -729,13 +730,11 @@ class SSEManager:
         return int(m.group(1)) if m else None
 
     @staticmethod
-    def _slot_blocked_reason(n: int, schema: int | None, db_schema: int | None) -> str | None:
+    def _slot_blocked_reason(
+        n: int, schema: int | None, db_schema: int | None, slot_dir: pathlib.Path
+    ) -> str | None:
         """Why activating slot ``n`` would crash-loop on the live DB, else None."""
-        if schema is None:
-            return f"slot-{n} schema version unreadable"
-        if db_schema is not None and schema < db_schema:
-            return f"slot-{n} schema {schema} is older than the database schema {db_schema}"
-        return None
+        return slot_blocked_reason(n, schema, db_schema, slot_dir)
 
     def read_slot_info(
         self,
@@ -796,7 +795,7 @@ class SSEManager:
             schema = self._read_slot_schema_version(slots_dir / f"slot-{i}")
             meta["schema_version"] = schema
             meta["blocked_reason"] = (
-                self._slot_blocked_reason(i, schema, db_schema)
+                self._slot_blocked_reason(i, schema, db_schema, slots_dir / f"slot-{i}")
                 if meta["status"] == "available"
                 else None
             )

@@ -79,6 +79,9 @@ write_slot_meta() {
   local status="${3:-active}"
   local deployed_at
   deployed_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+  # A slot without a venv entry point cannot run (D-08): never record it as good.
+  [[ "$status" == "active" || "$status" == "available" ]] && \
+    [[ ! -x "${SLOTS_DIR}/slot-${slot_id}/.venv/bin/mcapp" ]] && status="incomplete"
 
   cat > "${META_DIR}/slot-${slot_id}.json" << SLOTEOF
 {
@@ -110,8 +113,9 @@ get_target_slot() {
   # Prefer empty slots
   local i
   for i in 0 1 2; do
+    [[ "$i" == "$active" ]] && continue
     local meta_file="${META_DIR}/slot-${i}.json"
-    if [[ ! -f "$meta_file" ]] || ! jq -e '.version' "$meta_file" &>/dev/null; then
+    if [[ ! -x "${SLOTS_DIR}/slot-${i}/.venv/bin/mcapp" ]] || [[ ! -f "$meta_file" ]] || ! jq -e '.version' "$meta_file" &>/dev/null; then
       echo "$i"
       return
     fi
@@ -825,21 +829,9 @@ disable_conflicting_services() {
 
   # Old mcapp process may still hold port 1799 (e.g. running from old venv/scripts)
   # The systemd-managed mcapp will be restarted by enable_and_start_services,
-  # but rogue processes outside systemd need to be killed
-  if ss -ulnp 2>/dev/null | grep -q ':1799\b'; then
-    local pid
-    pid=$(ss -ulnp 2>/dev/null | grep ':1799\b' | grep -oP 'pid=\K\d+' | head -1)
-    if [[ -n "$pid" ]]; then
-      # Check if this is managed by our systemd service
-      local unit
-      unit=$(systemctl status "$pid" 2>/dev/null | head -1 || true)
-      if [[ "$unit" != *"mcapp.service"* ]]; then
-        log_info "  Killing rogue process on UDP port 1799 (PID $pid)..."
-        kill "$pid" 2>/dev/null || true
-        sleep 1
-      fi
-    fi
-  fi
+  # but a stale one from the slot tree is killed; a foreign one only warned about
+  # shellcheck source=port_guard.sh
+  source "${SCRIPT_DIR}/lib/port_guard.sh" && free_udp_1799
 }
 
 configure_systemd_service() {
