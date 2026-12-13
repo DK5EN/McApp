@@ -50,7 +50,7 @@ from .logging_setup import get_logger
 from .push_send import WebPushError
 from .push_send import webpush as _real_webpush
 from .storage.constants import DEDUP_WINDOW_MS
-from .util import msg_core, strip_ack_suffix
+from .util import is_callsign_blocked, msg_core, strip_ack_suffix
 
 logger = get_logger(__name__)
 
@@ -324,14 +324,14 @@ def is_sender_blocked(payload: dict[str, Any], blocked_callsigns: set[str]) -> b
     together with eligibility and BEFORE dedup and per-subscription matching.
 
     Returns True (suppress: zero pushes, no coalesce window opened or fed)
-    iff the message's resolved source (src_resolution — first comma-component,
-    upper-cased) is an element of the node's GLOBAL blocked_callsigns set,
-    compared case-insensitively. A message merely RELAYED THROUGH a blocked
-    node (the blocked callsign is a via-hop, not the first comma-component) is
+    iff the message's resolved source (src_resolution, first comma-component)
+    is covered case-insensitively by the GLOBAL blocked_callsigns set; a bare
+    call covers every SSID (`is_callsign_blocked`). A message merely RELAYED
+    THROUGH a blocked node (a via-hop, not the first comma-component) is
     NOT suppressed — only messages *originated* by a blocked callsign are.
     """
     resolved_src = _resolve_source(str(payload.get("src") or ""))
-    return resolved_src.upper() in {c.upper() for c in blocked_callsigns}
+    return is_callsign_blocked(resolved_src.upper(), {c.upper() for c in blocked_callsigns})
 
 
 # ── @-mention matching (contract v11 `mention_semantics`) ───────────────────
