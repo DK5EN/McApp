@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §72, 2026-12-13 15:55 CET, pre-release sweep of v2.1.33-dev.1 before the v2.1.33 promotion, green, zero findings.
+**Newest run:** §73, 2026-12-13 16:08 CET, post-release sweep of production v2.1.33, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3789,3 +3789,25 @@ differs), the six hand-copied corpora match. ICSSW label refresh: timestamp only
 **Watch:** `mcapp` RSS against the §70/§71 values in the post-release sweep.
 
 **Not measured:** a soak of hours; a relayed chat frame observed end to end after the deploy.
+
+## 73. 2026-12-13 16:08 CET — post-release sweep of production v2.1.33 (2 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the Update page; the runner logged
+`Finished: {"status": "success", "version": "v2.1.33", "slot": 2, "converge": "ok", "duration_s": 121}`, and slot 2
+is what `current` points to. The runner unit stays `activating` for its grace period after that line, as designed.
+
+| Anchor   | Value                                                              |
+| -------- | ------------------------------------------------------------------ |
+| Running  | `webapp/version.html` v2.1.33, slot-2, `mcapp` up since 16:06 CET  |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`                           |
+| Versions | schema 48 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10          |
+| Package  | 3 `*_tests.py`/`.json` files in the active slot (production shape) |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `features`: `node_admin`, `internet_feed`.
+- **Journal since 16:06:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 209 MB RAM available, 48.3 °C (deploy load), `mcapp` RSS 83 MB (the §72 watch point: 109 MB was the
+  dev build after 13 min, not a growth trend so far).
+- **`udp_target_kind`:** `first_seen` two minutes after the restart, as in §70/§71; §72 read `identified` after
+  13 min.
+
+**Not measured:** a soak of hours; a relayed chat frame observed end to end.
