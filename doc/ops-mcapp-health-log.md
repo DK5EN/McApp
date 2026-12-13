@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §73, 2026-12-13 16:08 CET, post-release sweep of production v2.1.33, green, zero findings.
+**Newest run:** §74, 2026-12-13 16:15 CET, live verification of production v2.1.33 (relayed-signal fix), green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3811,3 +3811,28 @@ is what `current` points to. The runner unit stays `activating` for its grace pe
   13 min.
 
 **Not measured:** a soak of hours; a relayed chat frame observed end to end.
+
+## 74. 2026-12-13 16:15 CET — live verification of production v2.1.33 (9 min after the deploy)
+
+**Verdict: green, zero findings.** Closes the "relayed chat frame observed end to end" gap left open in §72 and §73.
+
+| Anchor   | Value                                                             |
+| -------- | ----------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.1.33, slot-2, `mcapp` up since 16:06 CET |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`                          |
+| Runner   | `mcapp-update.service` inactive (grace period over)               |
+
+- **Relayed-signal fix, live:** the chat frame `HB9CU-4,DL2JA-2` (16:13, `lora`, -106 dBm / SNR 2.0) wrote its
+  `signal_log` row under `DL2JA-2`, the last hop. `HB9CU-4` has no `station_positions` row. Relayed `msg`/`pos`
+  frames since the deploy produced 0 `signal_log` rows under their originator. Stations without coordinates: 2,
+  unchanged from §72.
+- **`/api/status`:** `udp_target_kind` still `first_seen` 9 min after the restart, single source, no untrusted IPs,
+  0 suppressed target changes. `identified` needs node identity confirmation (`udp_handler.py`); §72 read it after
+  13 min. Not a finding.
+- **Journal since 16:06:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 209 MB RAM available, 40.8 °C, `mcapp` RSS 90 MB (§71: 90 MB after the v2.1.32 deploy; closes the §72
+  RSS watch point).
+
+**Watch:** `udp_target_kind` should read `identified` at the next sweep.
+
+**Not measured:** a soak of hours.
