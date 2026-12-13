@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §70, 2026-12-13 14:10 CET, pre-release sweep of v2.1.32-dev.3 before the v2.1.32 promotion, green, zero findings.
+**Newest run:** §71, 2026-12-13 14:15 CET, post-release sweep of production v2.1.32, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3733,3 +3733,24 @@ Subtrees and the six hand-copied corpora in sync. ICSSW label refresh: timestamp
 **Watch:** `udp_target_kind` should read `identified` again in the post-release sweep.
 
 **Not measured:** a soak of hours; stall rows; a Node Admin setting sent to the node.
+
+## 71. 2026-12-13 14:15 CET — post-release sweep of production v2.1.32 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the Update page; the runner logged
+`Finished: {"status": "success", "version": "v2.1.32", "slot": 1, "converge": "ok", "duration_s": 118}`, and slot 1
+is what `current` points to.
+
+| Anchor   | Value                                                              |
+| -------- | ------------------------------------------------------------------ |
+| Running  | `webapp/version.html` v2.1.32, slot-1, `mcapp` up since 14:14 CET  |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`                           |
+| Versions | schema 47 = `LATEST_SCHEMA_VERSION`, system epoch 10               |
+| Package  | 3 `*_tests.py`/`.json` files in the active slot (production shape) |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `features`: `node_admin`, `internet_feed`.
+- **Data flow:** 19 rows stored in the 10 min around the deploy.
+- **Journal since 14:13:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 188 MB RAM available, 46.7 °C (deploy load), `mcapp` RSS 90 MB. `vapid.json` 0600.
+- **`udp_target_kind`:** still `first_seen` one minute after the restart; the §70 watch point stays open.
+
+**Not measured:** a soak of hours; a Node Admin setting sent to the node.
