@@ -8,20 +8,29 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 
 ## State
 
-- **Campaign status:** not started. The plan waits for the operator's approval and the answers to
-  Q1 to Q13 (plan section 2; every question has a default).
-- **Next step:** wave 0 (plan section 6).
+- **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
+  including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
+  report once at the end.
+- **Next step:** wave 0 running (plan section 6).
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
 
-## Decisions taken
+## Decisions taken (operator, 2026-12-13)
 
-None yet.
+- Q1-Q8, Q10, Q11: defaults as in plan section 2.
+- Q9: no body limit at all (LAN use). Wave 0 measures the largest legitimate body per route and
+  reports it; 1H and the Caddy part of 5B are dropped. P-03 goes to the backlog.
+- Q11 addendum: a later deploy pushes first (deploy itself is out of scope).
+- Q12: moot (no Caddy limit).
+- Q13: not approved (high risk); T-19 / agent 6F goes to the backlog.
 
 ## Wave-start snapshots
 
 Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repos.
+
+- Wave 0 (2026-12-13): MCProxy `1b05a06`, mc-chat `ac87aa0`, webapp `a3b20b2`; all clean, equal
+  to `origin/development`.
 
 ## Open items and follow-ups
 
@@ -29,8 +38,19 @@ None yet.
 
 ## Local launchers
 
-Filled by wave 0: the MCProxy web-app launcher (real `_create_app()` with a stub router, loopback) and
-the command that starts mc-chat (or the fallback) for browser checks. Never `uv run mcapp`.
+Never `uv run mcapp`.
+
+- **MCProxy:** `uv run python /tmp/mcapp-launcher/launch.py 18080` from the repo root. Real
+  `MessageRouter(storage)` (never started) + `SSEManager("127.0.0.1", port)._create_app()` +
+  `uvicorn` on 127.0.0.1, temp DB and `MESHCOM_VAPID_PATH` in a fresh temp dir, callsign DK5EN-98
+  (same setup as `route_table_tests.py`). Verified 2026-12-13: `/health`, `/api/status`, `/events`
+  answer. If /tmp was wiped, rebuild it from that description.
+- **mc-chat:** `H=$(mktemp -d); HOME=$H /Users/martinwerner/WebDev/mc-chat/.venv/bin/python -I
+/tmp/mcchat-launcher/shim.py` (port 18765). The shim patches `uvicorn.Config` to bind 127.0.0.1
+  (stock `main.py:600` hard-codes 0.0.0.0) and runs `main()` with `--api-only --no-scraper
+--api-port 18765`; `HOME` redirects `~/.meshcom-mock` (DB, JWT secret, MCP users). Verified
+  2026-12-13: `/health`, `/api/status`, `/events`. Caveat: the startup blocklist loader fetches
+  `sperrliste.json` from GitHub (read-only GET, no switch to disable it); no UDP, BLE or MCP traffic.
 
 ## Plan critic
 

@@ -12,7 +12,7 @@ webapp `/Users/martinwerner/WebDev/webapp`. Each repo is committed on its own.
 
 | Wave | Content                                                  | Status  | Commits |
 | ---- | -------------------------------------------------------- | ------- | ------- |
-| 0    | Prep: decisions, snapshot, local launchers               | pending |         |
+| 0    | Prep: decisions, snapshot, local launchers               | running |         |
 | 1    | Front door and on-air safety                             | pending |         |
 | 2    | Data integrity; push contract v13 into all three repos   | pending |         |
 | 3    | Push validation in MCProxy; history paging cursor        | pending |         |
@@ -41,6 +41,8 @@ step writes them into `doc/backlog.md` from B31 on, and into mc-chat's `doc/back
 | C-07 absent fields as zero     | Changes the wire (`null` battery) for both backends and the webapp; needs a decision first.        |
 | T-09, T-10, T-25               | Blind spots and flake exposure without a concrete failing case.                                    |
 | C-10 (part)                    | scrypt for stored hashes, per-IP backoff, dropping `api_key` from the login answer (Q10).          |
+| P-03 body limit (app + Caddy)  | Operator decision Q9 (2026-12-13): LAN-only use; wave 0 measures and reports, nothing changes.     |
+| T-19 service-worker refactor   | Operator decision Q13 (2026-12-13): high-risk change, not approved; backlog.                       |
 
 Not in scope at all: a release, a deploy, any change on the Pis. The rpizero webapp (v2.1.27) gets
 these fixes only with a webapp deploy there (Q8).
@@ -204,6 +206,7 @@ change anything.
 `/events*`, `/update-stream` and `/health`: (1) a state-changing method (POST, PUT, PATCH, DELETE)
 whose Origin fails `origin_trusted` answers 403 before the body is read; (2) `Content-Length` over
 1 MB answers 413 before the body is read, and a streamed body is cut off at 1 MB with 413.
+**Part (2) is dropped by Q9 (2026-12-13); the guard does only part (1).**
 `StallMiddleware` stays the outermost layer; it taps the body chunk by chunk and does not buffer
 (`stall_middleware.py:143-155`), so the guard directly inside it still cuts the body off. The CORS
 answer comes from a `CORSMiddleware` subclass in the new module that asks `origin_trusted`, with
@@ -295,12 +298,10 @@ message_router=<stub>)` like `sse_handler.py:1180` and `:1273` do, with a temp d
 | 1D    | MCProxy | P-07, P-12, P-28 | `src/mcapp/commands/linkcheck.py` (pinned 685), new `src/mcapp/commands/linkcheck_guard_tests.py`                                                                                                                                                                                                                   |
 | 1E    | mc-chat | C-10, C-11, T-11 | `meshcom_mock/auth.py`, `meshcom_mock/mcp_server.py`, `meshcom_mock/main.py` (comment at `:625-629`), `tests/test_auth.py`, new `tests/test_mcp_auth.py`                                                                                                                                                            |
 | 1F    | webapp  | W-03, W-10       | new `src/utils/coordinateSign.ts`, `src/services/messageProcessor.ts` (pinned 804; `processPosition` only), `src/utils/positionHelpers.ts` (pinned 969), `src/stores/positions.ts` (pinned 1061), new `src/stores/__tests__/positions.hemisphere.spec.ts`, new `src/stores/__tests__/positions.fixThrottle.spec.ts` |
-| 1H    | MCProxy | P-03 (app)       | new `src/mcapp/body_limit.py`, new `src/mcapp/body_limit_tests.py`                                                                                                                                                                                                                                                  |
 | 1I    | mc-chat | P-02             | new `meshcom_mock/lan_origin.py`, `meshcom_mock/api.py` (the CORS block at `:77-82` and the guard wiring only), new `tests/test_lan_origin.py`                                                                                                                                                                      |
 
-Unowned, applied by the orchestrator at the gate: registration of the five new MCProxy suites in
-`scripts/run_startup_tests.py`; the one line that adds 1H's body limit to `_create_app` (after 1A
-returned), then acceptance check 3 against the real app.
+Unowned, applied by the orchestrator at the gate: registration of the new MCProxy suites in
+`scripts/run_startup_tests.py`. (1H, the body limit, was dropped by Q9.)
 
 Notes for the briefs:
 
@@ -314,7 +315,7 @@ Notes for the briefs:
 - 1D: the tests need live-shaped frames (`src_type: "ble_remote"`).
 - 1E: Q10 default, the login answer keeps its shape.
 - 1F: the three wire shapes are in the verdict (W-03). Cached rows go through the same normaliser.
-- 1H: a pure ASGI class tested against a tiny ASGI app; it does not import `sse_handler`. Declared
+- 1H (dropped, Q9): a pure ASGI class tested against a tiny ASGI app; it does not import `sse_handler`. Declared
   length over the limit: 413 without reading. Chunked body: 413 when the count passes the limit.
 - 1I: the same table as 1A. mc-chat binds `0.0.0.0` (`main.py:600`), so the Host condition
   matters there. Trusted Host: the box's own LAN names, a private IP, and the public hostname if
@@ -328,8 +329,8 @@ Acceptance checks (the advisor judges against these):
 2. A POST with Origin and Host both `evil.example` (rebinding) gets 403. A `text/plain` POST to
    `/api/stalls/client` with a foreign Origin gets 403. Same-origin under `mcapp.local`, under a
    private IP and under the public TLS name: unchanged.
-3. A 2 MB POST to any `/api/*` route: 413, handler not entered. `/events` and `/update-stream`
-   still stream (first event arrives, no buffering).
+3. ~~Body limit~~ (dropped, Q9). `/events` and `/update-stream` still stream through the new
+   guard (first event arrives, no buffering).
 4. A 5 MB error body from a push endpoint: exception text and log line under 1 KB.
 5. Two concurrent BLE client requests, one failing with a non-JSON 500: the send handler ran once.
 6. Link check to an SSID of a bare-blocked call: refused, nothing sent. A pong from a third
@@ -512,7 +513,7 @@ Chrome against the local backend twice and read the second call's duration.
 | Agent | Repo    | Findings            | Exclusive files                                                                                                                                                                                                                                                                                                         |
 | ----- | ------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 5A    | MCProxy | D-04, D-07, D-10    | `bootstrap/lib/system.sh` (pinned 1807; `remove_bloat_packages`, `configure_ssh_hardening` only), new `scripts/bootstrap_bloat_tests.py`, new `scripts/bootstrap_ssh_rootonly_tests.py`                                                                                                                                 |
-| 5B    | MCProxy | D-05, P-03 (Caddy)  | `bootstrap/lib/packages.sh` (pinned 1067; `install_apt_deps`, `CADDY_CONFIG_VERSION`), the four Caddyfile templates under `bootstrap/templates/caddy/`, `bootstrap/lib/converge.sh` (one comment), `scripts/caddy_config_tests.py`, new `scripts/bootstrap_apt_conffile_tests.py`                                       |
+| 5B    | MCProxy | D-05                | `bootstrap/lib/packages.sh` (pinned 1067; `install_apt_deps`, `CADDY_CONFIG_VERSION`), the four Caddyfile templates under `bootstrap/templates/caddy/`, `bootstrap/lib/converge.sh` (one comment), `scripts/caddy_config_tests.py`, new `scripts/bootstrap_apt_conffile_tests.py`                                       |
 | 5C    | MCProxy | D-11                | `bootstrap/mcapp.sh` (pinned 1015; `write_system_epoch` only), `bootstrap/lib/deploy.sh` (pinned; `write_slot_meta` only), `scripts/update-runner.py` (pinned; `get_slot_meta`, `set_slot_meta` only), `src/mcapp/sse_handler.py` (pinned; `read_slot_info` only), new `scripts/slot_meta_atomic_tests.py`              |
 | 5E    | webapp  | W-04                | `src/composables/useConnectionManager.ts` (pinned 700), new `src/services/backendScope.ts`, new `src/composables/__tests__/useConnectionManager.hostSwitch.spec.ts`                                                                                                                                                     |
 | 5F    | webapp  | W-05, T-24          | `src/utils/callsignUtils.ts`, `src/stores/messages/sidebar.ts`, `src/components/chat/ContactsSidebar.vue`, `src/composables/useConversationSummary.ts`, `src/stores/messages.ts` (pinned; the alias test at `:1716` only), `src/utils/__tests__/callsignUtils.spec.ts`, `src/stores/messages/__tests__/sidebar.spec.ts` |
@@ -528,8 +529,8 @@ Notes for the briefs:
   the five-name list or one marked manual; no `autoremove` without explicit names. SSH: Q5 default.
   All tests stub `apt-get`, `dpkg`, `apt-mark` and `sshd` on `PATH`; nothing real runs.
 - 5B: both `apt-get` calls get `--force-confdef --force-confold`; no epoch row is raised (section
-  4), and the `converge.sh` comment says why. `request_body { max_size 1MB }` on the `/api/*`
-  handle of all four templates; `CADDY_CONFIG_VERSION` 6 → 7.
+  4), and the `converge.sh` comment says why. The Caddy body limit, the template edits and the
+  `CADDY_CONFIG_VERSION` bump are dropped (Q9); 5B touches no Caddyfile template.
 - 5C: temp file plus rename; a broken meta file reads as an empty slot that cannot be activated.
 - 5E: per-backend state (messages, positions, read cursors, blocklist, offline cache) is cleared
   on a real host change, after the existing guard. `backendScope.ts` exports the normalised host
@@ -564,23 +565,23 @@ Acceptance checks:
 
 Real-surface check: on the migrated copy of the real database, time `get_conversation_summary`
 for `*`, a group and a DM before and after (same machine, three runs each) and record the ratio.
-Render `Caddyfile.mcapp` and run real Caddy in a container on a loopback high port with `admin
+(Caddy container check dropped with Q9.) Formerly: render `Caddyfile.mcapp` and run real Caddy in a container on a loopback high port with `admin
 off` (image `caddy:2.11.9`, already present locally): `caddy validate` passes, a 2 MB POST to
 `/api/x` answers 413, `/events` still streams, `/webapp` assets keep their headers. Webapp:
 Chrome, switch the host setting between two local backends with different data.
 
 ### Wave 6 — test-suite hardening (8 writers; test-only except 6F and 6H)
 
-| Agent | Repo    | Findings               | Exclusive files                                                                                                                                                                                                                                             |
-| ----- | ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 6A    | MCProxy | T-01, T-02, T-07, T-08 | new `src/mcapp/storage/delivery_rank_pin_tests.py`, `src/mcapp/storage/uptime_tests.py`, `src/mcapp/storage/ack_status_tests.py` (pinned 1995; case 20c2's assertion only), `src/mcapp/msg_core_tests.py`                                                   |
-| 6B    | MCProxy | T-03, T-04             | `scripts/bootstrap_config_backup_tests.py`, `scripts/bootstrap_venv_tests.py`, `scripts/bootstrap_tmpdir_tests.py`                                                                                                                                          |
-| 6C    | MCProxy | P-34                   | `src/mcapp/remote_cmd_vectors.json`, `src/mcapp/remote_cmd_tests.py`                                                                                                                                                                                        |
-| 6D    | mc-chat | T-13, T-14, T-18       | new `tests/test_directed_dst_vectors.py`, `tests/test_commands.py`, `tests/test_hashtag_dst.py`, `tests/test_storage.py`, `tests/test_decoder.py` (sha pins only in these four), `tests/test_admin_control.py`                                              |
-| 6E    | mc-chat | T-12, T-15, T-16       | new `tests/test_netutil.py`, new `tests/test_receive_loop_errors.py`, `tests/test_push.py`, `tests/test_integration.py`, `tests/test_api.py`, `tests/test_mcp_resources.py`                                                                                 |
-| 6F    | webapp  | T-19                   | `src/sw.ts`, new `src/pwa/swHandlers.ts`, new `src/pwa/__tests__/swHandlers.spec.ts`                                                                                                                                                                        |
-| 6G    | webapp  | T-22, T-23             | the six spec files named in T-22, `src/services/messageProcessor/__tests__/ackMatchVectors.spec.ts`                                                                                                                                                         |
-| 6H    | webapp  | W-11 (client), W-12    | `src/composables/useSSEClient.ts`, `src/stores/sendQueueStore.ts` (pinned; `sendViaClient`, `processQueue` only), `src/services/stallReporter.ts`, new `src/stores/__tests__/sendQueueStore.status.spec.ts`, `src/services/__tests__/stallReporter.spec.ts` |
+| Agent  | Repo    | Findings               | Exclusive files                                                                                                                                                                                                                                             |
+| ------ | ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6A     | MCProxy | T-01, T-02, T-07, T-08 | new `src/mcapp/storage/delivery_rank_pin_tests.py`, `src/mcapp/storage/uptime_tests.py`, `src/mcapp/storage/ack_status_tests.py` (pinned 1995; case 20c2's assertion only), `src/mcapp/msg_core_tests.py`                                                   |
+| 6B     | MCProxy | T-03, T-04             | `scripts/bootstrap_config_backup_tests.py`, `scripts/bootstrap_venv_tests.py`, `scripts/bootstrap_tmpdir_tests.py`                                                                                                                                          |
+| 6C     | MCProxy | P-34                   | `src/mcapp/remote_cmd_vectors.json`, `src/mcapp/remote_cmd_tests.py`                                                                                                                                                                                        |
+| 6D     | mc-chat | T-13, T-14, T-18       | new `tests/test_directed_dst_vectors.py`, `tests/test_commands.py`, `tests/test_hashtag_dst.py`, `tests/test_storage.py`, `tests/test_decoder.py` (sha pins only in these four), `tests/test_admin_control.py`                                              |
+| 6E     | mc-chat | T-12, T-15, T-16       | new `tests/test_netutil.py`, new `tests/test_receive_loop_errors.py`, `tests/test_push.py`, `tests/test_integration.py`, `tests/test_api.py`, `tests/test_mcp_resources.py`                                                                                 |
+| ~~6F~~ | webapp  | T-19 (backlog, Q13)    | `src/sw.ts`, new `src/pwa/swHandlers.ts`, new `src/pwa/__tests__/swHandlers.spec.ts`                                                                                                                                                                        |
+| 6G     | webapp  | T-22, T-23             | the six spec files named in T-22, `src/services/messageProcessor/__tests__/ackMatchVectors.spec.ts`                                                                                                                                                         |
+| 6H     | webapp  | W-11 (client), W-12    | `src/composables/useSSEClient.ts`, `src/stores/sendQueueStore.ts` (pinned; `sendViaClient`, `processQueue` only), `src/services/stallReporter.ts`, new `src/stores/__tests__/sendQueueStore.status.spec.ts`, `src/services/__tests__/stallReporter.spec.ts` |
 
 Unowned, orchestrator: T-06 (an orphan-function check in `gate.sh`, from the verifier's AST scan);
 T-04's SKIPPED label in the runner; T-17 (`empty_parameter_set_mark = "fail_at_collect"` in
@@ -599,7 +600,7 @@ Notes for the briefs:
   `fork-dev` of `/Users/martinwerner/WebDev/MeshCom-Firmware-DEV-Main`, read with `git show`,
   copied byte-exact, with the new sha256. Q4 default: a named exclusion set `{pins, gpio}` in the
   test; `ALLOWLIST` is not changed.
-- 6F (Q13 default): behaviour of `sw.ts` must not change; the handlers move, with `registration`,
+- 6F is dropped (Q13: backlog). Original note: 6F (Q13 default): behaviour of `sw.ts` must not change; the handlers move, with `registration`,
   `clients` and `navigator` injected. `npm run build:strict` and `npm run check:sw` must pass. Own
   commit.
 - 6H: a 4xx fails at once; a 5xx on a chat send goes to the outbox echo gate, no blind retry. The
@@ -607,7 +608,7 @@ Notes for the briefs:
 
 Acceptance checks: every new or changed test goes red under the mutation named in the verdict for
 its finding and green without it (the orchestrator runs the mutations for T-01, T-02, T-03, T-11
-and T-13 itself). No production file changes outside 6F and 6H. Real-surface check for 6F: the
+and T-13 itself). No production file changes outside 6F and 6H. (6F dropped, Q13.) Former real-surface check for 6F: the
 built service worker registers in Chrome, an update to a second build shows the update prompt, and
 `check:sw` passes. A test notification is **not** sent (it needs the operator's OK). Chrome does
 not cover the iPhone: the update banner on the installed iOS PWA is checked by the operator after
