@@ -63,6 +63,7 @@ from mcapp.applink_r1_tests import run_applink_r1_tests
 from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
 from mcapp.backpressure_tests import run_backpressure_tests
+from mcapp.ble_client_retry_tests import run_ble_client_retry_tests
 from mcapp.ble_hydration_tests import run_ble_hydration_tests
 from mcapp.ble_protocol_tests import run_ble_protocol_tests
 from mcapp.ble_transport_status_tests import run_ble_transport_status_tests
@@ -73,6 +74,7 @@ from mcapp.classifier_routes_tests import run_classifier_routes_tests
 from mcapp.commands.dedup_tests import run_dedup_tests
 from mcapp.commands.handler import create_command_handler
 from mcapp.commands.hashtag_dst_tests import run_hashtag_dst_tests
+from mcapp.commands.linkcheck_guard_tests import run_linkcheck_guard_tests
 from mcapp.commands.linkcheck_session_tests import run_linkcheck_session_tests
 from mcapp.commands.parsing_tests import run_parsing_tests
 from mcapp.commands.response_tests import run_response_tests
@@ -100,6 +102,8 @@ from mcapp.node_admin_service_tests import run_node_admin_service_tests
 from mcapp.node_admin_state_tests import run_node_admin_state_tests
 from mcapp.node_admin_wiring_tests import run_node_admin_wiring_tests
 from mcapp.node_console_tests import run_node_console_tests
+from mcapp.origin_guard_tests import run_origin_guard_tests
+from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
 from mcapp.push_tests import run_push_tests
 from mcapp.qrz_tests import run_qrz_tests
 from mcapp.remote_cmd_tests import run_remote_cmd_tests
@@ -460,6 +464,14 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     route_table_ok = await run_route_table_tests()
     print(f"route_table: {'PASS' if route_table_ok else 'FAIL'}")
+    origin_guard_ok = await run_origin_guard_tests()
+    print(f"origin_guard: {'PASS' if origin_guard_ok else 'FAIL'}")
+    push_bounded_read_ok = await run_push_bounded_read_tests()
+    print(f"push_bounded_read: {'PASS' if push_bounded_read_ok else 'FAIL'}")
+    ble_client_retry_ok = await run_ble_client_retry_tests()
+    print(f"ble_client_retry: {'PASS' if ble_client_retry_ok else 'FAIL'}")
+    linkcheck_guard_ok = await run_linkcheck_guard_tests()
+    print(f"linkcheck_guard: {'PASS' if linkcheck_guard_ok else 'FAIL'}")
     weblite_ok = run_weblite_tests()
     print(f"weblite: {'PASS' if weblite_ok else 'FAIL'}")
     timezone_ok = await run_timezone_tests()
@@ -675,6 +687,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and timezone_ok
         and weblite_ok
         and route_table_ok
+        and origin_guard_ok
+        and push_bounded_read_ok
+        and ble_client_retry_ok
+        and linkcheck_guard_ok
         and blocklist_history_ok
         and ble_protocol_ok
         and ble_hydration_ok

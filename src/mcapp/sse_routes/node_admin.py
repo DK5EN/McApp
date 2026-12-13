@@ -11,15 +11,14 @@ nothing here: CORS runs with `allow_headers=["*"]`.
 
 from __future__ import annotations
 
-import ipaddress
 import json
-import socket
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
+from ..lan_origin import _split_host, host_allowed
 from ..node_admin_types import NodeAdminBusyError, NodeAdminError, NodeAdminUnavailableError
 from ..schemas import NodeAdminKeyRequest, NodeAdminSendRequest
 from ..weblite import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -30,56 +29,10 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
-# Name suffixes `Caddyfile.mcapp` serves a LAN box under (`@@HOST@@.<suffix>`).
-_LAN_SUFFIXES = ("local", "fritz.box", "home.arpa", "lan", "home")
-_ALWAYS_NAMES = ("localhost", "mcapp")
 _KEY_BODY_MAX_BYTES = 1024
 _DETAIL_MAX_CHARS = 200
 _KEY_REQUEST_INVALID = "invalid key request"
 _HTTP_UNPROCESSABLE = 422
-
-
-def _split_host(host_header: str | None) -> str | None:
-    """Host header -> lower-cased host without port (and without IPv6 brackets)."""
-    if not host_header:
-        return None
-    host = host_header.strip().lower()
-    if host.startswith("["):
-        end = host.find("]")
-        if end == -1:
-            return None
-        host = host[1:end]
-    elif host.count(":") == 1:
-        host = host.rsplit(":", 1)[0]
-    host = host.rstrip(".")
-    return host or None
-
-
-def _lan_names(hostname: str) -> set[str]:
-    names: set[str] = set()
-    for base in (*_ALWAYS_NAMES, hostname):
-        if not base:
-            continue
-        names.add(base)
-        names.update(f"{base}.{suffix}" for suffix in _LAN_SUFFIXES)
-    return names
-
-
-def host_allowed(host_header: str | None, hostname: str | None = None) -> bool:
-    """True for LAN-only names: localhost, this box under the Caddyfile names,
-    or a loopback/private IP literal. Any other name, a public TLS hostname
-    included, is refused on purpose."""
-    host = _split_host(host_header)
-    if host is None:
-        return False
-    short = (hostname if hostname is not None else socket.gethostname()).split(".")[0].lower()
-    if host in _lan_names(short):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return (ip.is_loopback or ip.is_private) and not ip.is_unspecified
 
 
 def origin_allowed(origin: str | None, host_header: str | None, extra: Sequence[str] = ()) -> bool:

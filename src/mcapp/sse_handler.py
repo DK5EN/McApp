@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from . import __version__
+from . import __version__, lan_origin
 from .ble_client import ConnectionState
 from .classifier import Classifier
 from .command_echo import is_expected_command_echo
@@ -228,7 +228,7 @@ try:
     from .sse_routes.prefs import build_prefs_router
     from .sse_routes.registry import include_all_routers
     from .stall_middleware import StallMiddleware
-    from .weblite import CORSMiddleware, FastAPI, HTTPException
+    from .weblite import FastAPI, HTTPException
 
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -620,14 +620,10 @@ class SSEManager:
             lifespan=lifespan,
         )
 
-        # CORS middleware for cross-origin requests
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["*"],
-        )
+        # Trusted-origin CORS (no credentials) + 403 for foreign-Origin writes (P-02).
+        public, extra = lan_origin.configured_public_name(), lan_origin.trusted_origins_from_env()
+        app.add_middleware(lan_origin.OriginGuardMiddleware, public_name=public, extra=extra)
+        app.add_middleware(lan_origin.TrustedOriginCORSMiddleware, public_name=public, extra=extra)
         # Added after CORS so it is the OUTERMOST layer: the timing covers the
         # whole stack. Pure ASGI on purpose (BaseHTTPMiddleware buffers and
         # would break the /events stream); it skips /events itself.

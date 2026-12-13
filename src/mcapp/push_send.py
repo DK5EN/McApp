@@ -51,6 +51,26 @@ VAPID_TOKEN_LIFETIME_S = 12 * 60 * 60
 _MAX_SUCCESS_STATUS_CODE = 202
 
 
+# A push service's error body is diagnostic text at best; keep at most this
+# many characters of it (P-01a). The rest is never pulled off the socket.
+ERROR_BODY_MAX_BYTES = 768
+
+
+def _read_bounded(response: httpx.Response) -> str:
+    """Stream at most `ERROR_BODY_MAX_BYTES` of the body and drop the rest, so
+    a multi-MB or endless error body never reaches memory, an exception text
+    or a log line. A body read failure yields what was read so far."""
+    kept = bytearray()
+    try:
+        for chunk in response.iter_bytes():
+            kept += chunk[: ERROR_BODY_MAX_BYTES - len(kept)]
+            if len(kept) >= ERROR_BODY_MAX_BYTES:
+                break
+    except httpx.HTTPError:
+        pass
+    return kept.decode("utf-8", errors="replace")
+
+
 class WebPushError(Exception):
     """Delivery failure — the `push_delivery._status_code` / prune-on-4xx path
     reads `.response`, so this carries the same shape `pywebpush.WebPushException`
@@ -167,13 +187,12 @@ def webpush(  # noqa: PLR0913 - mirrors pywebpush.webpush()'s own keyword shape 
     else:
         httpx_timeout = timeout
 
-    poster = client.post if client is not None else httpx.post
-    response = poster(endpoint, content=body, headers=headers, timeout=httpx_timeout)
-
-    if response.status_code > _MAX_SUCCESS_STATUS_CODE:
-        raise WebPushError(
-            f"Push failed: {response.status_code} {response.reason_phrase}\n"
-            f"Response body:{response.text}",
-            response=response,
-        )
+    stream = client.stream if client is not None else httpx.stream
+    with stream("POST", endpoint, content=body, headers=headers, timeout=httpx_timeout) as response:
+        if response.status_code > _MAX_SUCCESS_STATUS_CODE:
+            raise WebPushError(
+                f"Push failed: {response.status_code} {response.reason_phrase}\n"
+                f"Response body:{_read_bounded(response)}",
+                response=response,
+            )
     return response

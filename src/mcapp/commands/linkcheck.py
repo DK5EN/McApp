@@ -46,9 +46,10 @@ from typing import Any
 
 from .. import linkcheck
 from ..logging_setup import get_logger
-from ..util import now_ms
+from ..util import is_callsign_blocked, now_ms
 from ._base import CommandHandlerBase
 from .constants import CALLSIGN_STRICT_RE
+from .linkcheck_pong_path import _pong_path, _PongPath
 
 logger = get_logger(__name__)
 
@@ -86,26 +87,6 @@ _MAX_TARGET_CALLSIGN_LEN = 9
 # RSSI/SNR. The two copies of one frame land ~40-170 ms apart (CLAUDE.md,
 # Unread Cursors); a BLE-only box simply ends the attempt this much later.
 LINKCHECK_SIGNAL_GRACE_S = 2.0
-
-
-class _PongPath(StrEnum):
-    """What a pong copy says about HOW the target's answer reached our node."""
-
-    RF_SIGNAL = "rf_signal"  # Extern-UDP src_type "lora": on air, with RSSI/SNR
-    RF = "rf"  # BLE, no server flag: on air, but no signal footer
-    INTERNET = "internet"  # Extern-UDP src_type "udp", or BLE with msg_server
-
-
-def _pong_path(frame: linkcheck.LinkCheckFrame) -> _PongPath | None:
-    """Classify one pong copy; `None` for a copy that says nothing (our own
-    node's `src_type:"node"` sentinel, or an unknown src_type)."""
-    if frame.src_type == "lora":
-        return _PongPath.RF_SIGNAL
-    if frame.src_type == "udp":
-        return _PongPath.INTERNET
-    if frame.src_type in linkcheck.BLE_SRC_TYPES:
-        return _PongPath.INTERNET if frame.msg_server else _PongPath.RF
-    return None
 
 
 class LinkCheckStatus(StrEnum):
@@ -208,7 +189,7 @@ class LinkCheckMixin(CommandHandlerBase):
                 "callsign, so a self-check can never work"
             )
 
-        if hasattr(self, "blocked_callsigns") and call in self.blocked_callsigns:
+        if hasattr(self, "blocked_callsigns") and is_callsign_blocked(call, self.blocked_callsigns):
             return False, f"Target {call} is blocked"
 
         if (
@@ -273,7 +254,8 @@ class LinkCheckMixin(CommandHandlerBase):
         # The driver task's own `finally` releases the key; this is a
         # defensive no-op in the normal case and a safety net if a session
         # somehow had no attached task.
-        self.link_sessions.pop(call, None)
+        if self.link_sessions.get(call) is session:
+            self.link_sessions.pop(call)
         return True
 
     def linkcheck_snapshot(self) -> list[dict[str, Any]]:
@@ -408,19 +390,22 @@ class LinkCheckMixin(CommandHandlerBase):
            match too. Tokens already credited are refused
            (`_linkcheck_claimed_tokens`), so one pong never counts twice.
         """
-        return self._match_by_ping_id(token) or self._match_by_node_id(frame, token)
+        return self._match_by_ping_id(frame, token) or self._match_by_node_id(frame, token)
 
-    def _match_by_ping_id(self, token: int) -> tuple[str, LinkCheckAttempt, str] | None:
-        late_window_ms = int(LINKCHECK_LATE_WINDOW_S * 1000)
-        for target, session in self.link_sessions.items():
-            for attempt in session.attempts:
-                if attempt.ping_id != token:
-                    continue
-                # Too old to trust as this attempt's reply; keep scanning in
-                # case of a genuine (if unlikely) id collision.
-                if now_ms() - attempt.sent_ms > late_window_ms:
-                    continue
-                return target, attempt, "echo"
+    def _match_by_ping_id(
+        self, frame: linkcheck.LinkCheckFrame, token: int
+    ) -> tuple[str, LinkCheckAttempt, str] | None:
+        # Only the target's own pong counts: a third station echoing the id
+        # must not complete the attempt (P-12).
+        target = frame.origin.strip().upper()
+        for attempt in getattr(self.link_sessions.get(target), "attempts", ()):
+            if attempt.ping_id != token:
+                continue
+            # Too old to trust as this attempt's reply; keep scanning in
+            # case of a genuine (if unlikely) id collision.
+            if now_ms() - attempt.sent_ms > LINKCHECK_LATE_WINDOW_S * 1000:
+                continue
+            return target, attempt, "echo"
         return None
 
     def _match_by_node_id(
