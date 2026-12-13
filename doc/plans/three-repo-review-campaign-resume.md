@@ -11,7 +11,8 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 2 (plan section 6). Waves 0 and 1 done.
+- **Next step:** wave 3 (plan section 6) plus agent 3J (mc-chat blocklist ETag, advisor item from
+  wave 2). Waves 0 to 2 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -32,6 +33,8 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
 - Wave 0 (2026-12-13): MCProxy `1b05a06`, mc-chat `ac87aa0`, webapp `a3b20b2`; all clean, equal
   to `origin/development`.
 - Wave 2 start: MCProxy `254cb9f` (+ docs commit), mc-chat `12c73f2`, webapp `cd05cb1`; all clean.
+- Wave 3 start: MCProxy `f8bb83b` (+ docs commit), mc-chat `fb8b7da`, webapp `7b64278`; all clean.
+  MCProxy holds an unpushed subtree merge: never plain `git pull --rebase`.
 
 ## Wave results
 
@@ -44,7 +47,36 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   Real surface: curl against the launcher; Chrome: W2NYC-1 drawn at -74, Munich unchanged, a
   cross-origin write from the dev origin is accepted, no CORS errors.
 
+- **Wave 2** (2026-12-13): 8 writers, advisor APPROVED with 4 should-fix; 3 applied by the
+  orchestrator (push endpoint trailing root dot and IPv4 shorthands `127.1`/`0x7f.0.0.1` refused,
+  vectors added to v13 before the copy; webapp live `failed` goes through the same rank rule,
+  reason included; `deploy_webapp` before `write_slot_meta`), the 4th (mc-chat blocklist ETag) is
+  wave 3 agent 3J. Orchestrator test edits: `node_admin_service_tests` c3/q10 follow P-13/P-18
+  (advisor judged legitimate); `deploy_order_tests` ran bash in the repo CWD and left `false/`
+  dirs, now `cwd=root`. Contract v13 sha `c789602e...` in all three repos. Proof: rollup suite red
+  on old `query.py`, green, red with the rollup call mutated out. Real DB copy: old code lost
+  1,264 (192 h) / 14,158 (100 h) signal samples, new code 1 (one-time straddling hour).
+  Commits: mc-chat `fb8b7da`; MCProxy `1b10f24` + contract pull `f8bb83b`; webapp `7b64278`.
+  Full gate: mc-chat 3313 passed; MCProxy runner exit 0 before the pull; gate.sh after the pull
+  red only on `node_console` no-loss timing (see follow-ups). 2G Chrome check moved to the wave 3
+  Chrome session (same setup).
+
 ## Open items and follow-ups
+
+- `bootstrap/mcapp.sh:431-433` skips the tarball checksum when no `.sha256` is published
+  (fail-open, same as D-09 was). Backlog at campaign end.
+- `MCAPP_SKIP_CHECKSUM=1`: installing a pinned old release without `.sha256` assets now needs it.
+  Note in RB/backlog at campaign end.
+- `aggregate_hourly_buckets` uses INSERT OR REPLACE: the one hour straddling the last unfloored
+  cutoff loses its partial sum once after the upgrade. Summing into the existing row would close
+  it. Low; backlog.
+- P-21: a numeric-string `alt` ("1234") is dropped, not coerced. Note only.
+- Node Admin now reports in-flight/cool-down by `gate_state`; check in wave 3 that the webapp does
+  not offer a send the server refuses after a forged reply.
+- `node_console` no-loss case (timing, 40 trials, 30 ms yields) is a load flake, not wave 2:
+  load-matched A/B with both trees exported to /tmp failed 1 of 6 on the pre-wave tree and 1 of 6
+  on HEAD (load 10 to 26, another session's PlatformIO build). It failed the wave 2 gate.sh run;
+  every other gate step passed. Candidate for T-10 (timing cases) at campaign end.
 
 - BLE client `keepalive_expiry` (5 s) equals uvicorn's keep-alive; a dropped idle connection now
   fails a send instead of retrying it. Consider 2 s (advisor note, wave 1). Decide at campaign end.
@@ -52,6 +84,12 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   Harmless; noted for the end review.
 - `/tmp/mcchat-probe.FFso` (wave 0 scout) holds a generated mc-chat MCP admin password in
   `run.log`; deleting it was refused in this session, so the operator should delete it.
+
+## Writer brief template
+
+`/tmp/campaign/rules.md` holds the rules every writer reads first (plan section 3 condensed, plus
+the exact run/check commands). Each brief: findings with verdict line ranges, exclusive files with
+pins, plan notes, acceptance checks. If /tmp was wiped, rebuild it from plan section 3.
 
 ## Local launchers
 
