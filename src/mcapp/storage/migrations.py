@@ -23,6 +23,7 @@ from .constants import (
     compute_conversation_key,
     db_write,
 )
+from .signal_attribution import migrate_relayed_signal
 
 logger = get_logger(__name__)
 
@@ -1095,6 +1096,19 @@ class MigrationsMixin(StorageBase):
                     )
                     logger.info("Migration v%d → v47: created applink_credentials", current_version)
                     _set_schema_version(conn, 47)
+
+                if current_version < 48:  # noqa: PLR2004 - schema migration step
+                    # A relayed frame's rssi/snr belong to the LAST HOP, not the originator.
+                    moved, cleared, deleted = migrate_relayed_signal(conn)
+                    logger.info(
+                        "Migration v%d → v48: moved %d signal_log rows, cleared %d signal sets,"
+                        " deleted %d empty station rows",
+                        current_version,
+                        moved,
+                        cleared,
+                        deleted,
+                    )
+                    _set_schema_version(conn, 48)
 
         await asyncio.to_thread(_init_db)
 

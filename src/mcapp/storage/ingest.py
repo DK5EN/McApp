@@ -63,6 +63,11 @@ from .constants import (
     db_write,
     sender_base_sql,
 )
+from .signal_attribution import (
+    fold_position_hardware,
+    last_hop_of,
+    record_signal,
+)
 from .telemetry_fill import ORIGIN_MESHMAP, FillRow
 from .telemetry_reconcile import (
     ALL_FIELDS,
@@ -1114,10 +1119,9 @@ class IngestMixin(StorageBase):
         `signal_via` is the caller-derived (store_message) callsign of whichever station's
         transmission actually delivered this rssi/snr: the last hop of the relay path, or
         `callsign` itself when there is no path (direct reception / BLE MHeard). It is used
-        to key BOTH the signal_buckets accumulation (the chart must describe the link that
-        was actually measured, not the packet's originator) and station_positions.signal_via
-        — signal_log keeps its existing originator-keyed rows (`source` already distinguishes
-        transport there and it feeds backfill/diagnostics, not attribution).
+        to key the signal_buckets accumulation, the signal_log row and the station_positions
+        signal write: the measurement belongs to the last hop only (schema v48, see
+        signal_attribution.py), the originator of a relayed frame gets none of it.
 
         Returns `is_mheard` (the BLE-MHeard sub-condition) since the caller's legacy
         messages-table throttle branch keys off it too.
@@ -1147,12 +1151,11 @@ class IngestMixin(StorageBase):
             source = "mheard" if is_mheard else "lora"
             # Same rule as `_upsert_station_position`'s guard, applied to the two
             # signal-history tables: a placeholder is not a station, so it gets no
-            # signal_log rows and no signal_buckets series. Checked on BOTH
-            # callsigns because they are independent — `callsign` keys signal_log
-            # (the observed station) and `signal_via` keys signal_buckets (the link
-            # that delivered the reading), and either one can be a placeholder
-            # without the other being one.
-            if is_placeholder_callsign(callsign) or is_placeholder_callsign(signal_via):
+            # signal_log rows and no signal_buckets series. Both tables are keyed on
+            # `signal_via` (the station whose transmission was measured), so only a
+            # placeholder last hop drops the reading; a placeholder originator does
+            # not invalidate a real last hop's measurement.
+            if is_placeholder_callsign(signal_via):
                 logger.debug(
                     "Refusing signal history for placeholder callsign=%s signal_via=%s",
                     callsign,
@@ -1160,43 +1163,18 @@ class IngestMixin(StorageBase):
                 )
                 return is_mheard
 
-            # Own echo: a relay repeated OUR OWN frame back to us over RF, so
-            # Extern-UDP delivers it as an ordinary lora reception with
-            # `callsign` == our own station. The rssi/snr on it describe the
-            # relay's transmission (signal_via), never anything about our own
-            # station — there is no "reading" of ourselves to record. Writing
-            # it to signal_log or upserting it onto our own station_positions
-            # row would show a measurement of the relay's link as if it were
-            # our own reception quality (live evidence: station_positions for
-            # DK5EN-98 carried rssi=-118/snr=-8/signal_via='DL2JA-2', a
-            # measurement of DL2JA-2 displayed on our own station). Exact
-            # match only, case-insensitive — NOT base-callsign: DK5EN-1/-2/-90
-            # are separate real nodes of the same operator and their signal is
-            # genuinely measured. An empty `_own_callsign` (not yet wired, or
-            # this storage instance predates the callsign being known) gates
-            # nothing. The signal_buckets accumulation below still runs
-            # either way — it is a genuine measurement of signal_via's link,
-            # independent of who originated the frame.
-            is_own_echo = (
-                bool(self._own_callsign) and callsign.strip().upper() == self._own_callsign
-            )
             if is_mheard and await self._is_mh_replay(callsign, timestamp, message):
                 return is_mheard
-            if not is_own_echo:
-                await self._mutate(
-                    "INSERT INTO signal_log (callsign, timestamp, rssi, snr, source)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    (callsign, timestamp, rssi, snr, source),
-                )
-            # Accumulate into bucket and flush completed ones. Keyed by signal_via
-            # (the last hop that actually delivered this reading), not the packet's
-            # originator `callsign` — see this method's docstring.
-            completed = self._accumulate_signal(signal_via, timestamp, rssi, snr)
-            await self._flush_completed_buckets(completed)
-            if not is_own_echo:
-                await self._upsert_station_position(
-                    callsign, message, "signal", signal_via=signal_via
-                )
+            await record_signal(
+                self,
+                callsign,
+                signal_via,
+                message,
+                timestamp=timestamp,
+                rssi=rssi,
+                snr=snr,
+                source=source,
+            )
 
         return is_mheard
 
@@ -1262,7 +1240,7 @@ class IngestMixin(StorageBase):
 
         cutoff_ms = now_ms() - SIGNAL_BACKFILL_WINDOW_HOURS * 3600 * 1000
         rows = await self._query(
-            "SELECT src, timestamp, rssi, snr FROM messages"
+            "SELECT src, via, timestamp, rssi, snr FROM messages"
             " WHERE src_type = 'lora' AND rssi IS NOT NULL AND snr IS NOT NULL"
             "   AND timestamp >= ?"
             " ORDER BY timestamp",
@@ -1282,7 +1260,8 @@ class IngestMixin(StorageBase):
             batch = rows[batch_start : batch_start + SIGNAL_BACKFILL_BATCH_SIZE]
             to_insert = []
             for row in batch:
-                callsign = (row["src"] or "").split(",")[0].strip()
+                # Same rule as live ingest: the reading belongs to the last hop.
+                callsign = last_hop_of(row["src"], row["via"])[1]
                 rssi, snr, ts = row["rssi"], row["snr"], row["timestamp"]
                 if not (
                     VALID_RSSI_RANGE[0] <= rssi <= VALID_RSSI_RANGE[1]
@@ -2580,6 +2559,7 @@ class IngestMixin(StorageBase):
 
         if is_position:
             await self._store_position(callsign, message, raw, relay_via)
+            await fold_position_hardware(self, callsign, signal_via, message)
 
         # MHeard hooks, additive to _ingest_signal above and MUST run before the
         # `_store_mheard` throttle early-return below (code after it is skipped for
