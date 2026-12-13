@@ -15,7 +15,7 @@ webapp `/Users/martinwerner/WebDev/webapp`. Each repo is committed on its own.
 | 0    | Prep: decisions, snapshot, local launchers               | done    | MCProxy `5628a91`                                                |
 | 1    | Front door and on-air safety                             | done    | MCProxy `254cb9f`, mc-chat `12c73f2`, webapp `cd05cb1`           |
 | 2    | Data integrity; push contract v13 into all three repos   | done    | MCProxy `1b10f24`+`f8bb83b`, mc-chat `fb8b7da`, webapp `7b64278` |
-| 3    | Push validation in MCProxy; history paging cursor        | pending |                                                                  |
+| 3    | Push validation in MCProxy; history paging cursor        | done    | MCProxy `e1721bf`, mc-chat `515464d`, webapp `44096da`           |
 | 4    | Efficiency, input bounds, migration 49                   | pending |                                                                  |
 | 5    | Unread index routing, installer coexistence, host switch | pending |                                                                  |
 | 6    | Test-suite hardening                                     | pending |                                                                  |

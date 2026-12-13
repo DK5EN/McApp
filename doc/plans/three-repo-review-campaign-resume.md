@@ -11,8 +11,7 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 3 (plan section 6) plus agent 3J (mc-chat blocklist ETag, advisor item from
-  wave 2). Waves 0 to 2 done.
+- **Next step:** wave 4 (plan section 6). Waves 0 to 3 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -35,6 +34,7 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
 - Wave 2 start: MCProxy `254cb9f` (+ docs commit), mc-chat `12c73f2`, webapp `cd05cb1`; all clean.
 - Wave 3 start: MCProxy `f8bb83b` (+ docs commit), mc-chat `fb8b7da`, webapp `7b64278`; all clean.
   MCProxy holds an unpushed subtree merge: never plain `git pull --rebase`.
+- Wave 4 start: MCProxy `e1721bf` (+ docs commit), mc-chat `515464d`, webapp `44096da`; all clean.
 
 ## Wave results
 
@@ -61,6 +61,18 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   red only on `node_console` no-loss timing (see follow-ups). 2G Chrome check moved to the wave 3
   Chrome session (same setup).
 
+- **Wave 3** (2026-12-13/14): 8 writers (3A-3G + 3J). Advisor: 1 must-fix (port_guard.sh aborted
+  the bootstrap under `set -eo pipefail` when nothing listens on UDP 1799) + 4 test gaps; fresh
+  high rework, advisor APPROVED. Orchestrator: initial-load window ROW_NUMBER -> RANK in both
+  backends (seam between initial load and first page; 3C had pinned it as strict xfail), Settings
+  'refused' text, suite registration, update-runner/slot_info fixtures now build a venv entry
+  point (`update_runner_fixtures.py` split out at the size pin). Proofs: seam red/green in both
+  backends; 3J ETag-before-validation mutant red; runner venv-refusal mutant red. Real surface:
+  curl on the loopback app (4 refused with 422 `push_endpoint_refused`, FCM/Mozilla/Apple shapes
+  accepted, only those stored); Chrome on group 20 seeded 30 old / 60 blocked / 20 new: scroll
+  reaches all 30 old, no blocked shown, stops with hasMore false. Gate: mc-chat 3323 passed;
+  gate.sh green except `node_console` no-loss (1 of 5 alone at load 13, untouched code).
+
 ## Open items and follow-ups
 
 - `bootstrap/mcapp.sh:431-433` skips the tarball checksum when no `.sha256` is published
@@ -82,6 +94,18 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   fails a send instead of retrying it. Consider 2 s (advisor note, wave 1). Decide at campaign end.
 - mc-chat's origin guard skips any path starting with `/health`, MCProxy only `/health` exactly.
   Harmless; noted for the end review.
+- Wave 3 advisor notes, deferred: (a) push rows stored before v13 are never re-checked; purge
+  once or check `endpoint_accepted` at delivery, both backends. (b) empty endpoint: MCProxy
+  answers pydantic's 422, mc-chat its own 400, contract says 422 `push_endpoint_refused`. (c)
+  `main.py` `_handle_messages_page_command` spreads `**page_data`; an allow-list would stop a
+  future key overwriting `type`/`dst`/`data`. (d) cap eviction and upsert are two statements, two
+  concurrent new subscribes can leave 21 briefly. (e) `deploy_app` does not mark the slot
+  `incomplete` before deploying (activation is covered by the venv checks). (f) a run of rows
+  sharing one timestamp is read whole (RANK, page extension), unbounded only by same-timestamp
+  floods. (g) mc-chat stores the ETag before `_merge` runs. (h) `run_startup_tests.py` prints
+  `page_cursor` after `messages_page_frame` (cosmetic).
+- CORS preflight on the loopback app answered `access-control-allow-methods: GET, POST, OPTIONS`:
+  check whether a cross-origin PUT/DELETE from the dev origin is refused (prod is same-origin).
 - `/tmp/mcchat-probe.FFso` (wave 0 scout) holds a generated mc-chat MCP admin password in
   `run.log`; deleting it was refused in this session, so the operator should delete it.
 
@@ -99,7 +123,10 @@ Never `uv run mcapp`.
   `MessageRouter(storage)` (never started) + `SSEManager("127.0.0.1", port)._create_app()` +
   `uvicorn` on 127.0.0.1, temp DB and `MESHCOM_VAPID_PATH` in a fresh temp dir, callsign DK5EN-98
   (same setup as `route_table_tests.py`). Verified 2026-12-13: `/health`, `/api/status`, `/events`
-  answer. If /tmp was wiped, rebuild it from that description.
+  answer. If /tmp was wiped, rebuild it from that description. It must call
+  `router.register_protocol("sse", manager)`, or every targeted answer (page requests) is dropped.
+  `launch_w3.py` seeds group 20 (30 old / 60 blocked from DL9BLK-1 / 20 new); pass
+  `BASE_T=1797197554088` so its timestamps match the browser's offline cache from earlier runs.
 - **mc-chat:** `H=$(mktemp -d); HOME=$H /Users/martinwerner/WebDev/mc-chat/.venv/bin/python -I
 /tmp/mcchat-launcher/shim.py` (port 18765). The shim patches `uvicorn.Config` to bind 127.0.0.1
   (stock `main.py:600` hard-codes 0.0.0.0) and runs `main()` with `--api-only --no-scraper
