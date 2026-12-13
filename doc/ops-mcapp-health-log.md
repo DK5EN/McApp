@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §69, 2026-12-12 09:35 CET, post-release sweep of production v2.1.31, green, zero findings (W31 resolved live).
+**Newest run:** §70, 2026-12-13 14:10 CET, pre-release sweep of v2.1.32-dev.3 before the v2.1.32 promotion, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3704,3 +3704,32 @@ future-dated signal rows.
 App Link stop.
 
 **Not measured:** a soak of v2.1.31; `udp_target_kind` returning to `identified`; W27; W30 recurrence.
+
+## 70. 2026-12-13 14:10 CET — pre-release sweep of v2.1.32-dev.3 before the v2.1.32 promotion (15 min soak)
+
+**Verdict: green, zero findings.** The box runs v2.1.32-dev.3 (Node Admin BLE page on one row pattern, Custom
+Command output, App Link scan fix, base-call blocklist), deployed 13:55. Promoting after a 15-minute soak is the
+operator's decision (2026-12-13). The promoted tree adds only a dependency refresh and docs on top of the dev tag.
+
+| Anchor      | Value                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.32-dev.3, slot-2, `mcapp` up since 13:55 CET |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`                                |
+| Versions    | schema 47 = `LATEST_SCHEMA_VERSION`, system epoch 10                    |
+| Rate window | last hour unless stated                                                 |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active.
+- **`/api/status`:** `udp_target_kind` `first_seen` (15 min after a restart; §68 read `identified`),
+  `udp_multiple_sources` false.
+- **Database:** 82 MB, WAL 4 MB. 0 msg and 52 pos rows in the last hour. 0 `signal_log` rows stamped in the future.
+- **Journal, last hour:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 201 MB RAM available, disk 12 %, 39.2 °C, load 0.00; `mcapp` RSS 92 MB.
+- **Secrets:** `vapid.json` 0600.
+
+**Gate for this promotion:** `./scripts/gate.sh` PASS after the dependency refresh (`uv lock --upgrade`:
+sse-starlette 3.7.3 plus Windows-only winrt pins; standalone `ble_service` lock refreshed the same; `npm update`).
+Subtrees and the six hand-copied corpora in sync. ICSSW label refresh: timestamp only, not committed.
+
+**Watch:** `udp_target_kind` should read `identified` again in the post-release sweep.
+
+**Not measured:** a soak of hours; stall rows; a Node Admin setting sent to the node.
