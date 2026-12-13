@@ -31,9 +31,10 @@ Coverage:
   * Own-echo gating: our own frame relayed back to us over RF (`callsign` ==
     the configured own callsign) writes NO signal_log row and NO
     station_positions signal upsert onto our own row, but the relay's link
-    (`signal_via`) still accumulates into signal_buckets — it is a genuine
-    measurement of that link. A different SSID of the same base operator
-    callsign (e.g. DK5EN-1 vs the configured DK5EN-98) is NOT gated: exact
+    (`signal_via`) is a genuine measurement of that link and is written under
+    the relay (signal_log, station row, signal_buckets). A frame whose LAST hop
+    is our own call writes nothing (relayed_signal_tests). A different SSID of the same base
+    operator callsign (e.g. DK5EN-1 vs the configured DK5EN-98) is NOT gated: exact
     match only, never base-callsign.
   * `clear_own_signal` nulls a pre-poisoned own station_positions row exactly
     once (idempotent: a second call against the same row is a no-op), and
@@ -101,25 +102,28 @@ async def run_signal_via_tests() -> bool:
                 "snr": -10.0,
             }
             await storage.store_message(relay_msg, json.dumps(relay_msg))
-            relay_row = await _station_row(originator)
+            relay_row = await _station_row(last_hop)
             results.append(
                 (
                     (
-                        "relayed frame: signal_via on the ORIGINATOR's row is the LAST hop,"
-                        f" not the originator ({last_hop!r})"
+                        "relayed frame: signal_via on the LAST hop's row is the last hop"
+                        f" ({last_hop!r}); the originator gets no station_positions row"
                     ),
-                    relay_row is not None and relay_row.get("signal_via") == last_hop,
+                    relay_row is not None
+                    and relay_row.get("signal_via") == last_hop
+                    and await _station_row(originator) is None,
                 )
             )
 
-            # signal_log still keyed by the originator, tagged 'lora' (unchanged).
+            # signal_log is keyed by the last hop (schema v48), tagged 'lora'.
             results.append(
                 (
                     (
-                        "relayed frame: signal_log row is still keyed by the ORIGINATOR"
-                        " (unchanged; only the bucket key and station_positions.signal_via move)"
+                        "relayed frame: signal_log row is keyed by the LAST hop,"
+                        " none for the ORIGINATOR"
                     ),
-                    await _signal_log_sources(originator) == ["lora"],
+                    await _signal_log_sources(last_hop) == ["lora"]
+                    and await _signal_log_sources(originator) == [],
                 )
             )
 
@@ -312,6 +316,12 @@ async def _test_own_echo_and_clear_own_signal(results: list[tuple[str, bool]]) -
                     await _signal_log_sources(own_callsign) == [],
                 )
             )
+            results.append(
+                (
+                    "own echo: the relay's reading IS written under the relay (signal_log)",
+                    await _signal_log_sources(own_last_hop) == ["lora"],
+                )
+            )
             own_bucket_key = (own_last_hop, own_bucket_start)
             own_bucket_accumulated = (
                 own_bucket_key in storage._bucket_accumulators
@@ -344,21 +354,25 @@ async def _test_own_echo_and_clear_own_signal(results: list[tuple[str, bool]]) -
                 "snr": 2.0,
             }
             await storage.store_message(same_base_msg, json.dumps(same_base_msg))
-            same_base_row = await _station_row(same_base_cs)
+            same_base_row = await _station_row(same_base_last_hop)
             results.append(
                 (
                     (
                         "same-base, different SSID (DK5EN-1 vs own DK5EN-98): signal IS"
-                        " written — exact match only, never base-callsign"
+                        " written (to its last hop) — exact match only, never base-callsign"
                     ),
                     same_base_row is not None
-                    and same_base_row.get("signal_via") == same_base_last_hop,
+                    and same_base_row.get("signal_via") == same_base_last_hop
+                    and await _station_row(same_base_cs) is None,
                 )
             )
             results.append(
                 (
-                    "same-base, different SSID: signal_log row IS written",
-                    await _signal_log_sources(same_base_cs) == ["lora"],
+                    (
+                        "same-base, different SSID: signal_log row IS written (under the last"
+                        " hop, after the relay's own-echo reading from case 1)"
+                    ),
+                    await _signal_log_sources(same_base_last_hop) == ["lora", "lora"],
                 )
             )
 
@@ -397,7 +411,7 @@ async def _test_own_echo_and_clear_own_signal(results: list[tuple[str, bool]]) -
                 )
             )
 
-            other_row_after_clear = await _station_row(same_base_cs)
+            other_row_after_clear = await _station_row(same_base_last_hop)
             results.append(
                 (
                     "clear_own_signal: an unrelated station's row is left untouched",

@@ -137,6 +137,7 @@ from mcapp.storage.node_admin_storage_tests import run_node_admin_storage_tests
 from mcapp.storage.origin_tests import run_origin_tests
 from mcapp.storage.query_tests import run_query_tests
 from mcapp.storage.read_cursor_tests import run_read_cursor_tests
+from mcapp.storage.relayed_signal_tests import run_relayed_signal_tests
 from mcapp.storage.signal_via_tests import run_signal_via_tests
 from mcapp.storage.store_notice_tests import run_store_notice_tests
 from mcapp.storage.suppression_tests import run_suppression_predicate_tests
@@ -337,6 +338,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     signal_via_ok = await run_signal_via_tests()
     print(f"signal_via: {'PASS' if signal_via_ok else 'FAIL'}")
+
+    relayed_signal_ok = await run_relayed_signal_tests()
+    print(f"relayed_signal: {'PASS' if relayed_signal_ok else 'FAIL'}")
 
     mheard_attribution_ok = await run_mheard_attribution_tests()
     print(f"mheard_attribution: {'PASS' if mheard_attribution_ok else 'FAIL'}")
@@ -617,6 +621,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and telemetry_read_ok
         and telemetry_cache_ok
         and signal_via_ok
+        and relayed_signal_ok
         and mheard_attribution_ok
         and hey_path_ok
         and connection_lifecycle_ok

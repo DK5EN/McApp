@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §70, 2026-12-13 14:10 CET, pre-release sweep of v2.1.32-dev.3 before the v2.1.32 promotion, green, zero findings.
+**Newest run:** §72, 2026-12-13 15:55 CET, pre-release sweep of v2.1.33-dev.1 before the v2.1.33 promotion, green, zero findings.
 
 ## Verifiziert 2026-11-10
 
@@ -3733,3 +3733,59 @@ Subtrees and the six hand-copied corpora in sync. ICSSW label refresh: timestamp
 **Watch:** `udp_target_kind` should read `identified` again in the post-release sweep.
 
 **Not measured:** a soak of hours; stall rows; a Node Admin setting sent to the node.
+
+## 71. 2026-12-13 14:15 CET — post-release sweep of production v2.1.32 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the Update page; the runner logged
+`Finished: {"status": "success", "version": "v2.1.32", "slot": 1, "converge": "ok", "duration_s": 118}`, and slot 1
+is what `current` points to.
+
+| Anchor   | Value                                                              |
+| -------- | ------------------------------------------------------------------ |
+| Running  | `webapp/version.html` v2.1.32, slot-1, `mcapp` up since 14:14 CET  |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`                           |
+| Versions | schema 47 = `LATEST_SCHEMA_VERSION`, system epoch 10               |
+| Package  | 3 `*_tests.py`/`.json` files in the active slot (production shape) |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `features`: `node_admin`, `internet_feed`.
+- **Data flow:** 19 rows stored in the 10 min around the deploy.
+- **Journal since 14:13:** `mcapp` and `mcapp-ble` at `-p warning`: no entries.
+- **Host:** 188 MB RAM available, 46.7 °C (deploy load), `mcapp` RSS 90 MB. `vapid.json` 0600.
+- **`udp_target_kind`:** still `first_seen` one minute after the restart; the §70 watch point stays open.
+
+**Not measured:** a soak of hours; a Node Admin setting sent to the node.
+
+## 72. 2026-12-13 15:55 CET — pre-release sweep of v2.1.33-dev.1 before the v2.1.33 promotion (13 min soak, rechecked at 21 min)
+
+**Verdict: green, zero findings.** The box runs v2.1.33-dev.1 (RSSI/SNR of a relayed frame attributed to the last
+hop, schema 48 repair migration; webapp position lists require a fix), deployed 15:41. Promoting after a short soak
+is the operator's decision (2026-12-13). The promoted tree is the dev tag plus docs; the dependency refresh found
+nothing to update in either repo.
+
+| Anchor      | Value                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.33-dev.1, slot-0, `mcapp` up since 15:41 CET |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble` (also at 16:02)                |
+| Versions    | schema 48 = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 10     |
+| Rate window | last hour unless stated                                                 |
+
+- **Services:** `mcapp`, `mcapp-ble`, `caddy`, `lighttpd` active. `/health` healthy.
+- **`/api/status`:** `udp_target_kind` `identified` (closes the §70/§71 watch point), `udp_multiple_sources` false,
+  no untrusted source IPs, 0 suppressed target changes.
+- **Database:** 86 MB, WAL 4 MB. 18 364 messages, 152 stations, 0 `{CET}` rows, 0 unclassified in the last hour.
+  0 msg, 65 pos and 214 `signal_log` rows in the last hour; 0 `signal_log` rows stamped in the future.
+- **Schema 48 effect:** 2 station rows without coordinates remain after the migration removed the data-less ones.
+- **Uptime ledger:** last `{CET}` beacon 415 s ago, heartbeat 11 s, 191 gap/dark rows.
+- **Journal:** `mcapp` 24 h and `mcapp` + `mcapp-ble` since 15:41 at `-p warning`: no entries.
+- **Host:** 183 MB RAM available, swap 25 MB used of 462 MB, disk 12 %, 41.9 °C, load 0.35; `mcapp` RSS 109 MB
+  (§70: 92 MB, §71: 90 MB; 13 min after start, watch in the post-release sweep), `caddy` 30 MB.
+- **Secrets/TLS:** `vapid.json` 0600 (JSON key file), `config.json` 0640 (W2 as recorded); Caddy internal CA leaf,
+  12 h validity.
+
+**Gate for this promotion:** `./scripts/gate.sh` PASS on the dev tag tree (no dependency bumps: `uv lock --upgrade`,
+the standalone `ble_service` lock and `npm update` all unchanged). Subtrees in sync (only untracked `__pycache__`
+differs), the six hand-copied corpora match. ICSSW label refresh: timestamp only, not committed.
+
+**Watch:** `mcapp` RSS against the §70/§71 values in the post-release sweep.
+
+**Not measured:** a soak of hours; a relayed chat frame observed end to end after the deploy.

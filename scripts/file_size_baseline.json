@@ -45,7 +45,7 @@
   "src/mcapp/sse_handler.py": 1993,
   "src/mcapp/stalls.py": 926,
   "src/mcapp/storage/ack_status_tests.py": 1995,
-  "src/mcapp/storage/ingest.py": 3345,
+  "src/mcapp/storage/ingest.py": 3325,
   "src/mcapp/storage/migration_chain_tests.py": 1404,
   "src/mcapp/storage/prefs.py": 616,
   "src/mcapp/storage/query.py": 2046,
