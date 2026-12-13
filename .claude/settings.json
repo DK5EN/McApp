@@ -1,5 +1,0 @@
-{
-  "permissions": {
-    "allow": ["Bash(./scripts/release.sh 2)", "Bash(./scripts/release.sh 2 *)"]
-  }
-}
