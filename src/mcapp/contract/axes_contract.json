@@ -2,7 +2,7 @@
   "schema": 3,
   "source": {
     "repo": "mcmap",
-    "commit": "97feb342dfd8130bbda91e1548148b8fb84fef19"
+    "commit": "9ff2e66478d24822a5e136c627bfff7dcedff776"
   },
   "constants": {
     "CADENCE_WINDOW": 8,
@@ -2811,202 +2811,232 @@
         ]
       },
       {
-        "text": "Neue Version v9.99a https://example.org/releases/tag/v9.99a",
+        "text": "https://mc-dash.dig-italia.it/",
         "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "NUM",
-          "WORD",
           "URL"
         ]
       },
       {
-        "text": "Das ist ein Test der Antenne auf dem Dach heute",
+        "text": "Meteo - T: 12.3C H: 80% P: 0.0mm W: 1.2km/h",
         "classes": [
           "WORD",
+          "PUNCT",
+          "WORD",
+          "PUNCT",
+          "UNIT",
+          "WORD",
+          "PUNCT",
+          "UNIT",
+          "WORD",
+          "PUNCT",
+          "UNIT",
+          "WORD",
+          "PUNCT",
+          "UNIT"
+        ]
+      },
+      {
+        "text": "OV-Abend am Donnerstag 18:30 im Vereinsheim",
+        "classes": [
+          "WORD",
+          "PUNCT",
           "WORD",
           "WORD",
           "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
+          "TIME",
           "WORD",
           "WORD"
         ]
       },
       {
-        "text": "SISMA M2.7 14:10 Beispielmeer prof 20km",
+        "text": "Hi Erika, your connection is via LoRa, last contact 03.05.2026 08:12 >",
         "classes": [
           "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD",
+          "DATE",
+          "TIME",
+          "CMD"
+        ]
+      },
+      {
+        "text": "XX1ABC-12, JN53os, 4.40a, TLORA-V2.1, 02.02.2030, 11:11",
+        "classes": [
+          "CALL",
+          "PUNCT",
+          "LOC",
+          "PUNCT",
+          "NUM",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "PUNCT",
           "CALL",
           "PUNCT",
           "NUM",
-          "TIME",
-          "WORD",
-          "WORD",
-          "NUM",
-          "WORD"
-        ]
-      },
-      {
-        "text": "Hat jemand ein Gateway in der Nähe?",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "PUNCT"
-        ]
-      },
-      {
-        "text": "POS GPS -33.1,151.2 alt 5m",
-        "classes": [
-          "WORD",
-          "WORD",
-          "NUM",
-          "PUNCT",
-          "NUM",
-          "WORD",
-          "NUM",
-          "WORD"
-        ]
-      },
-      {
-        "text": "TERREMOTO zona Nord: prime verifiche in corso",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "PUNCT",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD"
-        ]
-      },
-      {
-        "text": "Schau mal rein: https://example.org/cam",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "PUNCT",
-          "URL"
-        ]
-      },
-      {
-        "text": "Testnachricht vom neuen Knoten",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD"
-        ]
-      },
-      {
-        "text": "[CNT:1/8][INT:60] https://example.org/ov",
-        "classes": [
-          "PUNCT",
-          "WORD",
-          "PUNCT",
-          "NUM",
-          "PUNCT",
-          "NUM",
-          "PUNCT",
-          "PUNCT",
-          "WORD",
-          "PUNCT",
-          "NUM",
-          "PUNCT",
-          "URL"
-        ]
-      },
-      {
-        "text": "Das Gateway läuft seit gestern wieder stabil",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD",
-          "WORD"
-        ]
-      },
-      {
-        "text": "Habt ihr auch 11°?",
-        "classes": [
-          "WORD",
-          "WORD",
-          "WORD",
-          "UNIT",
-          "PUNCT"
-        ]
-      },
-      {
-        "text": "{CET}2026-01-02 03:04:05",
-        "classes": [
-          "PUNCT",
-          "WORD",
           "PUNCT",
           "DATE",
+          "PUNCT",
           "TIME"
         ]
       },
       {
-        "text": "Cmds: >help, kennt das jemand?",
+        "text": "Hier 14C und wolkig",
         "classes": [
           "WORD",
-          "PUNCT",
-          "CMD",
+          "UNIT",
           "WORD",
-          "WORD",
-          "WORD",
-          "PUNCT"
+          "WORD"
         ]
       },
       {
-        "text": "[DYPLOM] XX1ABC @ Example Award Programme | 7.074 MHz FT8",
+        "text": "Contest Mo 19:00 UKW, Mi 18:00 FT8",
+        "classes": [
+          "WORD",
+          "WORD",
+          "TIME",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "TIME",
+          "CALL"
+        ]
+      },
+      {
+        "text": "Danke fuer die Teilnahme am Meshday. Deine QSL: https://example.org/qsl/x",
+        "classes": [
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "URL"
+        ]
+      },
+      {
+        "text": "Danke dir, ciao",
+        "classes": [
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD"
+        ]
+      },
+      {
+        "text": "Reichweiten Test gestern",
+        "classes": [
+          "WORD",
+          "WORD",
+          "WORD"
+        ]
+      },
+      {
+        "text": "ich bin müde, gute Nacht",
+        "classes": [
+          "WORD",
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD"
+        ]
+      },
+      {
+        "text": "@XX2DEF GM, hier auch 11°",
+        "classes": [
+          "PUNCT",
+          "CALL",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD",
+          "UNIT"
+        ]
+      },
+      {
+        "text": "🌡 12.4°C 💧 71% 🌬 3 km/h 1013 hPa",
+        "classes": [
+          "EMOJI",
+          "UNIT",
+          "EMOJI",
+          "UNIT",
+          "EMOJI",
+          "UNIT",
+          "UNIT"
+        ]
+      },
+      {
+        "text": "WX Temp: 12 QNH 1013",
+        "classes": [
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "NUM",
+          "WORD",
+          "NUM"
+        ]
+      },
+      {
+        "text": "Contest Termine diese Woche",
+        "classes": [
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD"
+        ]
+      },
+      {
+        "text": "Danke dir, bis später",
+        "classes": [
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD"
+        ]
+      },
+      {
+        "text": "  [dyplom] XX1ABC @ Example Award | 430.2 MHz FM",
         "classes": [
           "PUNCT",
           "WORD",
           "PUNCT",
           "CALL",
           "PUNCT",
-          "WORD",
           "WORD",
           "WORD",
           "PIPE",
           "NUM",
           "WORD",
-          "CALL"
+          "WORD"
         ]
       },
       {
-        "text": "n'Abend zusammen",
+        "text": "@XX1ABC siema",
         "classes": [
-          "WORD",
           "PUNCT",
-          "WORD",
+          "CALL",
           "WORD"
         ]
       },
       {
-        "text": "Ich sage hejka",
+        "text": "Um 19:30 Uhr findet wieder die OV-Runde statt auf 145.500 MHz",
         "classes": [
           "WORD",
-          "WORD",
-          "WORD"
-        ]
-      },
-      {
-        "text": "Ich war gestern beim Clubabend, war nett",
-        "classes": [
+          "TIME",
           "WORD",
           "WORD",
           "WORD",
@@ -3014,6 +3044,28 @@
           "WORD",
           "PUNCT",
           "WORD",
+          "WORD",
+          "WORD",
+          "NUM",
+          "WORD"
+        ]
+      },
+      {
+        "text": "Hallo Peter, schaffst du es heute um 19 Uhr zum OV-Abend",
+        "classes": [
+          "WORD",
+          "WORD",
+          "PUNCT",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "WORD",
+          "NUM",
+          "WORD",
+          "WORD",
+          "WORD",
+          "PUNCT",
           "WORD"
         ]
       },
@@ -3026,23 +3078,16 @@
         ]
       },
       {
-        "text": "ping\r",
+        "text": "--info\n",
         "classes": [
-          "WORD"
+          "CMD"
         ]
       },
       {
-        "text": "https://example.org/\n",
-        "classes": [
-          "URL"
-        ]
-      },
-      {
-        "text": "Temp: 12 hPa\r\nmore",
+        "text": "gruß aus Wien",
         "classes": [
           "WORD",
-          "PUNCT",
-          "UNIT",
+          "WORD",
           "WORD"
         ]
       }
@@ -4906,194 +4951,238 @@
         ]
       },
       {
-        "text": "Neue Version v9.99a https://example.org/releases/tag/v9.99a",
+        "text": "https://mc-dash.dig-italia.it/",
         "tokens": [
-          "99a",
-          "example",
+          "dash",
+          "dig",
           "https",
-          "neue",
-          "org",
-          "releases",
-          "tag",
-          "v9",
-          "version"
+          "it",
+          "italia",
+          "mc"
         ]
       },
       {
-        "text": "Das ist ein Test der Antenne auf dem Dach heute",
+        "text": "Meteo - T: 12.3C H: 80% P: 0.0mm W: 1.2km/h",
         "tokens": [
-          "antenne",
-          "auf",
-          "dach",
-          "das",
-          "dem",
-          "der",
-          "ein",
-          "heute",
-          "ist",
-          "test"
+          "0mm",
+          "12",
+          "2km",
+          "3c",
+          "80",
+          "meteo"
         ]
       },
       {
-        "text": "SISMA M2.7 14:10 Beispielmeer prof 20km",
+        "text": "OV-Abend am Donnerstag 18:30 im Vereinsheim",
         "tokens": [
-          "10",
-          "14",
-          "20km",
-          "beispielmeer",
-          "m2",
-          "prof",
-          "sisma"
+          "18",
+          "30",
+          "abend",
+          "am",
+          "donnerstag",
+          "im",
+          "ov",
+          "vereinsheim"
         ]
       },
       {
-        "text": "Hat jemand ein Gateway in der Nähe?",
+        "text": "Hi Erika, your connection is via LoRa, last contact 03.05.2026 08:12 >",
         "tokens": [
-          "der",
-          "ein",
-          "gateway",
-          "hat",
-          "in",
-          "jemand",
-          "nähe"
-        ]
-      },
-      {
-        "text": "POS GPS -33.1,151.2 alt 5m",
-        "tokens": [
-          "151",
-          "33",
-          "5m",
-          "alt",
-          "gps",
-          "pos"
-        ]
-      },
-      {
-        "text": "TERREMOTO zona Nord: prime verifiche in corso",
-        "tokens": [
-          "corso",
-          "in",
-          "nord",
-          "prime",
-          "terremoto",
-          "verifiche",
-          "zona"
-        ]
-      },
-      {
-        "text": "Schau mal rein: https://example.org/cam",
-        "tokens": [
-          "cam",
-          "example",
-          "https",
-          "mal",
-          "org",
-          "rein",
-          "schau"
-        ]
-      },
-      {
-        "text": "Testnachricht vom neuen Knoten",
-        "tokens": [
-          "knoten",
-          "neuen",
-          "testnachricht",
-          "vom"
-        ]
-      },
-      {
-        "text": "[CNT:1/8][INT:60] https://example.org/ov",
-        "tokens": [
-          "60",
-          "cnt",
-          "example",
-          "https",
-          "int",
-          "org",
-          "ov"
-        ]
-      },
-      {
-        "text": "Das Gateway läuft seit gestern wieder stabil",
-        "tokens": [
-          "das",
-          "gateway",
-          "gestern",
-          "läuft",
-          "seit",
-          "stabil",
-          "wieder"
-        ]
-      },
-      {
-        "text": "Habt ihr auch 11°?",
-        "tokens": [
-          "11",
-          "auch",
-          "habt",
-          "ihr"
-        ]
-      },
-      {
-        "text": "{CET}2026-01-02 03:04:05",
-        "tokens": [
-          "01",
-          "02",
           "03",
-          "04",
           "05",
+          "08",
+          "12",
           "2026",
-          "cet"
+          "connection",
+          "contact",
+          "erika",
+          "hi",
+          "is",
+          "last",
+          "lora",
+          "via",
+          "your"
         ]
       },
       {
-        "text": "Cmds: >help, kennt das jemand?",
+        "text": "XX1ABC-12, JN53os, 4.40a, TLORA-V2.1, 02.02.2030, 11:11",
         "tokens": [
-          "cmds",
-          "das",
-          "help",
-          "jemand",
-          "kennt"
-        ]
-      },
-      {
-        "text": "[DYPLOM] XX1ABC @ Example Award Programme | 7.074 MHz FT8",
-        "tokens": [
-          "074",
-          "award",
-          "dyplom",
-          "example",
-          "ft8",
-          "mhz",
-          "programme",
+          "02",
+          "11",
+          "12",
+          "2030",
+          "40a",
+          "jn53os",
+          "tlora",
+          "v2",
           "xx1abc"
         ]
       },
       {
-        "text": "n'Abend zusammen",
+        "text": "Hier 14C und wolkig",
         "tokens": [
-          "abend",
-          "zusammen"
+          "14c",
+          "hier",
+          "und",
+          "wolkig"
         ]
       },
       {
-        "text": "Ich sage hejka",
+        "text": "Contest Mo 19:00 UKW, Mi 18:00 FT8",
         "tokens": [
-          "hejka",
-          "ich",
-          "sage"
+          "00",
+          "18",
+          "19",
+          "contest",
+          "ft8",
+          "mi",
+          "mo",
+          "ukw"
         ]
       },
       {
-        "text": "Ich war gestern beim Clubabend, war nett",
+        "text": "Danke fuer die Teilnahme am Meshday. Deine QSL: https://example.org/qsl/x",
         "tokens": [
-          "beim",
-          "clubabend",
+          "am",
+          "danke",
+          "deine",
+          "die",
+          "example",
+          "fuer",
+          "https",
+          "meshday",
+          "org",
+          "qsl",
+          "teilnahme"
+        ]
+      },
+      {
+        "text": "Danke dir, ciao",
+        "tokens": [
+          "ciao",
+          "danke",
+          "dir"
+        ]
+      },
+      {
+        "text": "Reichweiten Test gestern",
+        "tokens": [
           "gestern",
+          "reichweiten",
+          "test"
+        ]
+      },
+      {
+        "text": "ich bin müde, gute Nacht",
+        "tokens": [
+          "bin",
+          "gute",
           "ich",
-          "nett",
-          "war"
+          "müde",
+          "nacht"
+        ]
+      },
+      {
+        "text": "@XX2DEF GM, hier auch 11°",
+        "tokens": [
+          "11",
+          "auch",
+          "gm",
+          "hier",
+          "xx2def"
+        ]
+      },
+      {
+        "text": "🌡 12.4°C 💧 71% 🌬 3 km/h 1013 hPa",
+        "tokens": [
+          "1013",
+          "12",
+          "71",
+          "hpa",
+          "km"
+        ]
+      },
+      {
+        "text": "WX Temp: 12 QNH 1013",
+        "tokens": [
+          "1013",
+          "12",
+          "qnh",
+          "temp",
+          "wx"
+        ]
+      },
+      {
+        "text": "Contest Termine diese Woche",
+        "tokens": [
+          "contest",
+          "diese",
+          "termine",
+          "woche"
+        ]
+      },
+      {
+        "text": "Danke dir, bis später",
+        "tokens": [
+          "bis",
+          "danke",
+          "dir",
+          "später"
+        ]
+      },
+      {
+        "text": "  [dyplom] XX1ABC @ Example Award | 430.2 MHz FM",
+        "tokens": [
+          "430",
+          "award",
+          "dyplom",
+          "example",
+          "fm",
+          "mhz",
+          "xx1abc"
+        ]
+      },
+      {
+        "text": "@XX1ABC siema",
+        "tokens": [
+          "siema",
+          "xx1abc"
+        ]
+      },
+      {
+        "text": "Um 19:30 Uhr findet wieder die OV-Runde statt auf 145.500 MHz",
+        "tokens": [
+          "145",
+          "19",
+          "30",
+          "500",
+          "auf",
+          "die",
+          "findet",
+          "mhz",
+          "ov",
+          "runde",
+          "statt",
+          "uhr",
+          "um",
+          "wieder"
+        ]
+      },
+      {
+        "text": "Hallo Peter, schaffst du es heute um 19 Uhr zum OV-Abend",
+        "tokens": [
+          "19",
+          "abend",
+          "du",
+          "es",
+          "hallo",
+          "heute",
+          "ov",
+          "peter",
+          "schaffst",
+          "uhr",
+          "um",
+          "zum"
         ]
       },
       {
@@ -5105,26 +5194,17 @@
         ]
       },
       {
-        "text": "ping\r",
+        "text": "--info\n",
         "tokens": [
-          "ping"
+          "info"
         ]
       },
       {
-        "text": "https://example.org/\n",
+        "text": "gruß aus Wien",
         "tokens": [
-          "example",
-          "https",
-          "org"
-        ]
-      },
-      {
-        "text": "Temp: 12 hPa\r\nmore",
-        "tokens": [
-          "12",
-          "hpa",
-          "more",
-          "temp"
+          "aus",
+          "gruß",
+          "wien"
         ]
       }
     ],
@@ -8461,7 +8541,149 @@
         "skeleton": "WORD*2 PUNCT WORD PUNCT WORD PUNCT PIPE WORD PUNCT WORD"
       },
       {
-        "text": "Neue Version v9.99a https://example.org/releases/tag/v9.99a",
+        "text": "https://mc-dash.dig-italia.it/",
+        "dominant": "PROSE",
+        "signals": [
+          "url",
+          "no-words",
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE"
+        ],
+        "skeleton": "URL"
+      },
+      {
+        "text": "Meteo - T: 12.3C H: 80% P: 0.0mm W: 1.2km/h",
+        "dominant": "MEASUREMENT",
+        "signals": [
+          "unit-values",
+          "mostly-data"
+        ],
+        "states": [
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT"
+        ],
+        "skeleton": "WORD PUNCT WORD PUNCT UNIT WORD PUNCT UNIT WORD PUNCT UNIT WORD PUNCT UNIT"
+      },
+      {
+        "text": "OV-Abend am Donnerstag 18:30 im Vereinsheim",
+        "dominant": "PROSE",
+        "signals": [
+          "clock",
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "NUMERIC_REPORT",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "WORD PUNCT WORD*3 TIME WORD*2"
+      },
+      {
+        "text": "Hi Erika, your connection is via LoRa, last contact 03.05.2026 08:12 >",
+        "dominant": "PROSE",
+        "signals": [
+          "clock",
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "SIGNATURE",
+          "SIGNATURE",
+          "SIGNATURE"
+        ],
+        "skeleton": "WORD*2 PUNCT WORD*5 PUNCT WORD*2 DATE TIME CMD"
+      },
+      {
+        "text": "XX1ABC-12, JN53os, 4.40a, TLORA-V2.1, 02.02.2030, 11:11",
+        "dominant": "MEASUREMENT",
+        "signals": [
+          "locator",
+          "callsign-led",
+          "clock"
+        ],
+        "states": [
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "NUMERIC_REPORT",
+          "SIGNATURE",
+          "SIGNATURE",
+          "SIGNATURE",
+          "SIGNATURE"
+        ],
+        "skeleton": "CALL PUNCT LOC PUNCT NUM WORD PUNCT WORD PUNCT CALL PUNCT NUM PUNCT DATE PUNCT TIME"
+      },
+      {
+        "text": "Hier 14C und wolkig",
+        "dominant": "PROSE",
+        "signals": [
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "NUMERIC_REPORT",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "WORD UNIT WORD*2"
+      },
+      {
+        "text": "Contest Mo 19:00 UKW, Mi 18:00 FT8",
+        "dominant": "SIGNATURE",
+        "signals": [
+          "clock"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "NUMERIC_REPORT",
+          "NUMERIC_REPORT",
+          "SIGNATURE",
+          "SIGNATURE",
+          "SIGNATURE",
+          "SIGNATURE"
+        ],
+        "skeleton": "WORD*2 TIME WORD PUNCT WORD TIME CALL"
+      },
+      {
+        "text": "Danke fuer die Teilnahme am Meshday. Deine QSL: https://example.org/qsl/x",
         "dominant": "PROSE",
         "signals": [
           "url",
@@ -8473,12 +8695,60 @@
           "PROSE",
           "PROSE",
           "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
           "PROSE"
         ],
-        "skeleton": "WORD*3 NUM WORD URL"
+        "skeleton": "WORD*6 PUNCT WORD*2 PUNCT URL"
       },
       {
-        "text": "Das ist ein Test der Antenne auf dem Dach heute",
+        "text": "Danke dir, ciao",
+        "dominant": "PROSE",
+        "signals": [
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "WORD*2 PUNCT WORD"
+      },
+      {
+        "text": "Reichweiten Test gestern",
+        "dominant": "PROSE",
+        "signals": [
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "WORD*3"
+      },
+      {
+        "text": "ich bin müde, gute Nacht",
+        "dominant": "PROSE",
+        "signals": [
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "WORD*3 PUNCT WORD*2"
+      },
+      {
+        "text": "@XX2DEF GM, hier auch 11°",
         "dominant": "PROSE",
         "signals": [
           "mostly-prose"
@@ -8490,53 +8760,32 @@
           "PROSE",
           "PROSE",
           "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
+          "MEASUREMENT"
         ],
-        "skeleton": "WORD*10"
+        "skeleton": "PUNCT CALL WORD PUNCT WORD*2 UNIT"
       },
       {
-        "text": "SISMA M2.7 14:10 Beispielmeer prof 20km",
-        "dominant": "PROSE",
+        "text": "🌡 12.4°C 💧 71% 🌬 3 km/h 1013 hPa",
+        "dominant": "MEASUREMENT",
         "signals": [
-          "clock",
-          "mostly-prose"
+          "unit-values",
+          "emoji-led",
+          "no-words",
+          "mostly-data"
         ],
         "states": [
-          "PROSE",
-          "SIGNATURE",
-          "SIGNATURE",
-          "NUMERIC_REPORT",
-          "NUMERIC_REPORT",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
+          "MEASUREMENT",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "SEPARATOR",
+          "MEASUREMENT",
+          "MEASUREMENT"
         ],
-        "skeleton": "WORD CALL PUNCT NUM TIME WORD*2 NUM WORD"
+        "skeleton": "EMOJI UNIT EMOJI UNIT EMOJI UNIT*2"
       },
       {
-        "text": "Hat jemand ein Gateway in der Nähe?",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
-        ],
-        "skeleton": "WORD*7 PUNCT"
-      },
-      {
-        "text": "POS GPS -33.1,151.2 alt 5m",
+        "text": "WX Temp: 12 QNH 1013",
         "dominant": "NUMERIC_REPORT",
         "signals": [
           "mostly-data"
@@ -8545,50 +8794,14 @@
           "PROSE",
           "PROSE",
           "NUMERIC_REPORT",
-          "SIGNATURE",
           "NUMERIC_REPORT",
           "NUMERIC_REPORT",
-          "NUMERIC_REPORT",
-          "PROSE"
+          "NUMERIC_REPORT"
         ],
-        "skeleton": "WORD*2 NUM PUNCT NUM WORD NUM WORD"
+        "skeleton": "WORD*2 PUNCT NUM WORD NUM"
       },
       {
-        "text": "TERREMOTO zona Nord: prime verifiche in corso",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
-        ],
-        "skeleton": "WORD*3 PUNCT WORD*4"
-      },
-      {
-        "text": "Schau mal rein: https://example.org/cam",
-        "dominant": "PROSE",
-        "signals": [
-          "url",
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
-        ],
-        "skeleton": "WORD*3 PUNCT URL"
-      },
-      {
-        "text": "Testnachricht vom neuen Knoten",
+        "text": "Contest Termine diese Woche",
         "dominant": "PROSE",
         "signals": [
           "mostly-prose"
@@ -8602,143 +8815,78 @@
         "skeleton": "WORD*4"
       },
       {
-        "text": "[CNT:1/8][INT:60] https://example.org/ov",
-        "dominant": "SIGNATURE",
-        "signals": [
-          "url"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "NUMERIC_REPORT",
-          "NUMERIC_REPORT",
-          "SIGNATURE",
-          "NUMERIC_REPORT",
-          "SIGNATURE",
-          "SIGNATURE",
-          "SIGNATURE",
-          "SIGNATURE",
-          "NUMERIC_REPORT",
-          "SIGNATURE",
-          "SIGNATURE"
-        ],
-        "skeleton": "PUNCT WORD PUNCT NUM PUNCT NUM PUNCT*2 WORD PUNCT NUM PUNCT URL"
-      },
-      {
-        "text": "Das Gateway läuft seit gestern wieder stabil",
+        "text": "Danke dir, bis später",
         "dominant": "PROSE",
         "signals": [
           "mostly-prose"
         ],
         "states": [
-          "PROSE",
-          "PROSE",
           "PROSE",
           "PROSE",
           "PROSE",
           "PROSE",
           "PROSE"
         ],
-        "skeleton": "WORD*7"
+        "skeleton": "WORD*2 PUNCT WORD*2"
       },
       {
-        "text": "Habt ihr auch 11°?",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "MEASUREMENT",
-          "SEPARATOR"
-        ],
-        "skeleton": "WORD*3 UNIT PUNCT"
-      },
-      {
-        "text": "{CET}2026-01-02 03:04:05",
-        "dominant": "SIGNATURE",
-        "signals": [
-          "clock"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "SIGNATURE",
-          "SIGNATURE",
-          "SIGNATURE"
-        ],
-        "skeleton": "PUNCT WORD PUNCT DATE TIME"
-      },
-      {
-        "text": "Cmds: >help, kennt das jemand?",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE",
-          "PROSE"
-        ],
-        "skeleton": "WORD PUNCT CMD WORD*3 PUNCT"
-      },
-      {
-        "text": "[DYPLOM] XX1ABC @ Example Award Programme | 7.074 MHz FT8",
+        "text": "  [dyplom] XX1ABC @ Example Award | 430.2 MHz FM",
         "dominant": "MEASUREMENT",
-        "signals": [
-          "mostly-data"
-        ],
+        "signals": [],
         "states": [
           "SEPARATOR",
           "MEASUREMENT",
           "SEPARATOR",
           "MEASUREMENT",
           "SEPARATOR",
-          "MEASUREMENT",
           "MEASUREMENT",
           "MEASUREMENT",
           "SEPARATOR",
           "NUMERIC_REPORT",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "PUNCT WORD PUNCT CALL PUNCT WORD*2 PIPE NUM WORD*2"
+      },
+      {
+        "text": "@XX1ABC siema",
+        "dominant": "PROSE",
+        "signals": [
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE"
+        ],
+        "skeleton": "PUNCT CALL WORD"
+      },
+      {
+        "text": "Um 19:30 Uhr findet wieder die OV-Runde statt auf 145.500 MHz",
+        "dominant": "PROSE",
+        "signals": [
+          "clock",
+          "mostly-prose"
+        ],
+        "states": [
+          "PROSE",
           "NUMERIC_REPORT",
-          "SIGNATURE"
-        ],
-        "skeleton": "PUNCT WORD PUNCT CALL PUNCT WORD*3 PIPE NUM WORD CALL"
-      },
-      {
-        "text": "n'Abend zusammen",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
           "PROSE",
           "PROSE",
           "PROSE",
           "PROSE"
         ],
-        "skeleton": "WORD PUNCT WORD*2"
+        "skeleton": "WORD TIME WORD*5 PUNCT WORD*3 NUM WORD"
       },
       {
-        "text": "Ich sage hejka",
-        "dominant": "PROSE",
-        "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE",
-          "PROSE",
-          "PROSE"
-        ],
-        "skeleton": "WORD*3"
-      },
-      {
-        "text": "Ich war gestern beim Clubabend, war nett",
+        "text": "Hallo Peter, schaffst du es heute um 19 Uhr zum OV-Abend",
         "dominant": "PROSE",
         "signals": [
           "mostly-prose"
@@ -8751,9 +8899,15 @@
           "PROSE",
           "PROSE",
           "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
+          "PROSE",
           "PROSE"
         ],
-        "skeleton": "WORD*5 PUNCT WORD*2"
+        "skeleton": "WORD*2 PUNCT WORD*5 NUM WORD*3 PUNCT WORD"
       },
       {
         "text": "plain chat text",
@@ -8769,42 +8923,30 @@
         "skeleton": "WORD*3"
       },
       {
-        "text": "ping\r",
+        "text": "--info\n",
         "dominant": "PROSE",
         "signals": [
-          "mostly-prose"
-        ],
-        "states": [
-          "PROSE"
-        ],
-        "skeleton": "WORD"
-      },
-      {
-        "text": "https://example.org/\n",
-        "dominant": "PROSE",
-        "signals": [
-          "url",
+          "command-led",
           "no-words",
           "mostly-prose"
         ],
         "states": [
           "PROSE"
         ],
-        "skeleton": "URL"
+        "skeleton": "CMD"
       },
       {
-        "text": "Temp: 12 hPa\r\nmore",
-        "dominant": "MEASUREMENT",
+        "text": "gruß aus Wien",
+        "dominant": "PROSE",
         "signals": [
-          "mostly-data"
+          "mostly-prose"
         ],
         "states": [
-          "MEASUREMENT",
-          "SEPARATOR",
-          "MEASUREMENT",
-          "MEASUREMENT"
+          "PROSE",
+          "PROSE",
+          "PROSE"
         ],
-        "skeleton": "WORD PUNCT UNIT WORD"
+        "skeleton": "WORD*3"
       }
     ],
     "cadence": [
