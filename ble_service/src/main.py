@@ -71,6 +71,7 @@ from .transport_manager import (
     error_code_for_result,
     pop_last_disconnect,
     raise_if_busy,
+    scan_adapter_or_409,
 )
 from .weblite import CORSMiddleware, Depends, FastAPI, Header, HTTPException, Query
 
@@ -1219,9 +1220,7 @@ async def scan_devices(
     _: bool = Depends(verify_api_key),
 ) -> ScanResponse:
     """Scan for BLE devices"""
-    adapter = _adapter()
-    if adapter.name == "applink":  # no scan in v1: discovery has its own route
-        raise HTTPException(status_code=409, detail="applink_active")
+    adapter = state.ble_adapter = await scan_adapter_or_409(state, _adapter(), _push_status_event)
     if adapter.is_busy:
         detail: dict[str, str | int | None] = {
             "message": "Cannot scan: auto-reconnect in progress"
@@ -1329,7 +1328,8 @@ def _raise_if_busy(adapter: BleBackend) -> None:
 async def _switch_for_user_connect(kind: TransportKind) -> BleBackend:
     """Busy check on the CURRENT backend, then the (serialised) switch (persisted on success)."""
     _raise_if_busy(_adapter())
-    if state.manager is not None and state.manager.transport != kind:
+    # Always switch: a same-kind call is a no-op but waits out a scan's in-flight switch.
+    if state.manager is not None:
         state.ble_adapter = await state.manager.switch(kind)
     return _adapter()
 

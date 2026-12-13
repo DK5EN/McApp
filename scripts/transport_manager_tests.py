@@ -554,6 +554,100 @@ async def _test_applink_http_guards(rec: Record) -> None:
         )
 
 
+async def _test_scan_after_applink_disconnect(rec: Record) -> None:
+    node = FakeApplinkNode()
+    async with Svc(node, password="secret") as svc:
+        await svc.connect_applink()
+        await svc.client.post("/api/ble/disconnect")
+        ble_main.state.connect_held_for_password = True  # a held App Link auto-connect
+        devices = await svc.client.get("/api/ble/devices")
+        status = (await svc.client.get("/api/ble/status")).json()
+        rec(
+            "scan switch forgets the App Link address in RAM and the held connect",
+            status.get("device_address") is None
+            and status.get("device_name") is None
+            and ble_main.state.connect_held_for_password is False,
+        )
+        rec(
+            "devices works after an App Link disconnect, transport back to BLE",
+            devices.status_code == 200
+            and ble_main.state.ble_adapter is not None
+            and ble_main.state.ble_adapter.name == "bluez",
+        )
+        persisted = svc.state_file()
+        rec(
+            "scan switch persists transport ble, no device, no stop",
+            persisted.get("transport") == "ble"
+            and "device_mac" not in persisted
+            and "stopped_reason" not in persisted,
+        )
+        rec(
+            "scan switch pushes a disconnected status event carrying transport ble",
+            any(
+                e.get("event_type") == "status"
+                and e.get("state") == "disconnected"
+                and e.get("transport") == "ble"
+                for e in ble_main.state.notification_queue
+            ),
+        )
+
+
+async def _test_scan_clears_stale_stop(rec: Record) -> None:
+    """An idle App Link with a persisted stop: the scan switch drops the stop everywhere."""
+    node = FakeApplinkNode()
+    seed = {
+        "transport": "applink",
+        "device_mac": HOST,
+        "stopped_reason": "taken_over",
+        "stopped_detail": "ble",
+    }
+    async with Svc(node, seed=seed) as svc:
+        ble_main.state.stop_reason = "auth_failed"  # in-RAM stop that would abort the ladder
+        ble_main.state.stop_detail = "x"
+        devices = await svc.client.get("/api/ble/devices")
+        persisted = svc.state_file()
+        rec("scan with an idle App Link and a stop -> 200", devices.status_code == 200)
+        rec(
+            "scan switch clears the in-RAM stop",
+            ble_main.state.stop_reason is None and ble_main.state.stop_detail is None,
+        )
+        rec(
+            "scan switch rewrites the persisted state to BLE without address or stop",
+            persisted.get("transport") == "ble"
+            and "device_mac" not in persisted
+            and "stopped_reason" not in persisted
+            and "stopped_detail" not in persisted,
+        )
+
+
+async def _test_scan_races_applink_connect(rec: Record) -> None:
+    """ensure_connected(applink) during a scan's switch must end on a live App Link backend."""
+    node = FakeApplinkNode(password="secret")
+    async with Svc(node, seed={"transport": "applink"}, password="secret") as svc:
+        old = ble_main.state.ble_adapter
+        assert old is not None
+        assert old.name == "applink"
+        real_disconnect = old.disconnect
+
+        async def slow_disconnect() -> bool:
+            await asyncio.sleep(0.05)  # the switch holds its lock while the connect arrives
+            return await real_disconnect()
+
+        old.disconnect = slow_disconnect  # type: ignore[method-assign]  # test seam
+        scan = asyncio.create_task(svc.client.get("/api/ble/devices"))
+        await asyncio.sleep(0.01)
+        body = await svc.connect_applink()
+        await scan
+        final = ble_main.state.ble_adapter
+        rec(
+            "App Link connect during a scan switch ends connected on an App Link backend",
+            body.get("success") is True
+            and final is not None
+            and final.name == "applink"
+            and final.is_connected,
+        )
+
+
 async def _test_error_codes(rec: Record) -> None:
     node = FakeApplinkNode(password="right")
     async with Svc(node, password="wrong") as svc:
@@ -675,6 +769,9 @@ async def run_transport_manager_tests() -> bool:
         _test_retry_honours_foreign_stop,
         _test_status_fields,
         _test_applink_http_guards,
+        _test_scan_after_applink_disconnect,
+        _test_scan_clears_stale_stop,
+        _test_scan_races_applink_connect,
         _test_error_codes,
         _test_register_frame_over_applink,
     ]

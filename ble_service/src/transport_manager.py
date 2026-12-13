@@ -21,6 +21,7 @@ from .applink_proto import is_allowed_host
 from .applink_routes import CredentialStore
 from .ble_backend import create_backend
 from .ble_session import BleSessionBase
+from .ble_state import _clear_ble_state, _update_ble_state
 from .ble_types import (
     DEVICE_NOT_FOUND_MSG,
     BleBackend,
@@ -238,3 +239,37 @@ class TransportManager:
                     reset_bus()
             logger.info("Transport switch: %s -> %s", self._kind, kind)
             return self.build(kind)
+
+
+async def scan_adapter_or_409(
+    app_state: Any, adapter: BleBackend, push_status: Callable[..., None]
+) -> BleBackend:
+    """The adapter a BLE scan runs on (`app_state` is main's `state`).
+
+    An App Link backend that is connected or busy refuses (409 `applink_active`). An idle
+    one (e.g. after the operator disconnected) is swapped for BLE via the serialised
+    switch. Transport and address change together: the persisted address and stop are
+    forgotten with `transport` set to "ble", the in-RAM stop is lifted (it would abort the
+    reconnect ladder) and a `disconnected` status event tells the webapp.
+    """
+    if adapter.name != "applink":
+        return adapter
+    tasks = (app_state.auto_connect_task, app_state.reconnect_task)
+    if (
+        adapter.is_connected
+        or adapter.is_busy
+        or app_state.reconnecting
+        or any(t is not None and not t.done() for t in tasks)
+        or app_state.manager is None
+    ):
+        raise HTTPException(status_code=409, detail="applink_active")
+    manager: TransportManager = app_state.manager
+    new = await manager.switch("ble")  # no await below: nothing slips in before the persist
+    _clear_ble_state()
+    _update_ble_state(transport="ble", stopped_reason=None, stopped_detail=None)
+    app_state.stop_reason = app_state.stop_detail = None
+    # RAM matches disk: no App Link address on /api/ble/status, no held App Link connect.
+    app_state.last_connected_mac = app_state.last_connected_name = None
+    app_state.connect_held_for_password = False
+    push_status("disconnected")
+    return new
