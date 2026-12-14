@@ -5,6 +5,51 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.1.33 (2026-12-13)
+
+**Signal strength now belongs to the station you actually heard.** When a message reaches your node
+over a relay, its RSSI and SNR describe the last relay's transmission, not the far-away sender.
+McApp now records it that way, and the position lists no longer fill up with stations that have no
+position.
+
+> Update from the Update page as usual. Schema 47 to 48 (cleans up stored signal data, see below),
+> `SYSTEM_EPOCH` stays at 10.
+
+### Highlights
+
+- **RSSI/SNR of a relayed frame go to the last hop.** A chat message from a distant station that
+  came in over a relay no longer shows up as that station with the relay's signal.
+- **Position lists show only stations with a position.** The chat sidebar and the Positions page no
+  longer list stations at 0 / 0 that were only known from a relayed chat message.
+- **The message details say where the signal came from:** `Signal (via <last hop>)` when the frame
+  was relayed.
+
+### Backend (MCProxy)
+
+- **Signal attribution follows the last hop** for the signal log and the station signal columns, as
+  the signal buckets already did. A relayed chat message no longer creates a station row for its
+  originator; an existing row keeps its last-seen time and hardware. A relayed position still puts
+  its coordinates on the originator.
+- **Schema 48 repairs stored data:** signal readings that were filed under the originator move to
+  the last hop, foreign signal values are cleared from station rows, and station rows left with no
+  data at all are removed.
+
+### Frontend (webapp)
+
+- **Live relayed frames are attributed the same way** as on the server, so the map and lists agree
+  before and after a reload.
+- **Chat and Positions lists require a position fix**; the message popover names the relay.
+
+### Known gaps
+
+- **Short soak:** promoted about 20 minutes after the dev build reached mcapp.local (operator
+  decision, 2026-12-13).
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser); the service worker may
+  need a second reload.
+
 ## v2.1.32 (2026-12-13)
 
 **The node settings page is rebuilt on one pattern: every setting is one row, changed in place, and

@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §75, 2026-12-13 20:07 CET, 4 h soak sweep of production v2.1.33 ahead of the three-repo review, green, zero findings.
+**Newest run:** §76, 2026-12-14 11:17 CET, pre-release sweep of v2.1.34-dev.1 before the v2.2.0 promotion (19 min soak), green, zero findings, watch points W32 and W33.
 
 ## Verifiziert 2026-11-10
 
@@ -3890,3 +3890,47 @@ line in 24 h, 0 OOM, zram 102 MB of 624 MB, overflow swap 0, `ppp0` up. The weba
 six releases behind the webapp repo (v2.1.33); recorded in the review verdict, not a McApp finding.
 
 **Not measured:** stall rates per hour (the summary has no per-window rate); W27 at matched load; W30 recurrence.
+
+## 76. 2026-12-14 11:17 CET — pre-release sweep of v2.1.34-dev.1 before the v2.2.0 promotion (19 min soak)
+
+**Verdict: green, zero findings, two watch points.** First run on the three-repo review campaign's code (waves 0-6
+plus end-review wave E1). Checks the three items the campaign asked for: `/api/read_cursor` stalls, the yearly
+telemetry call and the startup loop lag, against §75.
+
+| Anchor      | Value                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.1.34-dev.1, slot-1, `mcapp` up since 10:58:34 CET                         |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp caddy lighttpd mcapp-ble` active                  |
+| Versions    | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10 = `REQUIRED_SYSTEM_EPOCH`, classifier 11 |
+| Rate window | last hour unless stated; stall rows since the 10:58 restart                                        |
+
+Measured values:
+
+- **DB:** 18 789 messages (newest 11:16), 151 stations, 28 233 `signal_log` rows, 87.4 MB + 5.1 MB WAL. Migration
+  48 -> 49 ran at startup ("keyed 0 messages, 0 refused shapes stay NULL").
+- **Flow, last hour:** 5 `msg`, 84 `pos`, 188 signal rows; last `{CET}` beacon 448 s ago, heartbeat 24 s; 0
+  unclassified, 0 `{CET}` rows in `messages`.
+- **UDP provenance:** `udp_target_kind` `first_seen` (19 min after a restart), `udp_multiple_sources` false,
+  untrusted IPs empty, suppressed target changes 0.
+- **`/api/read_cursor`:** 4 server-side stall rows in 19 min (613-1 705 ms), all during the operator's own browser
+  session (11:13-11:17) or the first call after the restart (10:59:27, 1.7 s). §75 had 550 rows in 24 h, median
+  736 ms; this pace extrapolates to about 300 a day. Re-measure at soak length.
+- **Yearly telemetry** (`/api/telemetry/yearly`, from the Pi): cold 7.31 s, 2.2 MB; cached 0.017 s. No `loop_lag`
+  row during the cold call, so it runs off the loop. §75 measured 4.31 s cold (baseline 4.1 s, §55 6.5 s). 48 h
+  0.125 s (§75 0.14 s). `hours=999999` answers 400 (input bound live).
+- **Startup loop lag:** one critical row at 10:58:53 (1 302 ms, `httpcore` connection setup) and two stall rows
+  (148 and 355 ms) inside 30 s of the start, the same startup cluster §75 described.
+- **Origin guard live:** a foreign-Origin POST gets 403 and logs one WARNING; a same-origin `mcapp.local` POST gets 200.
+- **Host:** disk 12 % of 59 G, MemAvailable 180 MB of 462, swap 26 MB used of 462, load 0.01, 41.3 °C.
+- **Secrets:** `vapid.json` 0600 (raw scalar, not PEM), `config.json` 0640.
+
+Absent signals: zero journal warnings since the restart, no `handler` critical rows, no `udp_untrusted_source_ips`,
+no `{CET}` rows, no unclassified messages, no restarts.
+
+Watch points:
+
+- **W32 — yearly telemetry cold time.** 7.31 s against §75's 4.31 s. Off-loop (no `loop_lag`), so only the first
+  open of the WX year view waits. Re-measure cold after the next restart; if it stays above 6 s, profile
+  `get_telemetry_chart_data_bucketed`.
+- **W33 — `/api/send` 2.2 s with a 687 ms `loop_lag` (11:15:40).** One operator send; the stack points at the
+  main loop with no single blocker named. Watch whether sends keep producing critical rows at soak length.

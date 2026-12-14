@@ -1,54 +1,108 @@
 # Release History
 
-## v2.1.33 (2026-12-13)
+## v2.2.0 (2026-12-14)
 
-**Signal strength now belongs to the station you actually heard.** When a message reaches your node
-over a relay, its RSSI and SNR describe the last relay's transmission, not the far-away sender.
-McApp now records it that way, and the position lists no longer fill up with stations that have no
-position.
+**This release closes a full review of McApp, mc-chat and the webapp: every high and medium finding
+is fixed.** Writes to the API are now accepted only from the box's own LAN names, and the update
+path refuses a slot that cannot start.
 
-> Update from the Update page as usual. Schema 47 to 48 (cleans up stored signal data, see below),
-> `SYSTEM_EPOCH` stays at 10.
+> Update from the Update page as usual. Schema 48 to 49 (adds a stored conversation key, filled
+> once at startup), `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
+
+> [!WARNING]
+> **Reaching the box under a name that is not on your LAN?** Sending, settings and every other
+> write now need a LAN name, a private IP or the public TLS name.
+>
+> - Works: `mcapp.local`, `*.fritz.box`, `*.home.arpa`, `*.lan`, `*.home`, private and loopback IPs,
+>   and the `TLS_HOSTNAME` that `ssl-tunnel-setup.sh` writes.
+> - Refused with 403: a Tailscale/CGNAT `100.64.x.x` address, a public IP, a `*.ts.net` name or a
+>   private domain without `TLS_HOSTNAME`. Reading keeps working.
+> - Fix: add the origin to `MCAPP_TRUSTED_ORIGINS` in the mcapp service environment, or use a LAN
+>   name.
 
 ### Highlights
 
-- **RSSI/SNR of a relayed frame go to the last hop.** A chat message from a distant station that
-  came in over a relay no longer shows up as that station with the relay's signal.
-- **Position lists show only stations with a position.** The chat sidebar and the Positions page no
-  longer list stations at 0 / 0 that were only known from a relayed chat message.
-- **The message details say where the signal came from:** `Signal (via <last hop>)` when the frame
-  was relayed.
+- **Cross-site writes are refused.** A web page on another site can no longer send a message,
+  change a setting or start an update through your browser (DNS rebinding and cross-origin
+  requests). A refusal is logged once per name and minute.
+- **Push subscriptions are checked before they are stored.** Only public `https` push services are
+  accepted, at most 20 subscriptions are kept, and a push error is read only up to a fixed size.
+- **Scrolling back through history no longer skips or repeats messages** at the edge between the
+  first load and the next page, and passes long runs of blocked messages.
+- **Unread badges count faster and clear reliably**, also for `ALL`/`TIME` and for a feed message
+  stamped in the future.
+- **Signal history keeps its hourly averages.** The nightly prune now rolls the 5-minute buckets up
+  before it deletes them. On a copy of the live database the old order lost 14,158 samples.
 
 ### Backend (MCProxy)
 
-- **Signal attribution follows the last hop** for the signal log and the station signal columns, as
-  the signal buckets already did. A relayed chat message no longer creates a station row for its
-  originator; an existing row keeps its last-seen time and hardware. A relayed position still puts
-  its coordinates on the originator.
-- **Schema 48 repairs stored data:** signal readings that were filed under the originator move to
-  the last hop, foreign signal values are cleared from station rows, and station rows left with no
-  data at all are removed.
+- **Origin guard** on every `POST`/`PUT`/`PATCH`/`DELETE`; `/events`, `/update-stream` and
+  `/health` are untouched.
+- **Push contract v13:** endpoint validation (https only, no IP literals or LAN names, port 443,
+  at most 2048 characters), a cap of 20 subscriptions written in one transaction, and a bounded read
+  of the push service's error body.
+- **History paging cursor `next_before`**, a whole-timestamp page edge, and a `before` value out of
+  range is ignored instead of logging a traceback.
+- **Schema 49:** each message stores its conversation key; the unread recount uses it per
+  conversation instead of scanning every message.
+- **Input bounds:** telemetry `hours` is capped (a larger value answers 400), feed message and
+  position times far in the future are refused or clamped, a numeric-string altitude is dropped.
+- **Yearly telemetry is cached** and the classifier contract loads off the event loop. Classifier
+  contract from mcmap (105 rules, classifier 11).
+- **Node Admin:** a forged reply can no longer release the send guard; in-flight and cool-down are
+  judged by the Pi's clock.
+- **A message is never sent twice on air by a retry.** The BLE client no longer retries a send or a
+  clock set after an HTTP error (P-04).
+- **Link check:** a station on the blocklist, also under a bare call that covers every SSID, is not
+  pinged, and only the target's own pong counts as its answer.
+- **QRZ:** a credential change during a running lookup no longer uses the old password.
+- **Update path:** a slot without a working Python environment is never activated, neither by a
+  direct `mcapp.sh` run nor by the Update page's rollback; slot metadata is written atomically; the
+  webapp bundle is copied only after `uv sync` succeeded.
+- **Installer:** unwanted packages are purged only when nothing else would go with them; a
+  root-only box keeps root SSH login with keys; apt keeps your changed config files; a missing
+  tarball checksum stops the install unless `MCAPP_SKIP_CHECKSUM=1` is set.
+- **`ssl-tunnel-setup.sh`** backs up `config.json`, keeps its owner and mode, and restarts mcapp so
+  the new public name is accepted at once.
 
 ### Frontend (webapp)
 
-- **Live relayed frames are attributed the same way** as on the server, so the map and lists agree
-  before and after a reload.
-- **Chat and Positions lists require a position fix**; the message popover names the relay.
+- **Stations west of Greenwich or south of the equator** are no longer plotted mirrored, and the
+  positions list shows N/S and E/W again for coordinates sent with a sign.
+- **Delivery state follows the server by rank**, so a stale local tick no longer hides a `failed` or
+  `held` state, and `send_failed` marks only recent messages.
+- **No blind resend:** a message the server refused (4xx) is not sent again; a server error (5xx)
+  is retried at most five times; 408 and 429 count as network trouble and are retried.
+- **Switching between boxes** clears the old box's messages, paging and read state, cancels pending
+  read-cursor updates and keeps queued messages bound to the box they were written for.
+- **A refused push endpoint is shown** in the settings instead of failing silently.
+- **One read-cursor update per conversation per batch**, and Node Admin judges times by the Pi's
+  clock.
 
 ### Known gaps
 
-- **Short soak:** promoted about 20 minutes after the dev build reached mcapp.local (operator
-  decision, 2026-12-13).
+- **Short soak:** promoted 19 minutes after `v2.1.34-dev.1` reached mcapp.local (health log §76).
+- **Yearly telemetry, first open after a restart:** 7.3 s on the Pi Zero 2W (§76, 4.3 s in §75),
+  off the event loop; cached 17 ms. Watched as W32.
+- **Open follow-ups** (push contract v14, a cap that refuses instead of evicting, protection of
+  reads against DNS rebinding) are listed in `doc/backlog.md` B31.
 
 ### Upgrade notes
 
 - Reload the webapp once after the update (Cmd+Shift+R in a desktop browser); the service worker may
   need a second reload.
+- Push subscriptions stored before this release are not re-checked; one that no longer passes the
+  new rules keeps working until the push service rejects it.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.1.33 (2026-12-13)
+
+- RSSI/SNR of a relayed frame go to the last hop; position lists show only stations with a position.
+- Schema 47 to 48 (moves stored signal data to the last hop), `SYSTEM_EPOCH` 10.
 
 ### v2.1.32 (2026-12-13)
 
