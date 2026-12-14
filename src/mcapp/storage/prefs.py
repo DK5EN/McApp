@@ -15,6 +15,7 @@ from ..util import now_ms
 from ._base import StorageBase
 from .constants import (
     LONG_RETENTION_DAYS,
+    NON_PERSON_DST_ALIASES,
     SECONDS_PER_DAY,
     compute_conversation_key,
     db_write,
@@ -41,7 +42,7 @@ def conversation_key_for_sidebar_key(sidebar_key: str, my_base: str) -> str:
       * empty                                      -> unchanged
       * already a '<>'-joined pair key             -> unchanged (idempotent)
       * 'A~B' (third-party pair)                   -> sorted([A, B]) '<>'-joined
-      * group / hashtag / '*' / 'Time' (verbatim)   -> unchanged
+      * group / hashtag / '*' / ALL / TIME (verbatim, any case) -> unchanged
       * a shape compute_conversation_key REFUSES    -> unchanged (see below)
       * anything else: a partner BASE callsign      -> sorted([my_base, base])
                                                         '<>'-joined
@@ -64,14 +65,13 @@ def conversation_key_for_sidebar_key(sidebar_key: str, my_base: str) -> str:
     webapp's `serverKeyForSidebarKey` carries the identical branch; the two
     must agree.
     """
-    if not sidebar_key:
-        return sidebar_key
-    if "<>" in sidebar_key:
+    if not sidebar_key or "<>" in sidebar_key:
         return sidebar_key
     if "~" in sidebar_key:
-        partner_a, partner_b = sidebar_key.split("~", maxsplit=1)
-        return "<>".join(sorted([partner_a, partner_b]))
-    if is_group(sidebar_key) or is_hashtag(sidebar_key) or sidebar_key in ("*", "Time"):
+        return "<>".join(sorted(sidebar_key.split("~", maxsplit=1)))
+    if is_group(sidebar_key) or is_hashtag(sidebar_key) or sidebar_key == "*":
+        return sidebar_key
+    if sidebar_key.upper() in NON_PERSON_DST_ALIASES:
         return sidebar_key
     if sidebar_key.startswith("#") or (sidebar_key.isascii() and sidebar_key.isdigit()):
         return sidebar_key

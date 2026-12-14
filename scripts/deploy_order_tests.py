@@ -39,7 +39,9 @@ get_target_slot() { echo 1; }
 snapshot_etc_files() { :; }
 deploy_release() { mkdir -p "$3"; echo new > "$3/pyproject.toml"; }
 deploy_webapp() { echo new > "$SERVED/version.html"; }
-setup_python_env() { uv sync; }
+setup_python_env() {
+  uv sync && mkdir -p "$1/.venv/bin" && : > "$1/.venv/bin/mcapp" && chmod +x "$1/.venv/bin/mcapp"
+}
 migrate_config() { :; }
 deploy_shell_aliases() { :; }
 write_slot_meta() { :; }

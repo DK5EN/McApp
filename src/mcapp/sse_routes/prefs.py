@@ -77,7 +77,9 @@ def build_prefs_router(manager: SSEManager) -> APIRouter:  # noqa: PLR0915 - one
         router_ = manager.message_router
         my_callsign = (router_.my_callsign or "") if router_ else ""
         my_base = my_callsign.split("-", maxsplit=1)[0].upper()
-        key = conversation_key_for_sidebar_key(body.key, my_base) if my_base else body.key
+        key = body.key
+        if my_base:
+            key = conversation_key_for_sidebar_key(key, my_base)
         # A cursor ahead of the clock (over 60 s skew) would hide every later message: use now.
         now_ms = int(time.time() * 1000)
         stored = await storage.set_read_cursor(

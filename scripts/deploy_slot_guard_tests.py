@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 _BASH = shutil.which("bash")
 _REPO = Path(__file__).resolve().parent.parent
@@ -253,7 +254,8 @@ def _case_runner_and_sse_refuse() -> bool:
         spec.loader.exec_module(mod)
         mod.SLOTS_DIR = root
         mod.get_slot_meta = lambda _s: {"version": "v1"}
-        mod.slot_block_reason = lambda _s: None
+        mod.slot_schema_version = lambda _s: 50
+        mod.db_schema_version = lambda: 50
         sys.path.insert(0, str(_REPO / "src"))
         from mcapp.sse_handler import SSEManager
 
@@ -269,6 +271,91 @@ def _case_runner_and_sse_refuse() -> bool:
     return ok
 
 
+def _load_runner(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, _REPO / "scripts" / "update-runner.py")
+    assert spec is not None
+    assert spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _case_rollback_skips_venvless() -> bool:
+    """E-16: a newer venv-less slot is not a rollback candidate; the older good one is."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for i, venv in ((0, True), (1, False)):
+            (root / f"slot-{i}").mkdir()
+            if venv:
+                (root / f"slot-{i}/pyproject.toml").write_text("")
+                (root / f"slot-{i}/.venv/bin").mkdir(parents=True)
+                (root / f"slot-{i}/.venv/bin/mcapp").write_text("")
+        mod = _load_runner("update_runner_e16")
+        mod.SLOTS_DIR = root
+        mod.get_active_slot = lambda: 2
+        stamps = {0: "2026-01-01", 1: "2026-06-01", 2: "2026-07-01"}
+        mod.get_slot_meta = lambda i: {"version": f"v{i}", "deployed_at": stamps[i]}
+        mod.slot_schema_version = lambda _s: 50
+        mod.db_schema_version = lambda: 50
+        got = mod.get_rollback_slot()
+        reason = mod.slot_block_reason(1)
+    ok = got == 0 and reason is not None and "mcapp" in reason
+    if not ok:
+        print(f"FAIL: rollback picked {got!r}, venv-less block reason {reason!r}")
+    return ok
+
+
+def _deploy_app_run(venv: bool) -> tuple[int, str]:
+    """Run deploy_app with every step stubbed; return (rc, log of the later steps)."""
+    assert _BASH is not None
+    import re
+
+    src = (_LIB / "deploy.sh").read_text()
+    m = re.search(r"^deploy_app\(\) \{\n.*?^\}$", src, re.MULTILINE | re.DOTALL)
+    assert m is not None
+    with tempfile.TemporaryDirectory() as tmp:
+        mk = (
+            "mkdir -p $1/.venv/bin; : > $1/.venv/bin/mcapp; chmod 755 $1/.venv/bin/mcapp"
+            if venv
+            else ":"
+        )
+        drv = f"""set -eo pipefail
+log_info() {{ :; }}; log_warn() {{ :; }}; log_error() {{ echo "ERR $*"; }}
+SLOTS_DIR="$ROOT/slots"; export MCAPP_OLD_VERSION=""
+init_slot_layout() {{ :; }}; get_installed_mcapp_version() {{ echo v0; }}
+resolve_target_version() {{ echo v9; }}; get_active_slot() {{ echo 0; }}
+slot_recorded_version() {{ echo v0; }}; get_target_slot() {{ echo 1; }}
+snapshot_etc_files() {{ :; }}; migrate_config() {{ :; }}; deploy_shell_aliases() {{ :; }}
+deploy_release() {{ mkdir -p "$3"; : > "$3/pyproject.toml"; }}
+setup_python_env() {{ {mk}; }}
+deploy_webapp() {{ echo webapp >> "$ROOT/log"; }}
+write_slot_meta() {{ echo meta >> "$ROOT/log"; }}
+swap_current_symlink() {{ echo swap >> "$ROOT/log"; }}
+{m.group(0)}
+rc=0; deploy_app v9 || rc=$?
+echo "rc=$rc"
+"""
+        r = subprocess.run(  # noqa: S603  # fixed bash path, temp root
+            [_BASH, "-c", drv], env={**os.environ, "ROOT": tmp}, cwd=tmp, capture_output=True,
+            text=True, check=False,
+        )  # fmt: skip
+        log = Path(tmp, "log").read_text() if Path(tmp, "log").exists() else ""
+        rc = int(r.stdout.rsplit("rc=", 1)[1].split()[0]) if "rc=" in r.stdout else -1
+        return rc, log + r.stdout
+
+
+def _case_deploy_requires_venv() -> bool:
+    """E-15: no .venv/bin/mcapp after the env setup -> rc 1, webapp/meta/swap never run."""
+    rc, out = _deploy_app_run(venv=False)
+    ok = rc == 1 and "webapp" not in out and "swap" not in out and "meta" not in out
+    rc2, out2 = _deploy_app_run(venv=True)
+    ok2 = rc2 == 0 and "swap" in out2
+    if not (ok and ok2):
+        print(f"FAIL: no-venv rc={rc} out={out!r}; venv rc={rc2} out={out2!r}")
+    return ok and ok2
+
+
 def run_deploy_slot_guard_tests() -> bool:
     results = [
         _case_foreign_not_killed(),
@@ -280,6 +367,8 @@ def run_deploy_slot_guard_tests() -> bool:
         _case_target_slot_venvless_is_empty(),
         _case_meta_not_good_without_venv(),
         _case_runner_and_sse_refuse(),
+        _case_rollback_skips_venvless(),
+        _case_deploy_requires_venv(),
     ]
     print("deploy_slot_guard_tests:", "PASS" if all(results) else "FAIL")
     return all(results)

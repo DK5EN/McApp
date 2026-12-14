@@ -9,33 +9,52 @@ place that parses a push endpoint.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
+from .lan_origin import lan_name
 from .weblite import HTTPException
 
 PUSH_ENDPOINT_REFUSED = "push_endpoint_refused"
 PUSH_SUBSCRIPTION_CAP = 20
 _HTTPS_PORT = 443
+PUSH_ENDPOINT_MAX_LEN = 2048
+_HOST_CHARS = re.compile(r"[a-z0-9.-]+")
+_CONTROL_OR_SPACE = re.compile(r"[\x00-\x20\x7f]")  # urlsplit strips tab/CR/LF silently
 
 
 def endpoint_accepted(endpoint: str) -> bool:
     """True iff `endpoint` passes contract v13 `endpoint_semantics`: https, no
-    userinfo, host not an IP literal, host has a dot, does not end in '.local'
-    and its last label starts with a letter (after ONE trailing root dot is
-    removed; refuses 127.1 and 0x7f.0.0.1), port absent or 443. Never raises."""
+    userinfo, no whitespace or control character anywhere, host not an IP
+    literal, host has a dot, does not end in '.local' or '.internal' (private-use
+    TLD; the push check only, lan_origin stays as is) and its last label starts
+    with a letter (after ONE trailing root dot is removed; refuses 127.1 and
+    0x7f.0.0.1), port absent or 443. Never raises."""
     try:
         parts = urlsplit(endpoint)
         host = (parts.hostname or "").lower()
         port = parts.port
     except ValueError:
         return False
-    if parts.scheme.lower() != "https" or "@" in parts.netloc:
+    if (
+        len(endpoint) > PUSH_ENDPOINT_MAX_LEN
+        or _CONTROL_OR_SPACE.search(endpoint)
+        or parts.scheme.lower() != "https"
+        or "@" in parts.netloc
+    ):
         return False
     host = host.removesuffix(".")
-    if "." not in host or host.endswith(".local") or not host.rsplit(".", 1)[1][:1].isalpha():
+    if not _HOST_CHARS.fullmatch(host) or lan_name(host):
+        return False  # `127.0.0.1\.x` style smuggling; LAN suffixes (E-01, E-02)
+    if (
+        "." not in host
+        or host.endswith((".local", ".internal"))
+        or not host.rsplit(".", 1)[1][:1].isalpha()
+    ):
         return False
     try:
         ipaddress.ip_address(host)
@@ -78,3 +97,23 @@ def upsert_stmt(
              updated_at = CURRENT_TIMESTAMP""",
         (endpoint, json.dumps(subscription), json.dumps(filt)),
     )
+
+
+async def upsert_capped(
+    storage: Any, endpoint: str, subscription: dict[str, Any], filt: dict[str, Any]
+) -> None:
+    """Evict (when `endpoint` is new) and upsert in ONE transaction under the
+    writer lock, so concurrent new subscribes cannot overshoot the cap (E-04)."""
+
+    def _run() -> None:
+        with storage._writer_lock:  # noqa: SLF001  # the storage's own write transaction, one commit
+            conn = storage._get_writer_conn()  # noqa: SLF001  # same writer connection as _mutate
+            try:
+                conn.execute(*evict_stmt(endpoint))
+                conn.execute(*upsert_stmt(endpoint, subscription, filt))
+                conn.commit()
+            except Exception as exc:
+                storage._writer_failed(conn, exc)  # noqa: SLF001  # same rollback path as _mutate
+                raise
+
+    await asyncio.to_thread(_run)

@@ -962,7 +962,7 @@ def _test_run_update_health_failure_calls_activate(runner: Any) -> list[str]:
         meta_dir = slots_dir / "meta"
         active_bootstrap = slots_dir / "slot-0" / "bootstrap" / "mcapp.sh"
         _write_dummy_bootstrap(active_bootstrap)
-        _write_slot(slots_dir, 0, "v-active", webapp=False, pyproject=False)
+        _write_slot(slots_dir, 0, "v-active", webapp=False, pyproject=True)
         meta_dir.mkdir(parents=True, exist_ok=True)
 
         runner.SLOTS_DIR = slots_dir

@@ -283,7 +283,7 @@ deploy_app() {
     return 0
   fi
 
-  setup_python_env "$deploy_target"
+  setup_python_env "$deploy_target" && [[ -x "${deploy_target}/.venv/bin/mcapp" ]] || { log_error "  ${deploy_target} has no .venv/bin/mcapp; current slot untouched"; return 1; }
   migrate_config
   deploy_shell_aliases
   # Replace the served webapp only now: uv sync above must have succeeded (D-02)

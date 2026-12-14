@@ -684,6 +684,9 @@ def slot_block_reason(slot_id: int) -> str | None:
     Older code on a newer schema is not safe (2026-10-20: a v2.1.16 slot on a
     schema-38 DB crash-looped on a dropped table).
     """
+    slot_dir = SLOTS_DIR / f"slot-{slot_id}"
+    if not all((slot_dir / r).exists() for r in ("pyproject.toml", ".venv/bin/mcapp")):
+        return f"slot-{slot_id} is missing pyproject.toml or .venv/bin/mcapp"
     slot_schema = slot_schema_version(slot_id)
     if slot_schema is None:
         return f"slot-{slot_id} schema version unreadable"
@@ -723,9 +726,6 @@ def _validate_activation_target(slot: int, active_slot: int | None) -> str | Non
         return f"slot-{slot} is already active"
     if not get_slot_meta(slot).get("version"):
         return f"slot-{slot} has no deployed version"
-    slot_dir = SLOTS_DIR / f"slot-{slot}"
-    if not all((slot_dir / r).exists() for r in ("pyproject.toml", ".venv/bin/mcapp")):
-        return f"slot-{slot} is missing pyproject.toml or .venv/bin/mcapp"
     return slot_block_reason(slot)
 
 

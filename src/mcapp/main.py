@@ -42,6 +42,7 @@ from .config_loader import (
     Config,
     hours_to_dd_hhmm,
 )
+from .inbound_clamp import clamp_page_bounds
 from .inbound_gate import gate_inbound, send_failed_event
 from .logging_setup import get_logger, setup_logging
 from .logging_setup import has_console as check_console
@@ -961,11 +962,7 @@ class MessageRouter:
             self._logger.warning("_handle_messages_page_command: no storage_handler, skipping")
             return
         dst = params.get("dst", "*")
-        before = params.get("before", now_ms())
-        try:
-            limit = max(1, min(int(params.get("limit", DEFAULT_PAGE_LIMIT)), MAX_PAGE_LIMIT))
-        except (TypeError, ValueError):
-            limit = DEFAULT_PAGE_LIMIT
+        before, limit = clamp_page_bounds(params, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT)
         # Own callsign for DM conversation pagination. Resolve server-side when the
         # client omits it (the wire protocol makes it optional), mirroring the
         # delete_messages route's own_call fallback: without it get_messages_page's

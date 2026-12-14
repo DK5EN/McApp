@@ -50,6 +50,7 @@ from bootstrap_tunnel_backup_tests import run_bootstrap_tunnel_backup_tests
 from bootstrap_venv_tests import run_bootstrap_venv_tests
 from bootstrap_version_check_tests import run_bootstrap_version_check_tests
 from caddy_config_tests import run_caddy_config_tests
+from check_suite_registration_tests import run_check_suite_registration_tests
 from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
 from deploy_order_tests import run_deploy_order_tests
@@ -62,6 +63,7 @@ from release_tag_cleanup_tests import run_release_tag_cleanup_tests
 from replay_stall_tests import run_replay_stall_tests
 from slot_info_tests import run_slot_info_tests
 from slot_meta_atomic_tests import run_slot_meta_atomic_tests
+from ssl_tunnel_restart_tests import run_ssl_tunnel_restart_tests
 from system_converge_tests import run_system_converge_tests
 from transport_manager_r1_tests import run_transport_manager_r1_tests
 from transport_manager_tests import run_transport_manager_tests
@@ -91,6 +93,7 @@ from mcapp.commands.routing_tests import run_routing_tests
 from mcapp.console_parse_tests import run_console_parse_tests
 from mcapp.contract_parity_tests import run_contract_parity_tests
 from mcapp.dedup_contract_tests import run_dedup_contract_tests
+from mcapp.end_review_e1a_tests import run_end_review_e1a_tests
 from mcapp.frame_decode_tests import run_frame_decode_tests
 from mcapp.group_labels_tests import run_group_labels_tests
 from mcapp.hey_path_tests import run_hey_path_tests
@@ -101,6 +104,7 @@ from mcapp.internet_feed_routes_tests import run_internet_feed_routes_tests
 from mcapp.internet_feed_tests import run_internet_feed_tests
 from mcapp.internet_feed_wiring_tests import run_internet_feed_wiring_tests
 from mcapp.internet_positions_tests import run_internet_positions_tests
+from mcapp.lan_origin_more_tests import run_lan_origin_more_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
@@ -548,6 +552,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         "bootstrap_ssh_rootonly": run_bootstrap_ssh_rootonly_tests(),
         "bootstrap_apt_conffile": run_bootstrap_apt_conffile_tests(),
         "slot_meta_atomic": run_slot_meta_atomic_tests(),
+        "end_review_e1a": await run_end_review_e1a_tests(),
+        "lan_origin_more": await run_lan_origin_more_tests(),
+        "ssl_tunnel_restart": run_ssl_tunnel_restart_tests(),
+        "check_suite_registration": run_check_suite_registration_tests(),
     }
     for name, ok in w5.items():
         print(f"{name}: {'PASS' if ok else 'FAIL'}")

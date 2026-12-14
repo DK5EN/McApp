@@ -30,7 +30,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from .inbound_clamp import bad_message_time
+from .inbound_clamp import bad_message_time, message_time_ms
 from .internet_feed_types import STATUS_EVENT, WWW_MESSAGE_TOPIC
 from .secret_box import SecretBoxError
 from .util import now_ms
@@ -182,7 +182,7 @@ def map_feed_message(m: Any) -> dict[str, Any] | None:  # noqa: PLR0911 - flat v
         "dst": dst.strip(),
         "msg": text,
         "msg_id": msg_id.upper(),
-        "timestamp": int(time_unix or 0) * 1000,
+        "timestamp": message_time_ms(time_unix),
         "type": "msg",
         "src_type": "www",
     }

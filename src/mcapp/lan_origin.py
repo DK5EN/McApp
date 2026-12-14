@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import socket
+import time
 from collections.abc import Awaitable, Callable, Collection, MutableMapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -34,6 +35,9 @@ _STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _PASSTHROUGH_EXACT = frozenset({"/update-stream", "/health"})
 _PASSTHROUGH_PREFIX = "/events"
 _FORBIDDEN = 403
+_REFUSAL_LOG_INTERVAL_S = 60.0
+_REFUSAL_LOG_MAX_KEYS = 256
+_last_refusal_log: dict[tuple[str, str], float] = {}
 
 Scope = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
@@ -160,6 +164,25 @@ def _header(scope: Scope, name: bytes) -> str | None:
     return None
 
 
+def _log_refusal(scope: Scope, host: str | None, origin: str | None) -> None:
+    """One WARNING per (host, origin) pair per 60 s: names no secret, only what was refused."""
+    key = (host or "", origin or "")
+    now = time.monotonic()
+    last = _last_refusal_log.get(key)
+    if last is not None and now - last < _REFUSAL_LOG_INTERVAL_S:
+        return
+    if len(_last_refusal_log) >= _REFUSAL_LOG_MAX_KEYS:
+        _last_refusal_log.clear()
+    _last_refusal_log[key] = now
+    logger.warning(
+        "origin guard refused %s %s (Host=%r, Origin=%r)",
+        scope.get("method"),
+        scope.get("path", ""),
+        host,
+        origin,
+    )
+
+
 class OriginGuardMiddleware:
     """403 for a state-changing request whose Origin is not trusted, before the body is read."""
 
@@ -186,6 +209,7 @@ class OriginGuardMiddleware:
         if origin_trusted(origin, host, self.public_name, self.extra):
             await self.app(scope, receive, send)
             return
+        _log_refusal(scope, host, origin)
         body = json.dumps({"detail": "Cross-origin request refused"}).encode()
         await send(
             {

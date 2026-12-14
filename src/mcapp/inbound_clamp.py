@@ -26,6 +26,28 @@ def bad_message_time(time_unix: Any) -> bool:
     return is_future_unix(time_unix, FUTURE_SLACK_MESSAGE_S)
 
 
+def message_time_ms(time_unix: int | None, now: int | None = None) -> int:
+    """Stored timestamp (ms) of a feed message: a `timeUnix` ahead of the clock (within
+    the accepted slack) is clamped to arrival so a read cursor, itself clamped to
+    now + 60 s, can clear it (E-05)."""
+    return min(int(time_unix or 0) * 1000, now_ms() if now is None else now)
+
+
+def clamp_page_bounds(
+    params: dict[str, Any], default_limit: int, max_limit: int
+) -> tuple[int, int]:
+    """`(before, limit)` of a messages_page request. A `before` that is not an int
+    in 0..2^63-1 is treated as absent (SQLite would raise OverflowError, E-08)."""
+    before = params.get("before")
+    if isinstance(before, bool) or not isinstance(before, int) or not 0 <= before < 2**63:
+        before = now_ms()
+    try:
+        limit = max(1, min(int(params.get("limit", default_limit)), max_limit))
+    except (TypeError, ValueError):
+        limit = default_limit
+    return before, limit
+
+
 def normalize_altitude_feet(message: dict[str, Any]) -> None:
     """Convert an APRS `alt` from feet to meters in place.
 

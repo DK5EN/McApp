@@ -77,6 +77,41 @@ def _gated_calls(tree: ast.Module) -> set[str]:
     return set().union(*(feeds.get(var, set()) for var in gate_vars))
 
 
+def _import_aliases(tree: ast.Module) -> dict[str, tuple[str, str]]:
+    """Local name -> (module, original name) for every `from m import n [as a]` (E-18)."""
+    out: dict[str, tuple[str, str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                out[alias.asname or alias.name] = (node.module, alias.name)
+    return out
+
+
+def _module_matches(rel: str, module: str) -> bool:
+    """True when the dotted `module` names the file `rel` (any trailing run of its path)."""
+    parts = rel.removesuffix(".py").split("/")
+    wanted = module.split(".")
+    return parts[-len(wanted) :] == wanted
+
+
+def _file_gated(
+    rel: str, funcs: list[str], gated: set[str], aliases: dict[str, tuple[str, str]]
+) -> bool:
+    """A suite counts as gated only when a gated name resolves to one of ITS functions.
+
+    An imported name is traced back to its module, so `run_tests as run_classifier_tests`
+    is not satisfied by another suite that happens to define `run_tests`.
+    """
+    for name in gated:
+        if name in aliases:
+            module, original = aliases[name]
+            if original in funcs and _module_matches(rel, module):
+                return True
+        elif name in funcs:
+            return True
+    return False
+
+
 def _suite_functions(tree: ast.Module) -> list[str]:
     return [
         node.name
@@ -89,7 +124,9 @@ def _suite_functions(tree: ast.Module) -> list[str]:
 
 def find_problems(repo: Path = REPO) -> list[str]:
     runner = repo / "scripts" / "run_startup_tests.py"
-    gated = _gated_calls(ast.parse(runner.read_text(encoding="utf-8")))
+    runner_tree = ast.parse(runner.read_text(encoding="utf-8"))
+    gated = _gated_calls(runner_tree)
+    aliases = _import_aliases(runner_tree)
     problems: list[str] = []
     for root in ROOTS:
         for path in sorted((repo / root).rglob("*tests*.py")):
@@ -103,7 +140,7 @@ def find_problems(repo: Path = REPO) -> list[str]:
             funcs = _suite_functions(ast.parse(path.read_text(encoding="utf-8")))
             if not funcs:
                 problems.append(f"{rel}: no run_*_tests function (suite cannot be gated)")
-            elif not gated.intersection(funcs):
+            elif not _file_gated(rel, funcs, gated, aliases):
                 problems.append(f"{rel}: {', '.join(funcs)} not called with its result in all_ok")
     return problems
 

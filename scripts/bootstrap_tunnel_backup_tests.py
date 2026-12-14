@@ -38,6 +38,7 @@ _SITES = (
     (r'cat >>? "\$env_file"', '"$env_file"'),
     (r'cp "\$\{TEMPLATE_DIR\}/caddy/caddy\.service" "\$CADDY_SERVICE"', '"$CADDY_SERVICE"'),
     (r"sed -i .*\$nft_conf", '"$nft_conf"'),
+    (r'mv "\$tmp" "\$MCAPP_CONFIG"', '"$MCAPP_CONFIG"'),
 )
 # Lines allowed between the backup call and the write (a case header, a blank).
 _MAX_GAP = 6
