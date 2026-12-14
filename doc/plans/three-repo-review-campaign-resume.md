@@ -11,7 +11,7 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 4 (plan section 6). Waves 0 to 3 done.
+- **Next step:** wave 5 (plan section 6). Waves 0 to 4 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -35,6 +35,7 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
 - Wave 3 start: MCProxy `f8bb83b` (+ docs commit), mc-chat `fb8b7da`, webapp `7b64278`; all clean.
   MCProxy holds an unpushed subtree merge: never plain `git pull --rebase`.
 - Wave 4 start: MCProxy `e1721bf` (+ docs commit), mc-chat `515464d`, webapp `44096da`; all clean.
+- Wave 5 start: MCProxy `d2020b4` (+ docs commit), mc-chat `a5078b3`, webapp `9f0ca84`; all clean.
 
 ## Wave results
 
@@ -72,6 +73,22 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   accepted, only those stored); Chrome on group 20 seeded 30 old / 60 blocked / 20 new: scroll
   reaches all 30 old, no blocked shown, stops with hasMore false. Gate: mc-chat 3323 passed;
   gate.sh green except `node_console` no-loss (1 of 5 alone at load 13, untouched code).
+
+- **Wave 4** (2026-12-14): 8 writers (4A-4H). Advisor: 1 must-fix (read cursor clamped to
+  now+60 s instead of now; the test accepted it) + 4 should-fix, all applied by the orchestrator
+  with fail-before tests: QRZ generation bumped after the credential write (G4), router wiring of
+  the yearly 24 h limit, webapp Pi clock kept while a switched target waits for `/state`, mc-chat
+  read-cursor key verbatim without own callsign. Gate fallout fixed: `telemetry_read_tests`
+  requested `hours=99999` (now 400 by P-24) and `relayed_signal_tests` pinned schema `== 48`.
+  Proofs: P-20 clamp mutant red, migration 49 backfill-off mutant red, G4 red on old order,
+  wiring red without the yearly limit. Real surface: prod DB copy (13 Dec backup, schema 47, 9410
+  msg rows, none NULL) migrates 47->49 in 1.4 s; with every key wiped, migration 49 alone refills
+  all 9410 identical to ingest; yearly call 0.78 s cold, 2-12 ms from cache (curl and Chrome
+  `/wx?range=1y`, chart renders), `hours=999999` -> 400. Gate: `GATE: PASS`; mc-chat 3338 passed.
+  Deferred: `telemetry_cache_tests` case label "hours=99999 shares the clamped 744 key" is stale
+  (cache-level, still passes); fill-service warm-up has no test; 4C's real-loader gap is ~15 ms
+  on the Mac, the source check is the pin; mc-chat `get_messages_to_classify` /
+  `get_coverage_gaps` keep unclamped internal limits.
 
 ## Open items and follow-ups
 
