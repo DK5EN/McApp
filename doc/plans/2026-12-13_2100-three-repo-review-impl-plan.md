@@ -18,7 +18,7 @@ webapp `/Users/martinwerner/WebDev/webapp`. Each repo is committed on its own.
 | 3    | Push validation in MCProxy; history paging cursor        | done    | MCProxy `e1721bf`, mc-chat `515464d`, webapp `44096da`           |
 | 4    | Efficiency, input bounds, migration 49                   | done    | MCProxy `d2020b4`, mc-chat `a5078b3`, webapp `9f0ca84`           |
 | 5    | Unread index routing, installer coexistence, host switch | done    | MCProxy `75ee326`, mc-chat `9cfcbfc`, webapp `dc717a7`           |
-| 6    | Test-suite hardening                                     | pending |                                                                  |
+| 6    | Test-suite hardening                                     | done    | MCProxy `82b2099`, mc-chat `923937b`, webapp `684ac2b`           |
 | End  | Lens review of the whole diff, sweep gate, archiving     | pending |                                                                  |
 
 After wave 3 the high finding and the three browser-reachable medium findings are closed. After

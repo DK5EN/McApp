@@ -11,7 +11,8 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 6 (plan section 6). Waves 0 to 5 done.
+- **Next step:** campaign end (plan section 6, "Campaign end"): lens review of the whole diff,
+  sweep gate, prettier, backlogs, CLAUDE.md rules, archiving. Waves 0 to 6 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -111,7 +112,31 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   host's 20, offline cache emptied, the old host's 394 cursors neither shown nor pushed to the
   new host. Gate: `GATE: PASS`; mc-chat 3351 passed.
 
+- **Wave 6** (2026-12-14): 7 writers (6A-6E, 6G, 6H; 6F dropped per Q13). Advisor: 1 must-fix
+  (a 4xx on a flushed outbox row was re-queued: re-POSTed for 6 h, blocking younger rows) + should-fix
+  (live 5xx parked with no flush trigger, stall reporter off for the session instead of per URL, 4xx
+  toast/wait); fresh high rework, advisor APPROVED with S1/S2 applied by the orchestrator (a second
+  5xx re-arms the deferred flush; refused outbox row toasts), flush delay 60 s instead of 10 min.
+  Orchestrator: T-06 `scripts/check_suite_registration.py` (a suite counts only if its result
+  reaches `all_ok`; dict/table registration understood) + gate steps; T-20 `build:strict` +
+  `check:sw` and T-21 coverage floors (actual - 3, new `src/pwa/**` glob) in `gate.sh` via
+  `test:coverage`; T-04 SKIPPED label in the runner; T-17 `fail_at_collect`; 6D's sha pins moved
+  to `tests/test_fixture_sha_pins.py` (two pinned files had grown); 6A's can't-fail publish
+  assertion replaced by an exact payload pin; `node_admin_service_tests` a1 replays only offered
+  vectors (gate caught it after the P-34 re-copy). CLAUDE.md: `{CET}` per-half pins, sha pins.
+  Proofs (orchestrator, /tmp copies): T-01 rank mutant red, T-02 each half red, T-03 both mutants
+  red, T-13 regex mutant 8 of 35 red, registration check flags import-only and ungated results,
+  S1/S2 red on the pre-fix helper. Gate: `GATE: PASS` (incl. coverage, build, check:sw), mc-chat
+  3407 passed. Commits: mc-chat `923937b`, webapp `684ac2b`, MCProxy `82b2099`.
+
 ## Open items and follow-ups
+
+- Wave 6 deferred: (a) a late `0x03` after `acked` still publishes the compat-floor `failed`
+  event (webapp rank absorbs it); gating that publish on the rank write is a production change,
+  backlog. (b) `sendQueueStore.outbox.spec.ts` (pinned) does not reset the scheduled-flush timer
+  in `beforeEach`; harmless under per-file module isolation. (c) the 4xx toast carries no HTTP
+  status. (d) a `type: 'command'` send on 5xx/network still retries up to MAX_RETRIES (outside
+  the chat-only scope). (e) T-09, T-10, T-24 stay deferred as planned.
 
 - Wave 5 deferred: (a) a store-owned `resetBackendScopedState()` in webapp `stores/messages.ts`
   (pinned) so the field list in `backendScope.ts` lives with the store. (b) runner
