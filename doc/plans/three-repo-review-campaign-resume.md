@@ -11,7 +11,7 @@ Read this first after a compaction or in a new session. Keep it to one screen.
 - **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
   including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
   report once at the end.
-- **Next step:** wave 5 (plan section 6). Waves 0 to 4 done.
+- **Next step:** wave 6 (plan section 6). Waves 0 to 5 done.
 - **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
 - **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
   `development` (2026-12-13). No source file was changed by the review.
@@ -36,6 +36,7 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   MCProxy holds an unpushed subtree merge: never plain `git pull --rebase`.
 - Wave 4 start: MCProxy `e1721bf` (+ docs commit), mc-chat `515464d`, webapp `44096da`; all clean.
 - Wave 5 start: MCProxy `d2020b4` (+ docs commit), mc-chat `a5078b3`, webapp `9f0ca84`; all clean.
+- Wave 6 start: MCProxy `75ee326` (+ docs commit), mc-chat `9cfcbfc`, webapp `dc717a7`; all clean.
 
 ## Wave results
 
@@ -90,7 +91,41 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
   on the Mac, the source check is the pin; mc-chat `get_messages_to_classify` /
   `get_coverage_gaps` keep unclamped internal limits.
 
+- **Wave 5** (2026-12-14): 8 writers (5A-5C, 5E-5I). Advisor: 3 must-fix (bloat guard read only
+  `Remv`, but `apt-get -s purge` prints `Purg`, so it never fired, also found by the real-input
+  lens; outbox host lookup threw without an active Pinia, `offlineCache.spec` red; host switch
+  kept the old box's paging/sidebar/live-count state) + should-fix (per-row host check in the
+  flush, legacy-row test, passwd edge cases, RecursionError in slot meta, converge comment);
+  fresh high rework, advisor APPROVED. mc-chat reply-503 item shown unreachable (a reply is only
+  sent when the original was suppressed). Orchestrator: outbox rewired to `currentBackendHost()`,
+  ALL/TIME page requests without own-call `src` (`isPersonDst`, net zero in `messages.ts`),
+  runner `get_slot_meta` kept at its pin (stdlib-only; returns `{}` for `[]`, safety asserted
+  as "never raises, never activatable"), `bloat_guard.sh` sourced relative to `system.sh`
+  (`SCRIPT_DIR` unset under `set -u` broke `bootstrap_ssh_hardening`), that suite made hermetic
+  (it read the host's `/etc/passwd`), suite registration, pins lowered. Proofs: keyed summary
+  red on HEAD `query.py` (plan uses `idx_messages_type_timestamp`), green, red with every key
+  routed keyed; bloat suite red with a `Remv`-only guard; runner suite red without
+  `RecursionError`; alias page spec red on old code and under mutation. Real surface: prod DB
+  copy (9410 rows) keyed == full scan; `*` 24->19 ms, group 20 20->14 ms, a DM 11.6->3.4 ms
+  (Mac, 3 runs each); Chrome host switch 18080 <-> 18081: 816 old messages replaced by the new
+  host's 20, offline cache emptied, the old host's 394 cursors neither shown nor pushed to the
+  new host. Gate: `GATE: PASS`; mc-chat 3351 passed.
+
 ## Open items and follow-ups
+
+- Wave 5 deferred: (a) a store-owned `resetBackendScopedState()` in webapp `stores/messages.ts`
+  (pinned) so the field list in `backendScope.ts` lives with the store. (b) runner
+  `get_slot_meta` keeps a numeric/list `version` (refused by the venv/pyproject checks); mixed
+  `deployed_at` types can raise `TypeError` in the runner's sorts (`update-runner.py:216/239`,
+  pre-existing). (c) `scripts/slot_meta_atomic_tests.py` has 4 mypy errors (scripts/ not in the
+  gated mypy run). (d) `currentBackendHost()` falls back to `location.host` before Pinia is
+  active.
+- Wave 5 incident: stopping the Chrome-check servers by port also killed a process not started
+  by this session (`python3 srv.py 18081 0`, listening on 18081; origin unknown). If another
+  session relied on it, it needs a restart.
+- Wave 6 read-ahead (scout): firmware `remote_cmd_vectors.json` at `926ec1bb` has sha
+  `0fc52e70...` (1149 lines) vs local `4f269c5d...` (981 lines). Verdict cites for T-14, T-16
+  and T-20 do not match the current files; re-verify before briefing.
 
 - `bootstrap/mcapp.sh:431-433` skips the tarball checksum when no `.sha256` is published
   (fail-open, same as D-09 was). Backlog at campaign end.
