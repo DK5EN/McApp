@@ -61,6 +61,18 @@ async def run_route_table_tests() -> bool:
                 results.append(
                     (f"{method} {path} refuses a foreign Host", resp.status_code in allowed)
                 )
+        # T-05: a VALID body must be refused by the guard itself (exactly 403, not the 422 an
+        # invalid body would give before the guard runs).
+        valid = {"target": "DK5EN-1", "cmd": "status", "args": "", "transport": "auto"}
+        resp = client.post("/api/node-admin/send", json=valid, headers={"host": "evil.example"})
+        results.append(
+            (
+                "valid /api/node-admin/send body, foreign Host: exactly 403",
+                resp.status_code == _FORBIDDEN,
+            )
+        )
+        pairs = [(m, r.path) for r in routes for m in sorted(r.methods or ()) if m != "HEAD"]
+        results.append(("no two routes share (method, path)", len(pairs) == len(set(pairs))))
         await storage.close()
 
     failed = [name for name, ok in results if not ok]

@@ -112,6 +112,11 @@ class _Box:
         self.conf = self.conf_dir / "mcapp-hardening.conf"
         self.calls = root / "calls.log"
         self.backups = root / "backups"
+        # Hermetic passwd with a normal login user: without it the root-only rule
+        # (bloat_guard.sh) reads the host's /etc/passwd and the result depends on
+        # the machine running the suite.
+        self.passwd = root / "passwd"
+        self.passwd.write_text("root:x:0:0::/root:/bin/bash\npi:x:1000:1000::/home/pi:/bin/bash\n")
         self.env = {
             "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME": str(root),
@@ -121,6 +126,7 @@ class _Box:
             "LANG": "C",
             "MCAPP_CONFIG_BACKUP_DIR": str(self.backups),
             "MCAPP_SSHD_CONF_DIR": str(self.conf_dir),
+            "MCAPP_PASSWD_FILE": str(self.passwd),
         }
 
     def run(self) -> subprocess.CompletedProcess[str]:

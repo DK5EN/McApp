@@ -90,6 +90,33 @@ def _test_gate_predicate(results: list[tuple[str, bool]]) -> None:
         )
     )
 
+    ble_multi_hop = {
+        "src_type": "ble_remote",
+        "src": "OE1XAR-62,DB0AU-12",
+        "via": "DB0AU-12,DB0HOB-12",
+        "dst": "*",
+        "msg": "{CET}2026-08-21 21:32:48",
+    }
+    results.append(
+        (
+            "ble_remote multi-hop relay (hops > 0) does NOT count (hop half)",
+            not is_uplink_time_beacon(ble_multi_hop),
+        )
+    )
+
+    lora_no_via = {
+        "src_type": "lora",
+        "src": "OE1XAR-33",
+        "dst": "*",
+        "msg": "{CET}2026-08-21 21:32:48",
+    }
+    results.append(
+        (
+            "lora frame without via (0 hops) does NOT count (src_type half)",
+            not is_uplink_time_beacon(lora_no_via),
+        )
+    )
+
     ordinary_chat = {"src_type": "udp", "src": "DK5EN-98", "dst": "*", "msg": "Hello mesh"}
     results.append(
         (

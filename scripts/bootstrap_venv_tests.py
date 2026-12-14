@@ -82,9 +82,12 @@ def _sync_argv(function: str, sudo_user: str | None) -> list[str]:
 
 def run_bootstrap_venv_tests() -> bool:
     """Return True if every invariant holds."""
-    if _BASH is None or not _DEPLOY_SH.exists():
-        print("bootstrap_venv: SKIPPED - NOT VERIFIED (no bash or no bootstrap/lib/deploy.sh)")
+    if _BASH is None:
+        print("bootstrap_venv: SKIPPED - NOT VERIFIED (no bash on PATH)")
         return True
+    if not _DEPLOY_SH.is_file():
+        print(f"bootstrap_venv: FAIL - required repo file missing: {_DEPLOY_SH}")
+        return False
 
     function = _extract_function(_DEPLOY_SH.read_text(), "setup_python_env")
     passed = 0

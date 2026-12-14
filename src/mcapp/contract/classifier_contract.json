@@ -3,7 +3,7 @@
   "taxonomy_version": 8,
   "source": {
     "repo": "mcmap",
-    "commit": "97feb342dfd8130bbda91e1548148b8fb84fef19"
+    "commit": "9ff2e66478d24822a5e136c627bfff7dcedff776"
   },
   "topics": [
     {
@@ -166,6 +166,15 @@
       "name": "Quake report word (IT)",
       "scope": "msg",
       "pattern": "^[^\\p{L}\\p{N}_\\n]{0,6}(?:terremoto|sisma)(?![\\p{L}\\p{N}_])(?=[^\\p{L}\\p{N}\\n]*[\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}_])(?:notifica|rettifica|allerta|avviso)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+(?:automatica[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+)?(?:terremoto|sisma)(?![\\p{L}\\p{N}_])(?=[^\\p{L}\\p{N}\\n]*[\\p{L}\\p{N}])",
+      "flags": "i",
+      "tag": "alert",
+      "machine": false
+    },
+    {
+      "priority": 19.65,
+      "name": "Alert all-clear word",
+      "scope": "msg",
+      "pattern": "(?<![\\p{L}\\p{N}_])entwarnung(?![\\p{L}\\p{N}_])",
       "flags": "i",
       "tag": "alert",
       "machine": false
@@ -507,7 +516,7 @@
       "priority": 35.6,
       "name": "Spot feed (POTA/SOTA)",
       "scope": "msg",
-      "pattern": "^[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\[(?:POTA|SOTA|DYPLOM)\\]",
+      "pattern": "^[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:\\[(?:POTA|SOTA|DYPLOM)\\]|(?:POTA|SOTA)[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+Spot:)",
       "flags": "i",
       "tag": "pota-sota",
       "machine": true
@@ -786,7 +795,7 @@
       "priority": 47.66,
       "name": "Test compounds",
       "scope": "msg",
-      "pattern": "(?<![\\p{L}\\p{N}_])(?:(?:reichweiten|verbindungs|strecken|funktions|sende|funk|echo|signal)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]?test|test[\\p{Nd}]{1,3}|(?:primo|secondo|altro|ultimo)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+test|pr[øo]ve)(?![\\p{L}\\p{N}_])|^check(?:[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+(?:[0-9][0-9.]*(?:[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+[0-9][0-9.]*)*|ack|dm|test))?[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff!.?]*(?![\\s\\S])",
+      "pattern": "(?<![\\p{L}\\p{N}_])(?:(?:reichweiten|verbindungs|strecken|funktions|sende|funk|echo|signal|kurz|akku|dauer|lora|mesh|empfangs)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]?test|test[\\p{Nd}]{1,3}|(?:primo|secondo|altro|ultimo)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+test|pr[øo]ve)(?![\\p{L}\\p{N}_])|^check(?:[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+(?:[0-9][0-9.]*(?:[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+[0-9][0-9.]*)*|ack|dm|test))?[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff!.?]*(?![\\s\\S])",
       "flags": "i",
       "tag": "test",
       "machine": false
@@ -936,6 +945,24 @@
       "machine": false
     },
     {
+      "priority": 50.35,
+      "name": "Greeting regards and good-day anywhere",
+      "scope": "msg",
+      "pattern": "(?<![\\p{L}\\p{N}_])(?:pozdrawiam|pozdro\\p{L}*|pozdrowienia|czo[łl]em|powitol\\p{L}*|mi[lł]ego[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+dnia|dobrego[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+dnia|sch[oö]nen?[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+gm|sch[oö]nes?[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+we(?:ekend)?|cze[sś][cć]|buon[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+pranzo|buona[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+giornata)(?![\\p{L}\\p{N}_])",
+      "flags": "i",
+      "tag": "greeting",
+      "machine": false
+    },
+    {
+      "priority": 50.36,
+      "name": "Greeting good-day phrase anywhere",
+      "scope": "msg",
+      "pattern": "(?<![\\p{L}\\p{N}_])(?:sch(?:[oö]|oe)n(?:en?|es)|frohe[nsr]?|gute[nsr]?)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+(?:\\p{Nd}\\.?[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*)?\\p{L}{0,12}?(?:sonntag|samstag|feiertag|wochenende|nachmittag|abend|morgen|tag|advent)(?![\\p{L}\\p{N}_])",
+      "flags": "i",
+      "tag": "greeting",
+      "machine": false
+    },
+    {
       "priority": 55,
       "name": "Alert reminder",
       "scope": "msg",
@@ -1016,7 +1043,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -1042,7 +1070,8 @@
       "from": "XX1ABC-1",
       "to": "ALL",
       "rules": [
-        "Greeting DE/EN"
+        "Greeting DE/EN",
+        "Greeting regards and good-day anywhere"
       ],
       "directed": false,
       "topics": [
@@ -1084,7 +1113,8 @@
       "from": "XX1ABC-1",
       "to": "ALL",
       "rules": [
-        "Greeting DE/EN"
+        "Greeting DE/EN",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -1202,7 +1232,8 @@
         "WX temperature value",
         "Weather remark words",
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -1219,7 +1250,8 @@
         "WX temperature value",
         "WX measurements",
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -1340,7 +1372,8 @@
         "WX humidity percent",
         "WX measurements",
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -2140,7 +2173,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -2216,7 +2250,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -2265,7 +2300,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -3543,7 +3579,8 @@
       "from": "XX1ABC-1",
       "to": "ALL",
       "rules": [
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -4975,7 +5012,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting sign-off 73"
+        "Greeting sign-off 73",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -5765,7 +5803,8 @@
       "to": "ALL",
       "rules": [
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -5822,6 +5861,19 @@
       "directed": false,
       "topics": [
         "bulletin"
+      ],
+      "machine_rules": []
+    },
+    {
+      "text": "Hier in Musterort kam eben die Entwarnung",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "rules": [
+        "Alert all-clear word"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
       ],
       "machine_rules": []
     },
@@ -6096,6 +6148,32 @@
       "machine_rules": []
     },
     {
+      "text": "Bin wieder daheim, pozdrawiam",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "rules": [
+        "Greeting regards and good-day anywhere"
+      ],
+      "directed": false,
+      "topics": [
+        "greeting"
+      ],
+      "machine_rules": []
+    },
+    {
+      "text": "Euch allen einen schönen Sonntag",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "rules": [
+        "Greeting good-day phrase anywhere"
+      ],
+      "directed": false,
+      "topics": [
+        "greeting"
+      ],
+      "machine_rules": []
+    },
+    {
       "text": "heute leichte Bewölkung hier",
       "from": "XX1ABC-1",
       "to": "ALL",
@@ -6223,7 +6301,8 @@
       "rules": [
         "WX temperature value",
         "Greeting DE/EN",
-        "Greeting salutations anywhere"
+        "Greeting salutations anywhere",
+        "Greeting good-day phrase anywhere"
       ],
       "directed": false,
       "topics": [
@@ -6489,7 +6568,8 @@
       "from": "XX1ABC-1",
       "to": "ALL",
       "rules": [
-        "Greeting colloquial openers"
+        "Greeting colloquial openers",
+        "Greeting regards and good-day anywhere"
       ],
       "directed": false,
       "topics": [

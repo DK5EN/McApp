@@ -77,10 +77,13 @@ write_slot_meta() {
   local slot_id="$1"
   local version="$2"
   local status="${3:-active}"
-  local deployed_at
+  local deployed_at tmp
   deployed_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+  # A slot without a venv entry point cannot run (D-08): never record it as good.
+  [[ "$status" == "active" || "$status" == "available" ]] && \
+    [[ ! -x "${SLOTS_DIR}/slot-${slot_id}/.venv/bin/mcapp" ]] && status="incomplete"
 
-  cat > "${META_DIR}/slot-${slot_id}.json" << SLOTEOF
+  tmp=$(mktemp "${META_DIR}/.slot-${slot_id}.XXXXXX") && cat > "$tmp" << SLOTEOF && chmod 644 "$tmp" && mv -f "$tmp" "${META_DIR}/slot-${slot_id}.json"
 {
   "slot": ${slot_id},
   "version": "${version}",
@@ -110,8 +113,9 @@ get_target_slot() {
   # Prefer empty slots
   local i
   for i in 0 1 2; do
+    [[ "$i" == "$active" ]] && continue
     local meta_file="${META_DIR}/slot-${i}.json"
-    if [[ ! -f "$meta_file" ]] || ! jq -e '.version' "$meta_file" &>/dev/null; then
+    if [[ ! -x "${SLOTS_DIR}/slot-${i}/.venv/bin/mcapp" ]] || [[ ! -f "$meta_file" ]] || ! jq -e '.version' "$meta_file" &>/dev/null; then
       echo "$i"
       return
     fi
@@ -268,7 +272,6 @@ deploy_app() {
 
   # Deploy into target slot (pass the already-resolved remote version)
   deploy_release "$force" "$dev_mode" "$deploy_target" "$pin_tag" "$remote_version"
-  deploy_webapp "$force" "$deploy_target" "$pin_tag"
 
   # Guard: if target slot is still empty after deploy steps (e.g. version
   # unchanged and slot was never populated), stay on the current slot.
@@ -280,9 +283,11 @@ deploy_app() {
     return 0
   fi
 
-  setup_python_env "$deploy_target"
+  setup_python_env "$deploy_target" && [[ -x "${deploy_target}/.venv/bin/mcapp" ]] || { log_error "  ${deploy_target} has no .venv/bin/mcapp; current slot untouched"; return 1; }
   migrate_config
   deploy_shell_aliases
+  # Replace the served webapp only now: uv sync above must have succeeded (D-02)
+  deploy_webapp "$force" "$deploy_target" "$pin_tag"
 
   # Read new version from deployed slot
   local new_version
@@ -294,8 +299,6 @@ deploy_app() {
 
   # Write slot metadata
   write_slot_meta "$DEPLOY_SLOT" "$new_version" "active"
-
-  # Swap current symlink to new slot
   swap_current_symlink "$DEPLOY_SLOT"
 
   # Store versions for service restart logging
@@ -438,17 +441,16 @@ download_and_install_release() {
     return 1
   fi
 
-  # Download and verify SHA256 checksum
-  if curl -fsSL -o "${tmp_dir}/${checksum_name}" "${release_url}/${checksum_name}" 2>/dev/null; then
-    log_info "  Verifying SHA256 checksum..."
-    if ! (cd "$tmp_dir" && sha256sum -c "$checksum_name" --quiet 2>/dev/null); then
-      log_error "  Checksum verification failed!"
-      rm -rf "$tmp_dir"
-      return 1
-    fi
-    log_ok "  Checksum verified"
+  # Fail closed: a missing checksum aborts (MCAPP_SKIP_CHECKSUM=1 opts out)
+  if [[ "${MCAPP_SKIP_CHECKSUM:-0}" == "1" ]]; then
+    log_warn "  MCAPP_SKIP_CHECKSUM=1, skipping verification"
+  elif ! { curl -fsSL --retry 3 -o "${tmp_dir}/${checksum_name}" "${release_url}/${checksum_name}" 2>/dev/null &&
+           (cd "$tmp_dir" && sha256sum -c "$checksum_name" --quiet 2>/dev/null); }; then
+    log_error "  Checksum missing or verification failed, refusing tarball"
+    rm -rf "$tmp_dir"
+    return 1
   else
-    log_warn "  No checksum file available, skipping verification"
+    log_ok "  Checksum verified"
   fi
 
   # Clean target slot directory (fresh extraction)
@@ -827,21 +829,9 @@ disable_conflicting_services() {
 
   # Old mcapp process may still hold port 1799 (e.g. running from old venv/scripts)
   # The systemd-managed mcapp will be restarted by enable_and_start_services,
-  # but rogue processes outside systemd need to be killed
-  if ss -ulnp 2>/dev/null | grep -q ':1799\b'; then
-    local pid
-    pid=$(ss -ulnp 2>/dev/null | grep ':1799\b' | grep -oP 'pid=\K\d+' | head -1)
-    if [[ -n "$pid" ]]; then
-      # Check if this is managed by our systemd service
-      local unit
-      unit=$(systemctl status "$pid" 2>/dev/null | head -1 || true)
-      if [[ "$unit" != *"mcapp.service"* ]]; then
-        log_info "  Killing rogue process on UDP port 1799 (PID $pid)..."
-        kill "$pid" 2>/dev/null || true
-        sleep 1
-      fi
-    fi
-  fi
+  # but a stale one from the slot tree is killed; a foreign one only warned about
+  # shellcheck source=port_guard.sh
+  source "${SCRIPT_DIR}/lib/port_guard.sh" && free_udp_1799
 }
 
 configure_systemd_service() {

@@ -53,6 +53,11 @@ def _test_core_edge_inputs() -> _Results:
     return [
         ("None -> None", msg_core(None) is None),
         ("empty -> None", msg_core("") is None),
+        ("int 0 -> None (falsy)", msg_core(0) is None),
+        ("False -> None (falsy)", msg_core(False) is None),
+        ("string '0' is truthy, returned as '0'", msg_core("0") == "0"),
+        ("whitespace-only -> '' (truthy input, stripped)", msg_core("  ") == ""),
+        ("retry variants of '' are ('',)", msg_id_retry_variants("") == ("",)),
         ("lower case normalised", msg_core("e1e05457") == "E1E05057"),
         ("non-hex returned unchanged (upper)", msg_core("zz12") == "ZZ12"),
         ("wrong length returned unchanged", msg_core("1234") == "1234"),

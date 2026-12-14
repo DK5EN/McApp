@@ -62,6 +62,9 @@ from .constants import (
     escape_like,
     sender_base_sql,
 )
+from .convkey_backfill import dump_row_params
+from .page_cursor import fetch_page
+from .summary_key_route import key_route
 from .suppression import (
     SuppressionPolicy,
     is_suppressed,
@@ -439,6 +442,7 @@ class QueryMixin(StorageBase):
         # naive datetime whose .timestamp() is interpreted as LOCAL time, shifting every
         # cutoff below by the local UTC offset (2h in CEST). That used to leave only a
         # ~2h/day sliver of 5-min buckets for the rollup. See doc/plans/charts-wrong.md §13.
+        await self.aggregate_hourly_buckets()  # roll up first: no caller can skip it
         now = datetime.now(UTC)
         cutoff_msg_ms = int((now - timedelta(hours=prune_hours)).timestamp() * 1000)
         cutoff_pos_ms = int((now - timedelta(hours=prune_hours_pos)).timestamp() * 1000)
@@ -497,11 +501,7 @@ class QueryMixin(StorageBase):
             "DELETE FROM signal_log WHERE timestamp < ?",
             (cutoff_pos_ms,),
         )
-        # signal_buckets: 5-min buckets = 8 days, 1-hour buckets = 365 days
-        await self._mutate(
-            "DELETE FROM signal_buckets WHERE bucket_size = ? AND bucket_ts < ?",
-            (BUCKET_SECONDS * 1000, cutoff_pos_ms),
-        )
+        # signal_buckets: 5-min buckets are rolled up and deleted above; 1-hour = 365 days
         cutoff_1h_ms = int((now - timedelta(days=LONG_RETENTION_DAYS)).timestamp() * 1000)
         await self._mutate(
             "DELETE FROM signal_buckets WHERE bucket_size = ? AND bucket_ts < ?",
@@ -580,7 +580,7 @@ class QueryMixin(StorageBase):
         and rolls them up into 1-hour buckets for long-term storage.
         """
         now_ts_ms = now_ms()
-        cutoff_ms = now_ts_ms - EIGHT_DAYS_MS
+        cutoff_ms = (now_ts_ms - EIGHT_DAYS_MS) // HOURLY_BUCKET_MS * HOURLY_BUCKET_MS
         bucket_5min_ms = BUCKET_SECONDS * 1000
 
         await self._mutate(
@@ -694,7 +694,7 @@ class QueryMixin(StorageBase):
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Get smart initial payload + summary in a single thread call.
 
-        Uses a ROW_NUMBER() window function partitioned by conversation_key
+        Uses a RANK() window function (ties at the edge stay whole) partitioned by conversation_key
         to fetch the last N messages per conversation in one query, instead
         of N+1 queries (one per destination).
 
@@ -723,7 +723,7 @@ class QueryMixin(StorageBase):
                 # 1. Messages: window function, partition by conversation_key
                 msg_rows = conn.execute(
                     f"SELECT {_MSG_SELECT} FROM ("  # noqa: S608 - identifiers from fixed set; values parameterized
-                    f"  SELECT *, ROW_NUMBER() OVER ("
+                    f"  SELECT *, RANK() OVER ("
                     f"    PARTITION BY COALESCE(conversation_key, dst)"
                     f"    ORDER BY timestamp DESC"
                     f"  ) AS rn FROM messages"
@@ -889,10 +889,7 @@ class QueryMixin(StorageBase):
         """
         window_cutoff_ms = now_ms() - LONG_RETENTION_DAYS * SECONDS_PER_DAY * 1000
         my_base = my_callsign.split("-", maxsplit=1)[0].upper()
-        key_clause = "" if key is None else " AND COALESCE(m.conversation_key, m.dst) = ?"
-        params: tuple[Any, ...] = (
-            (window_cutoff_ms, SPAM_GROUP) if key is None else (window_cutoff_ms, key, SPAM_GROUP)
-        )
+        key_clause, params = key_route(key, window_cutoff_ms, SPAM_GROUP)
         dedup_sql = _conv_dedup_subquery(key_clause)
 
         def _run() -> dict[str, dict[str, int]]:
@@ -1096,19 +1093,17 @@ class QueryMixin(StorageBase):
             )
             params = (before_timestamp, limit + 1)
 
-        rows = await self._query(query, params)
-
         # has_more stays keyed on the RAW row count, deliberately: a page whose
         # rows are all filtered out must still report has_more so the client keeps
         # walking backwards instead of concluding it reached the start of history.
-        has_more = len(rows) > limit
+        rows, has_more, extra = await fetch_page(self._query, query, params, limit)
         result = [
             emitted
-            for row in rows[:limit]
+            for row in rows
             if (emitted := _emit_row(self._build_message_dict(row), blocklist_filter)) is not None
         ]
         result.reverse()
-        return {"messages": result, "has_more": has_more}
+        return {"messages": result, "has_more": has_more, **extra}
 
     async def get_full_dump(self) -> list[str]:
         """Get full message dump."""
@@ -1692,8 +1687,9 @@ class QueryMixin(StorageBase):
         # Bulk insert
         insert_query = """
             INSERT INTO messages
-            (msg_id, src, dst, msg, type, timestamp, rssi, snr, src_type, raw_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (msg_id, src, dst, msg, type, timestamp, rssi, snr, src_type, raw_json, created_at,
+             conversation_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
         params_list = []
@@ -1710,21 +1706,7 @@ class QueryMixin(StorageBase):
             if self._should_filter_message(parsed):
                 continue
 
-            params_list.append(
-                (
-                    parsed.get("msg_id"),
-                    parsed.get("src", ""),
-                    parsed.get("dst", ""),
-                    parsed.get("msg", ""),
-                    parsed.get("type", "msg"),
-                    parsed.get("timestamp", 0),
-                    parsed.get("rssi"),
-                    parsed.get("snr"),
-                    parsed.get("src_type", ""),
-                    raw,
-                    timestamp_str,
-                )
-            )
+            params_list.append(dump_row_params(parsed, raw, timestamp_str))
 
         if params_list:
             await self._execute_many(insert_query, params_list)

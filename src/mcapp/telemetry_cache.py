@@ -32,7 +32,9 @@ class TelemetryResponseCache:
         max_stale_ms: int = 60 * 60_000,
         max_entries: int = 4,
         clock: Callable[[], int] = now_ms,
+        max_stale_by_key: dict[Hashable, int] | None = None,
     ) -> None:
+        self._max_stale_by_key = max_stale_by_key or {}
         self._ttl_ms = ttl_ms
         self._max_stale_ms = max_stale_ms
         self._max_entries = max_entries
@@ -72,7 +74,7 @@ class TelemetryResponseCache:
         entry = self._entries.get(key)
         if entry is not None:
             age = self._clock() - entry[0]
-            if age < self._max_stale_ms:
+            if age < self._max_stale_by_key.get(key, self._max_stale_ms):
                 self._entries.move_to_end(key)
                 if age >= self._ttl_ms and key not in self._inflight:
                     self._start(key, compute)

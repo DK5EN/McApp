@@ -42,6 +42,7 @@ from .config_loader import (
     Config,
     hours_to_dd_hhmm,
 )
+from .inbound_clamp import clamp_page_bounds
 from .inbound_gate import gate_inbound, send_failed_event
 from .logging_setup import get_logger, setup_logging
 from .logging_setup import has_console as check_console
@@ -71,10 +72,10 @@ except ImportError:
     SSE_AVAILABLE = False
 
 from . import __version__
-from .axes_contract import load_axes
 from .classifier import Classifier
 from .classifier.types import SSEEvent
-from .classifier_contract import contract_id, load_engine
+from .classifier_contract import contract_id
+from .contract_preload import start_contract_preload
 from .internet_feed import IdentityInputs, InternetFeedService
 from .internet_feed_identity import (
     ble_expected,
@@ -961,11 +962,7 @@ class MessageRouter:
             self._logger.warning("_handle_messages_page_command: no storage_handler, skipping")
             return
         dst = params.get("dst", "*")
-        before = params.get("before", now_ms())
-        try:
-            limit = max(1, min(int(params.get("limit", DEFAULT_PAGE_LIMIT)), MAX_PAGE_LIMIT))
-        except (TypeError, ValueError):
-            limit = DEFAULT_PAGE_LIMIT
+        before, limit = clamp_page_bounds(params, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT)
         # Own callsign for DM conversation pagination. Resolve server-side when the
         # client omits it (the wire protocol makes it optional), mirroring the
         # delete_messages route's own_call fallback: without it get_messages_page's
@@ -982,8 +979,8 @@ class MessageRouter:
             "type": "response",
             "msg": "messages_page",
             "dst": dst,
-            "data": page_data["messages"],
-            "has_more": page_data["has_more"],
+            "data": page_data.pop("messages"),
+            **page_data,  # has_more, next_before
         }
         if request_id is not None:
             payload["request_id"] = request_id
@@ -2726,6 +2723,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         cfg.storage.db_path, cfg.stalls, version=VERSION, slot=_detect_slot()
     )
     stall_recorder.install_executor(asyncio.get_running_loop())
+    contract_preload = start_contract_preload()
     # Initialize SQLite storage backend
     logger.info("Database: %s", cfg.storage.db_path)
     storage_handler = await create_sqlite_storage(cfg.storage.db_path)
@@ -2752,15 +2750,11 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     # wired to storage so store_message() annotates new rows inline. A changed
     # contract changes the version, which makes the startup backfill reclassify.
     logger.info("Initializing classifier...")
-    engine = load_engine()
+    engine = await contract_preload.engine
     # Axes first: the contract id covers the axes commit too (origin reads timing/format), and
     # classifier.load() compares it against the stored id. A missing or broken axes contract
     # leaves the feature off (NULL columns, wire format null, degraded origin), never fatal.
-    axes_runtime = None
-    try:
-        axes_runtime = load_axes()
-    except Exception:
-        logger.exception("Axes contract failed to load; message axes disabled")
+    axes_runtime = await contract_preload.axes
     axes_engine = None if axes_runtime is None else axes_runtime.engine
     classifier = Classifier(storage_handler, engine, contract_id(engine, axes_engine), axes_engine)
     await classifier.load()
@@ -3149,11 +3143,6 @@ async def _nightly_prune(
 
         logger.info("Starting nightly DB prune...")
         try:
-            # Roll up 5-min buckets into 1-hour buckets BEFORE pruning. prune_messages
-            # deletes 5-min buckets older than the retention window, so if it runs first
-            # the rollup finds them already gone and only ~2h/day survive into 1-hour
-            # buckets (corrupting the 30d/1y charts). See doc/plans/charts-wrong.md §13.
-            await storage_handler.aggregate_hourly_buckets()
             remaining = await storage_handler.prune_messages(
                 cfg.storage.prune_hours,
                 block_list,

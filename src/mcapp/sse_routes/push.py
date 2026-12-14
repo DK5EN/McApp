@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from ..internet_feed_types import WWW_MESSAGE_TOPIC
 from ..push_delivery import PushDispatcher, load_or_create_vapid
+from ..push_endpoint import check_endpoint
 from ..rm1_shape import is_rm1_frame
 from ..storage.www import www_push_allowed
 from ..util import now_ms
@@ -173,6 +174,7 @@ def build_push_router(
 
     @router.post("/api/push/subscribe")
     async def subscribe(body: PushSubscribeRequest) -> dict[str, bool]:
+        check_endpoint(body.subscription.endpoint)  # 422 before any storage
         await storage.upsert_push_subscription(
             body.subscription.endpoint,
             body.subscription.model_dump(),

@@ -179,17 +179,17 @@ class EventBus:
 
 def get_slot_meta(slot_id: int) -> dict:
     """Read metadata for a slot."""
-    meta_file = META_DIR / f"slot-{slot_id}.json"
-    if meta_file.exists():
-        return json.loads(meta_file.read_text())
+    with contextlib.suppress(OSError, TypeError, ValueError, RecursionError):  # broken = empty
+        return dict(json.loads((META_DIR / f"slot-{slot_id}.json").read_text()))
     return {"slot": slot_id, "version": None, "status": "empty", "deployed_at": None}
 
 
 def set_slot_meta(slot_id: int, meta: dict) -> None:
-    """Write metadata for a slot."""
+    """Write metadata for a slot (temp file + rename, D-11)."""
     META_DIR.mkdir(parents=True, exist_ok=True)
-    meta_file = META_DIR / f"slot-{slot_id}.json"
-    meta_file.write_text(json.dumps(meta, indent=2))
+    tmp = META_DIR / f"slot-{slot_id}.json.tmp"
+    tmp.write_text(json.dumps(meta, indent=2))
+    tmp.replace(META_DIR / f"slot-{slot_id}.json")
 
 
 def get_active_slot() -> int | None:
@@ -684,6 +684,9 @@ def slot_block_reason(slot_id: int) -> str | None:
     Older code on a newer schema is not safe (2026-10-20: a v2.1.16 slot on a
     schema-38 DB crash-looped on a dropped table).
     """
+    slot_dir = SLOTS_DIR / f"slot-{slot_id}"
+    if not all((slot_dir / r).exists() for r in ("pyproject.toml", ".venv/bin/mcapp")):
+        return f"slot-{slot_id} is missing pyproject.toml or .venv/bin/mcapp"
     slot_schema = slot_schema_version(slot_id)
     if slot_schema is None:
         return f"slot-{slot_id} schema version unreadable"
@@ -721,11 +724,8 @@ def _validate_activation_target(slot: int, active_slot: int | None) -> str | Non
         return f"slot {slot} is out of range (must be 0, 1 or 2)"
     if slot == active_slot:
         return f"slot-{slot} is already active"
-    meta = get_slot_meta(slot)
-    if not meta.get("version"):
+    if not get_slot_meta(slot).get("version"):
         return f"slot-{slot} has no deployed version"
-    if not (SLOTS_DIR / f"slot-{slot}" / "pyproject.toml").exists():
-        return f"slot-{slot} is missing pyproject.toml"
     return slot_block_reason(slot)
 
 

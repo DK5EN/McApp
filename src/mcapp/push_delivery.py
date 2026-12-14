@@ -909,7 +909,7 @@ class PushDispatcher:
                 )
                 await self._storage.delete_push_subscription(sub["endpoint"])
             else:
-                logger.warning("push delivery error (status=%s): %s", status, exc)
+                logger.warning("push delivery error (status=%s): %.800s", status, exc)
         except httpx.HTTPError as exc:
             host = urlparse(sub.get("endpoint", "")).netloc or sub.get("endpoint")
             logger.warning(

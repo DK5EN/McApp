@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from . import __version__
+from . import __version__, lan_origin
 from .ble_client import ConnectionState
 from .classifier import Classifier
 from .command_echo import is_expected_command_echo
@@ -38,6 +38,8 @@ from .linkcheck import is_link_check_payload
 from .logging_setup import get_logger
 from .rm1_shape import is_rm1_frame
 from .schemas import DeleteMessagesRequest, ReadCursorRequest
+from .slot_guard import slot_blocked_reason
+from .slot_meta_io import read_slot_meta
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .sse_ble_status import build_ble_connect_status, is_ble_status_frame
 from .storage.constants import db_write
@@ -228,7 +230,7 @@ try:
     from .sse_routes.prefs import build_prefs_router
     from .sse_routes.registry import include_all_routers
     from .stall_middleware import StallMiddleware
-    from .weblite import CORSMiddleware, FastAPI, HTTPException
+    from .weblite import FastAPI, HTTPException
 
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -620,14 +622,10 @@ class SSEManager:
             lifespan=lifespan,
         )
 
-        # CORS middleware for cross-origin requests
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["*"],
-        )
+        # Trusted-origin CORS (no credentials) + 403 for foreign-Origin writes (P-02).
+        public, extra = lan_origin.configured_public_name(), lan_origin.trusted_origins_from_env()
+        app.add_middleware(lan_origin.OriginGuardMiddleware, public_name=public, extra=extra)
+        app.add_middleware(lan_origin.TrustedOriginCORSMiddleware, public_name=public, extra=extra)
         # Added after CORS so it is the OUTERMOST layer: the timing covers the
         # whole stack. Pure ASGI on purpose (BaseHTTPMiddleware buffers and
         # would break the /events stream); it skips /events itself.
@@ -733,13 +731,11 @@ class SSEManager:
         return int(m.group(1)) if m else None
 
     @staticmethod
-    def _slot_blocked_reason(n: int, schema: int | None, db_schema: int | None) -> str | None:
+    def _slot_blocked_reason(
+        n: int, schema: int | None, db_schema: int | None, slot_dir: pathlib.Path
+    ) -> str | None:
         """Why activating slot ``n`` would crash-loop on the live DB, else None."""
-        if schema is None:
-            return f"slot-{n} schema version unreadable"
-        if db_schema is not None and schema < db_schema:
-            return f"slot-{n} schema {schema} is older than the database schema {db_schema}"
-        return None
+        return slot_blocked_reason(n, schema, db_schema, slot_dir)
 
     def read_slot_info(
         self,
@@ -784,11 +780,7 @@ class SSEManager:
 
         slots = []
         for i in range(SLOT_COUNT):
-            meta_file = meta_dir / f"slot-{i}.json"
-            if meta_file.exists():
-                meta = json.loads(meta_file.read_text())
-            else:
-                meta = {"slot": i, "version": None, "status": "empty", "deployed_at": None}
+            meta = read_slot_meta(meta_dir / f"slot-{i}.json", i)
             meta["slot"] = i
             meta["active"] = i == active_slot
             if i == active_slot:
@@ -800,7 +792,7 @@ class SSEManager:
             schema = self._read_slot_schema_version(slots_dir / f"slot-{i}")
             meta["schema_version"] = schema
             meta["blocked_reason"] = (
-                self._slot_blocked_reason(i, schema, db_schema)
+                self._slot_blocked_reason(i, schema, db_schema, slots_dir / f"slot-{i}")
                 if meta["status"] == "available"
                 else None
             )

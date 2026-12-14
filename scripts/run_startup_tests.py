@@ -21,6 +21,7 @@ user info text must contain "Node" — the built-in test cases assume both.
 """
 
 import asyncio
+import shutil
 import sys
 
 from applink_adapter_tests import run_applink_adapter_tests
@@ -32,6 +33,8 @@ from ble_bleak_tests import run_ble_bleak_tests
 from ble_mcapp_wave_b_tests import run_ble_mcapp_wave_b_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
+from bootstrap_apt_conffile_tests import run_bootstrap_apt_conffile_tests
+from bootstrap_bloat_tests import run_bootstrap_bloat_tests
 from bootstrap_config_backup_tests import run_bootstrap_config_backup_tests
 from bootstrap_converge_steps_tests import run_bootstrap_converge_steps_tests
 from bootstrap_firewall_tests import run_bootstrap_firewall_tests
@@ -41,18 +44,26 @@ from bootstrap_pinning_tests import run_bootstrap_pinning_tests
 from bootstrap_port_warning_tests import run_bootstrap_port_warning_tests
 from bootstrap_ramlog_tests import run_bootstrap_ramlog_tests
 from bootstrap_ssh_hardening_tests import run_bootstrap_ssh_hardening_tests
+from bootstrap_ssh_rootonly_tests import run_bootstrap_ssh_rootonly_tests
 from bootstrap_tmpdir_tests import run_bootstrap_tmpdir_tests
 from bootstrap_tunnel_backup_tests import run_bootstrap_tunnel_backup_tests
 from bootstrap_venv_tests import run_bootstrap_venv_tests
 from bootstrap_version_check_tests import run_bootstrap_version_check_tests
 from caddy_config_tests import run_caddy_config_tests
+from check_suite_registration_tests import run_check_suite_registration_tests
 from clock_sync_tests import run_clock_sync_tests
 from config_migration_tests import run_config_migration_tests
+from deploy_order_tests import run_deploy_order_tests
+from deploy_slot_guard_tests import run_deploy_slot_guard_tests
 from health_probe_tests import run_health_probe_tests
 from register_types_tests import run_register_types_tests_async
 from release_notes_tests import run_release_notes_tests
 from release_prep_tests import run_release_prep_tests
+from release_tag_cleanup_tests import run_release_tag_cleanup_tests
+from replay_stall_tests import run_replay_stall_tests
 from slot_info_tests import run_slot_info_tests
+from slot_meta_atomic_tests import run_slot_meta_atomic_tests
+from ssl_tunnel_restart_tests import run_ssl_tunnel_restart_tests
 from system_converge_tests import run_system_converge_tests
 from transport_manager_r1_tests import run_transport_manager_r1_tests
 from transport_manager_tests import run_transport_manager_tests
@@ -63,6 +74,7 @@ from mcapp.applink_r1_tests import run_applink_r1_tests
 from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
 from mcapp.backpressure_tests import run_backpressure_tests
+from mcapp.ble_client_retry_tests import run_ble_client_retry_tests
 from mcapp.ble_hydration_tests import run_ble_hydration_tests
 from mcapp.ble_protocol_tests import run_ble_protocol_tests
 from mcapp.ble_transport_status_tests import run_ble_transport_status_tests
@@ -73,6 +85,7 @@ from mcapp.classifier_routes_tests import run_classifier_routes_tests
 from mcapp.commands.dedup_tests import run_dedup_tests
 from mcapp.commands.handler import create_command_handler
 from mcapp.commands.hashtag_dst_tests import run_hashtag_dst_tests
+from mcapp.commands.linkcheck_guard_tests import run_linkcheck_guard_tests
 from mcapp.commands.linkcheck_session_tests import run_linkcheck_session_tests
 from mcapp.commands.parsing_tests import run_parsing_tests
 from mcapp.commands.response_tests import run_response_tests
@@ -80,27 +93,37 @@ from mcapp.commands.routing_tests import run_routing_tests
 from mcapp.console_parse_tests import run_console_parse_tests
 from mcapp.contract_parity_tests import run_contract_parity_tests
 from mcapp.dedup_contract_tests import run_dedup_contract_tests
+from mcapp.end_review_e1a_tests import run_end_review_e1a_tests
 from mcapp.frame_decode_tests import run_frame_decode_tests
 from mcapp.group_labels_tests import run_group_labels_tests
 from mcapp.hey_path_tests import run_hey_path_tests
 from mcapp.identity_tests import run_identity_tests
+from mcapp.inbound_clamp_tests import run_inbound_clamp_tests
+from mcapp.input_bounds_tests import run_input_bounds_tests
 from mcapp.internet_feed_routes_tests import run_internet_feed_routes_tests
 from mcapp.internet_feed_tests import run_internet_feed_tests
 from mcapp.internet_feed_wiring_tests import run_internet_feed_wiring_tests
 from mcapp.internet_positions_tests import run_internet_positions_tests
+from mcapp.lan_origin_more_tests import run_lan_origin_more_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
+from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
 from mcapp.msg_core_tests import run_msg_core_tests
+from mcapp.node_admin_guard_tests import run_node_admin_guard_tests
 from mcapp.node_admin_observed_tests import run_node_admin_observed_tests
 from mcapp.node_admin_routes_tests import run_node_admin_routes_tests
 from mcapp.node_admin_service_tests import run_node_admin_service_tests
 from mcapp.node_admin_state_tests import run_node_admin_state_tests
 from mcapp.node_admin_wiring_tests import run_node_admin_wiring_tests
 from mcapp.node_console_tests import run_node_console_tests
+from mcapp.origin_guard_tests import run_origin_guard_tests
+from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
+from mcapp.push_endpoint_tests import run_push_endpoint_tests
 from mcapp.push_tests import run_push_tests
+from mcapp.qrz_generation_tests import run_qrz_generation_tests
 from mcapp.qrz_tests import run_qrz_tests
 from mcapp.remote_cmd_tests import run_remote_cmd_tests
 from mcapp.rm1_suppression_tests import run_rm1_suppression_tests
@@ -116,6 +139,7 @@ from mcapp.sse_routes.labels_tests import run_labels_routes_tests
 from mcapp.sse_routes.timezone_tests import run_timezone_tests
 from mcapp.stall_http_tests import run_stall_http_tests
 from mcapp.stall_tests import run_stall_tests
+from mcapp.startup_offloop_tests import run_startup_offloop_tests
 from mcapp.storage.ack_match_vectors_tests import run_ack_match_vector_tests
 from mcapp.storage.ack_status_tests import run_ack_status_tests
 from mcapp.storage.classifier_batch_tests import run_classifier_batch_tests
@@ -123,8 +147,11 @@ from mcapp.storage.classifier_tags_tests import run_classifier_tags_tests
 from mcapp.storage.connection_lifecycle_tests import run_connection_lifecycle_tests
 from mcapp.storage.conv_dedup_tests import run_conv_dedup_tests
 from mcapp.storage.conversation_key_tests import run_conversation_key_tests
+from mcapp.storage.convkey_backfill_tests import run_convkey_backfill_tests
+from mcapp.storage.delivery_rank_pin_tests import run_delivery_rank_pin_tests
 from mcapp.storage.ingest_dedup_tests import run_ingest_dedup_tests
 from mcapp.storage.internet_feed_state_tests import run_internet_feed_state_tests
+from mcapp.storage.keyed_summary_tests import run_keyed_summary_tests
 from mcapp.storage.label_overrides_tests import run_label_overrides_tests
 from mcapp.storage.linkcheck_ingest_tests import run_linkcheck_ingest_tests
 from mcapp.storage.live_classification_tests import run_live_classification_tests
@@ -135,9 +162,11 @@ from mcapp.storage.migration_chain_tests import run_migration_chain_tests
 from mcapp.storage.node_admin_hook_tests import run_node_admin_hook_tests
 from mcapp.storage.node_admin_storage_tests import run_node_admin_storage_tests
 from mcapp.storage.origin_tests import run_origin_tests
+from mcapp.storage.page_cursor_tests import run_page_cursor_tests
 from mcapp.storage.query_tests import run_query_tests
 from mcapp.storage.read_cursor_tests import run_read_cursor_tests
 from mcapp.storage.relayed_signal_tests import run_relayed_signal_tests
+from mcapp.storage.signal_rollup_tests import run_signal_rollup_tests
 from mcapp.storage.signal_via_tests import run_signal_via_tests
 from mcapp.storage.store_notice_tests import run_store_notice_tests
 from mcapp.storage.suppression_tests import run_suppression_predicate_tests
@@ -147,6 +176,7 @@ from mcapp.storage.unread_suppression_tests import run_unread_suppression_tests
 from mcapp.storage.uptime_gateway_tests import run_uptime_gateway_tests
 from mcapp.storage.uptime_tests import run_uptime_tests
 from mcapp.storage.www_ingest_tests import run_www_ingest_tests
+from mcapp.telemetry_cache_stale_tests import run_telemetry_cache_stale_tests
 from mcapp.telemetry_cache_tests import run_telemetry_cache_tests
 from mcapp.telemetry_fill_service_tests import run_telemetry_fill_service_tests
 from mcapp.telemetry_read_tests import run_telemetry_read_tests
@@ -156,6 +186,14 @@ from mcapp.udp_parsing_tests import run_udp_parsing_tests
 from mcapp.weblite_tests import run_weblite_tests
 from mcapp.wire_log_tests import run_wire_log_tests
 from mcapp.wire_monitor_tests import run_wire_monitor_tests
+
+
+def _bash_status(ok: bool) -> str:
+    """Label for the bash-driven bootstrap suites: without bash they return True
+    untested, which must never read as PASS (T-04)."""
+    if shutil.which("bash") is None:
+        return "SKIPPED - NOT VERIFIED"
+    return "PASS" if ok else "FAIL"
 
 
 async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible line per suite is the point
@@ -354,6 +392,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     uptime_ok = await run_uptime_tests()
     print(f"uptime: {'PASS' if uptime_ok else 'FAIL'}")
 
+    delivery_rank_pin_ok = await run_delivery_rank_pin_tests()
+    print(f"delivery_rank_pin: {'PASS' if delivery_rank_pin_ok else 'FAIL'}")
+
     uptime_gateway_ok = await run_uptime_gateway_tests()
     print(f"uptime_gateway: {'PASS' if uptime_gateway_ok else 'FAIL'}")
 
@@ -460,6 +501,28 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     route_table_ok = await run_route_table_tests()
     print(f"route_table: {'PASS' if route_table_ok else 'FAIL'}")
+    origin_guard_ok = await run_origin_guard_tests()
+    print(f"origin_guard: {'PASS' if origin_guard_ok else 'FAIL'}")
+    push_bounded_read_ok = await run_push_bounded_read_tests()
+    print(f"push_bounded_read: {'PASS' if push_bounded_read_ok else 'FAIL'}")
+    ble_client_retry_ok = await run_ble_client_retry_tests()
+    print(f"ble_client_retry: {'PASS' if ble_client_retry_ok else 'FAIL'}")
+    linkcheck_guard_ok = await run_linkcheck_guard_tests()
+    print(f"linkcheck_guard: {'PASS' if linkcheck_guard_ok else 'FAIL'}")
+    signal_rollup_ok = await run_signal_rollup_tests()
+    print(f"signal_rollup: {'PASS' if signal_rollup_ok else 'FAIL'}")
+    node_admin_guard_ok = await run_node_admin_guard_tests()
+    print(f"node_admin_guard: {'PASS' if node_admin_guard_ok else 'FAIL'}")
+    inbound_clamp_ok = run_inbound_clamp_tests()
+    print(f"inbound_clamp: {'PASS' if inbound_clamp_ok else 'FAIL'}")
+    deploy_order_ok = run_deploy_order_tests()
+    print(f"deploy_order: {'PASS' if deploy_order_ok else 'FAIL'}")
+    deploy_slot_guard_ok = run_deploy_slot_guard_tests()
+    print(f"deploy_slot_guard: {'PASS' if deploy_slot_guard_ok else 'FAIL'}")
+    replay_stall_ok = run_replay_stall_tests()
+    print(f"replay_stall: {'PASS' if replay_stall_ok else 'FAIL'}")
+    release_tag_cleanup_ok = run_release_tag_cleanup_tests()
+    print(f"release_tag_cleanup: {'PASS' if release_tag_cleanup_ok else 'FAIL'}")
     weblite_ok = run_weblite_tests()
     print(f"weblite: {'PASS' if weblite_ok else 'FAIL'}")
     timezone_ok = await run_timezone_tests()
@@ -467,6 +530,35 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     blocklist_history_ok = await run_blocklist_history_tests()
     print(f"blocklist_history: {'PASS' if blocklist_history_ok else 'FAIL'}")
+    push_endpoint_ok = await run_push_endpoint_tests()
+    print(f"push_endpoint: {'PASS' if push_endpoint_ok else 'FAIL'}")
+    page_cursor_ok = await run_page_cursor_tests()
+    messages_page_frame_ok = await run_messages_page_frame_tests()
+    print(f"messages_page_frame: {'PASS' if messages_page_frame_ok else 'FAIL'}")
+    print(f"page_cursor: {'PASS' if page_cursor_ok else 'FAIL'}")
+    w4: dict[str, bool] = {}
+    for name, fn in (
+        ("convkey_backfill", run_convkey_backfill_tests),
+        ("telemetry_cache_stale", run_telemetry_cache_stale_tests),
+        ("startup_offloop", run_startup_offloop_tests),
+        ("input_bounds", run_input_bounds_tests),
+        ("qrz_generation", run_qrz_generation_tests),
+    ):
+        w4[name] = await fn()
+        print(f"{name}: {'PASS' if w4[name] else 'FAIL'}")
+    w5: dict[str, bool] = {
+        "keyed_summary": await run_keyed_summary_tests(),
+        "bootstrap_bloat": run_bootstrap_bloat_tests(),
+        "bootstrap_ssh_rootonly": run_bootstrap_ssh_rootonly_tests(),
+        "bootstrap_apt_conffile": run_bootstrap_apt_conffile_tests(),
+        "slot_meta_atomic": run_slot_meta_atomic_tests(),
+        "end_review_e1a": await run_end_review_e1a_tests(),
+        "lan_origin_more": await run_lan_origin_more_tests(),
+        "ssl_tunnel_restart": run_ssl_tunnel_restart_tests(),
+        "check_suite_registration": run_check_suite_registration_tests(),
+    }
+    for name, ok in w5.items():
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
 
     ble_protocol_ok = run_ble_protocol_tests()
     print(f"ble_protocol: {'PASS' if ble_protocol_ok else 'FAIL'}")
@@ -499,10 +591,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"release_prep: {'PASS' if release_prep_ok else 'FAIL'}")
 
     bootstrap_tmpdir_ok = run_bootstrap_tmpdir_tests()
-    print(f"bootstrap_tmpdir: {'PASS' if bootstrap_tmpdir_ok else 'FAIL'}")
+    print(f"bootstrap_tmpdir: {_bash_status(bootstrap_tmpdir_ok)}")
 
     bootstrap_venv_ok = run_bootstrap_venv_tests()
-    print(f"bootstrap_venv: {'PASS' if bootstrap_venv_ok else 'FAIL'}")
+    print(f"bootstrap_venv: {_bash_status(bootstrap_venv_ok)}")
 
     release_notes_ok = run_release_notes_tests()
     print(f"release_notes: {'PASS' if release_notes_ok else 'FAIL'}")
@@ -514,7 +606,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"bootstrap_ramlog: {'PASS' if bootstrap_ramlog_ok else 'FAIL'}")
 
     bootstrap_config_backup_ok = run_bootstrap_config_backup_tests()
-    print(f"bootstrap_config_backup: {'PASS' if bootstrap_config_backup_ok else 'FAIL'}")
+    print(f"bootstrap_config_backup: {_bash_status(bootstrap_config_backup_ok)}")
 
     bootstrap_converge_steps_ok = run_bootstrap_converge_steps_tests()
     print(f"bootstrap_converge_steps: {'PASS' if bootstrap_converge_steps_ok else 'FAIL'}")
@@ -626,6 +718,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and hey_path_ok
         and connection_lifecycle_ok
         and uptime_ok
+        and delivery_rank_pin_ok
         and uptime_gateway_ok
         and group_labels_ok
         and label_overrides_ok
@@ -675,6 +768,22 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and timezone_ok
         and weblite_ok
         and route_table_ok
+        and origin_guard_ok
+        and push_bounded_read_ok
+        and ble_client_retry_ok
+        and linkcheck_guard_ok
+        and signal_rollup_ok
+        and node_admin_guard_ok
+        and inbound_clamp_ok
+        and deploy_order_ok
+        and deploy_slot_guard_ok
+        and replay_stall_ok
+        and push_endpoint_ok
+        and page_cursor_ok
+        and messages_page_frame_ok
+        and all(w4.values())
+        and all(w5.values())
+        and release_tag_cleanup_ok
         and blocklist_history_ok
         and ble_protocol_ok
         and ble_hydration_ok

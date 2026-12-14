@@ -29,6 +29,11 @@
 # the old masking.
 
 # "<function> <last-changed-epoch>", in execution order.
+# install_apt_deps (dpkg conffile options, D-05), remove_bloat_packages (purge only when
+# nothing else goes with it, D-04/D-10) and configure_ssh_hardening (root-only box keeps
+# key login, D-07) changed to be LESS destructive, so they stay at their old epochs:
+# raising one would re-run it on every box (a full apt upgrade for install_apt_deps)
+# for no gain. The change only matters for future full runs.
 converge_step_table() {
   cat <<'TABLE'
 disable_unused_services 8

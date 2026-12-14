@@ -28,6 +28,7 @@ from .ble_client import (
     ConnectionState,
 )
 from .ble_client_applink import ApplinkClientMixin
+from .ble_client_retry import InflightCounter, retry_allowed
 from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
 from .ble_undecodable import _drop_notification
@@ -155,6 +156,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         self.timeout = timeout
 
         self._client: httpx.AsyncClient | None = None
+        self._inflight = InflightCounter()
         self._sse_task: asyncio.Task[None] | None = None
         self._running = False
         self._status.mode = BLEMode.REMOTE
@@ -183,7 +185,9 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
             self._client = httpx.AsyncClient(timeout=httpx.Timeout(self.timeout))
 
     async def _reset_client(self) -> None:
-        """Close and recreate the HTTP client"""
+        """Close and recreate the HTTP client, unless other requests are using it"""
+        if self._inflight.count:
+            return
         if self._client and not self._client.is_closed:
             await self._client.aclose()
         self._client = None
@@ -206,19 +210,16 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
         await self._ensure_client()
 
         url = urljoin(self.remote_url, endpoint)
-        timeout = httpx.Timeout(request_timeout) if request_timeout else None
+        timeout = httpx.Timeout(request_timeout) if request_timeout else httpx.USE_CLIENT_DEFAULT
 
         for attempt in range(1 + retries):
             try:
                 if self._client is None:
                     raise RuntimeError("self._client is unexpectedly None")
-                response = await self._client.request(
-                    method,
-                    url,
-                    headers=self._headers(),
-                    json=data or None,
-                    timeout=timeout,
-                )
+                with self._inflight:
+                    response = await self._client.request(
+                        method, url, headers=self._headers(), json=data or None, timeout=timeout
+                    )
 
                 if response.status_code == HTTPStatus.CONFLICT and attempt < retries:
                     logger.info(
@@ -234,8 +235,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                 try:
                     response_data: dict[str, Any] = response.json()
                 except ValueError as e:
-                    # Non-JSON body (e.g. an nginx 502 HTML page) — treat as retryable,
-                    # same as a connection error, instead of bypassing retry entirely.
+                    # Non-JSON body (e.g. an nginx 502): retried only if retry_allowed().
                     raise httpx.HTTPError(
                         f"Invalid JSON response ({response.status_code}): {e}"
                     ) from e
@@ -264,7 +264,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                     )
 
             except httpx.HTTPError as e:
-                if attempt < retries:
+                if attempt < retries and retry_allowed(endpoint, e):
                     log = logger.debug if quiet else logger.warning
                     log(
                         "HTTP request failed (%s), retry %d/%d: %s",
@@ -277,7 +277,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                     await asyncio.sleep(retry_delay)
                     continue
                 log_final = logger.debug if quiet else logger.error
-                log_final("HTTP request failed after %d attempts: %s", retries + 1, e)
+                log_final("HTTP request failed after %d attempts: %s", attempt + 1, e)
                 raise RuntimeError(f"Connection error: {e}") from e
 
             else:

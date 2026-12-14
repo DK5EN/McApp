@@ -33,6 +33,11 @@ def _make_slot(slots: Path, n: int, constants: str | None, deployed_at: str | No
         d.mkdir(parents=True)
         (d / "constants.py").write_text(constants)
     if deployed_at is not None:
+        # A deployed slot has its venv entry point (D-08); the schema rules are
+        # tested on otherwise runnable slots.
+        venv_bin = slots / f"slot-{n}" / ".venv" / "bin"
+        venv_bin.mkdir(parents=True, exist_ok=True)
+        (venv_bin / "mcapp").write_text("#!/bin/sh\n")
         meta = slots / "meta"
         meta.mkdir(exist_ok=True)
         (meta / f"slot-{n}.json").write_text(

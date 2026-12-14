@@ -28,6 +28,7 @@ from typing import Any
 
 from .ble_protocol import parse_aprs_position
 from .logging_setup import get_logger
+from .push_endpoint import upsert_capped
 from .storage._base import StorageBase
 from .storage.callsign_info import CallsignInfoMixin
 from .storage.classifier_api import ClassifierApiMixin
@@ -291,15 +292,7 @@ class SQLiteStorage(
         the same endpoint with a new filter overwrites the stored filter — this
         is how a preference change persists (contract `subscribe.semantics`;
         there is no separate prefs endpoint)."""
-        await self._mutate(
-            """INSERT INTO push_subscriptions (endpoint, subscription, filter_json, updated_at)
-               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-               ON CONFLICT(endpoint) DO UPDATE SET
-                 subscription = excluded.subscription,
-                 filter_json = excluded.filter_json,
-                 updated_at = CURRENT_TIMESTAMP""",
-            (endpoint, json.dumps(subscription), json.dumps(filt)),
-        )
+        await upsert_capped(self, endpoint, subscription, filt)  # cap 20, one commit
         self._invalidate_push_subs_cache()
 
     async def delete_push_subscription(self, endpoint: str) -> None:

@@ -107,7 +107,7 @@ _CONTRACT_PATH = pathlib.Path(__file__).parent / "contract" / "push_contract.jso
 # payload_vectors (replayed automatically by the existing payload_vectors
 # loop) plus a dedicated ordering regression here
 # (`_test_ack_suffix_stripped_after_gates`). v12: bare-call blocklist entry blocks every SSID.
-_EXPECTED_SHA256 = "23018aa16931f0f3de82b3577ab78163a705df517512a5a030ace61d8d638e49"
+_EXPECTED_SHA256 = "c789602ef24db1c6b9049d9c42a5f508cc5c45262a9721026f5d5dbb94f9df44"
 
 # The VAPID keyfile holds a raw P-256 private scalar, so load_or_create_vapid chmods it
 # owner-only. At the default 0644 any local account could forge VAPID JWTs as this node.

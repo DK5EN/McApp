@@ -60,6 +60,7 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "mcproxy" ]; then
   step mcproxy-mypy "$REPO" uv run mypy src/mcapp ble_service/src
   step mcproxy-startup-tests "$REPO" uv run python scripts/run_startup_tests.py
   step mcproxy-file-sizes "$REPO" uv run python scripts/check_file_sizes.py
+  step mcproxy-suite-registration "$REPO" uv run python scripts/check_suite_registration.py
 fi
 
 if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "webapp" ]; then
@@ -70,8 +71,13 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "webapp" ]; then
     step webapp-typecheck "$WEBAPP" npm run typecheck
     step webapp-lint "$WEBAPP" npm run lint
     step webapp-format "$WEBAPP" npm run format:check
-    step webapp-test "$WEBAPP" npm test
+    # Coverage floors (vitest.config.ts thresholds) are part of the gate (T-21, Q6).
+    step webapp-test "$WEBAPP" npm run test:coverage
     step webapp-file-sizes "$WEBAPP" npm run check:filesize
+    # Service-worker build check (T-20, Q6): build:strict produces dist/sw.js,
+    # check:sw asserts it registers its handlers. release.sh ran only build:strict.
+    step webapp-build "$WEBAPP" npm run build:strict
+    step webapp-check-sw "$WEBAPP" npm run check:sw
   fi
 fi
 

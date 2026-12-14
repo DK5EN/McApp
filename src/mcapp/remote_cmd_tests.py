@@ -53,10 +53,27 @@ from .remote_cmd import (
 _VECTORS_PATH = Path(__file__).parent / "remote_cmd_vectors.json"
 _MODULE_PATH = Path(__file__).parent / "remote_cmd.py"
 
+# Commands the firmware has (and the corpus carries) that McApp does not offer.
+FIRMWARE_ONLY_NOT_OFFERED = frozenset({"pins", "gpio"})
+# `upd chan <prod|dev>` is in the corpus but not offered (backlog B14).
+FIRMWARE_ONLY_NOT_OFFERED_UPD_ARGS = frozenset({"chan dev", "chan prod"})
+
+
+def _offered(v: dict[str, Any]) -> bool:
+    if v["cmd"] in FIRMWARE_ONLY_NOT_OFFERED:
+        return False
+    return not (v["cmd"] == "upd" and v["args"] in FIRMWARE_ONLY_NOT_OFFERED_UPD_ARGS)
+
+
+def offered_command_vectors() -> list[dict[str, Any]]:
+    """The corpus command vectors McApp offers (node_admin_service_tests replays these)."""
+    return [v for v in _load()["commands"] if _offered(v)]
+
+
 # sha256 of the raw bytes of the vendored vectors copy. A change means the
 # firmware corpus changed: re-copy it byte-exact, re-pin this constant and the
 # copy in ONE commit, and re-check the hand-written cases below still agree.
-_EXPECTED_SHA256 = "4f269c5d99706c8cefb6d5dbe976717adafbbb62d5eb2e749f6a97d9e106e601"
+_EXPECTED_SHA256 = "0fc52e70e77b3791a8686339a52f1b082c30b54fb85d33f0ec7a34586f6dab4f"
 
 UDP_SUFFIX = "{087"  # the firmware ack-request suffix on an Extern-UDP copy
 
@@ -87,7 +104,7 @@ def _test_corpus(record: Record) -> None:
     corpus = _load()
     commands: list[dict[str, Any]] = corpus["commands"]
     replies: list[dict[str, Any]] = corpus["replies"]
-    record("vectors count 40 commands + 35 replies", len(commands) == 40 and len(replies) == 35)
+    record("vectors count 48 commands + 39 replies", len(commands) == 48 and len(replies) == 39)
 
     for i, v in enumerate(commands):
         key = derive_key(v["passwd"])
@@ -95,11 +112,19 @@ def _test_corpus(record: Record) -> None:
         label = f"command vector {i}: {v['dm_text']}"
         ok = key.hex() == v["key_hex"]
         ok = ok and rm_tag(key, v["dst"], v["src"], v["ctr"], line) == v["tag"]
-        ok = (
-            ok
-            and build_command_text(key, v["dst"], v["src"], v["ctr"], v["cmd"], v["args"])
-            == v["dm_text"]
-        )
+        if _offered(v):
+            ok = (
+                ok
+                and build_command_text(key, v["dst"], v["src"], v["ctr"], v["cmd"], v["args"])
+                == v["dm_text"]
+            )
+        else:
+            # Not offered must mean refused, not merely untested.
+            try:
+                build_command_text(key, v["dst"], v["src"], v["ctr"], v["cmd"], v["args"])
+                ok = False
+            except RmError:
+                pass
         record(label, ok)
 
     for i, v in enumerate(replies):
@@ -267,7 +292,7 @@ def _test_validate_command(record: Record) -> None:
     record(
         "allowlist command set equals the firmware corpus command set",
         # blockcall is not in the (sha256-pinned, firmware-canonical) corpus yet.
-        set(ALLOWLIST) - {"blockcall"} == corpus_cmds,
+        set(ALLOWLIST) - {"blockcall"} == corpus_cmds - FIRMWARE_ONLY_NOT_OFFERED,
     )
     _test_allowlist_shapes(record)
     record(

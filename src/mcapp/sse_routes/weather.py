@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 TELEMETRY_MAX_HOURS = 744
+YEARLY_MAX_STALE_MS = 24 * 60 * 60_000  # a ~9 MB body: serve stale, refresh behind
 
 # /api/telemetry/fill body while no fill service exists (tests, embedded setups).
 _FILL_IDLE: dict[str, Any] = {
@@ -156,8 +157,13 @@ async def _telemetry_content(
     cache: TelemetryResponseCache, storage: Any, hours: int, stats_hours: int | None
 ) -> bytes:
     """Raw reads go straight to storage; bucketed (> 192 h) ones through the cache."""
-    h = min(hours, TELEMETRY_MAX_HOURS)
-    sh = h if stats_hours is None else min(stats_hours, TELEMETRY_MAX_HOURS)
+    for value in (hours, stats_hours):
+        if value is not None and not 1 <= value <= TELEMETRY_MAX_HOURS:
+            raise HTTPException(
+                status_code=400, detail=f"hours must be between 1 and {TELEMETRY_MAX_HOURS}"
+            )
+    h = hours
+    sh = h if stats_hours is None else stats_hours
 
     async def compute() -> bytes:
         data: bytes = await storage.get_telemetry_chart_data(
@@ -173,7 +179,7 @@ async def _telemetry_content(
 def build_weather_router(manager: SSEManager) -> APIRouter:
     """Build the /api/weather, /api/telemetry, /api/timezone router."""
     router = APIRouter()
-    telemetry_cache = TelemetryResponseCache()
+    telemetry_cache = TelemetryResponseCache(max_stale_by_key={("yearly",): YEARLY_MAX_STALE_MS})
 
     # Weather data endpoint
     @router.get("/api/weather")

@@ -22,6 +22,7 @@ import base64
 import logging
 import os
 import secrets
+import threading
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -47,6 +48,7 @@ _BOARD_SERIAL_SOURCES = (
     Path("/proc/cpuinfo"),
 )
 _MACHINE_ID_PATH = Path("/etc/machine-id")
+_KEY_LOCK = threading.Lock()
 
 
 class SecretBoxError(Exception):
@@ -105,6 +107,11 @@ def board_binding(
 
 
 def _load_or_create_key(path: Path) -> bytes:
+    with _KEY_LOCK:
+        return _load_or_create_key_locked(path)
+
+
+def _load_or_create_key_locked(path: Path) -> bytes:
     if path.exists():
         raw = base64.b64decode(path.read_text(encoding="ascii").strip(), validate=True)
         if len(raw) != _KEY_BYTES:
@@ -117,7 +124,10 @@ def _load_or_create_key(path: Path) -> bytes:
     path.parent.mkdir(parents=True, exist_ok=True)
     # O_EXCL + 0600 at creation: the key is never world-readable, not even for
     # the instant between write and chmod.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:  # another process won the race: use its key
+        return _load_or_create_key_locked(path)
     with os.fdopen(fd, "w", encoding="ascii") as fh:
         fh.write(base64.b64encode(key).decode("ascii") + "\n")
         fh.flush()

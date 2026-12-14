@@ -2,8 +2,9 @@
 """Replay a recorded stall's HTTP call against a running MCProxy instance.
 
 Re-issues the exact `method path?query` (with the recorded `body`, if any)
-against `--base`, `--repeat` times, and prints the new run's p50/p95/max next
-to the originally recorded duration and server context — so a coding agent
+against `--base`, `--repeat` times (GET and HEAD only; a mutating method needs
+`--allow-mutating` and then runs once unless `--repeat` is given), and prints the new run's
+p50/p95/max next to the originally recorded duration and server context — so a coding agent
 can tell whether a stall reproduces or was transient. `client_*` rows (webapp
 stalls uploaded via `POST /api/stalls/client`) replay identically: their
 `method`/`path`/`body` describe the same backend call the client made.
@@ -31,6 +32,8 @@ import httpx
 _DEFAULT_BASE = "http://mcapp.local"
 _FETCH_LIMIT = 2000
 _TIMEOUT_S = 30.0
+_SAFE_METHODS = frozenset({"GET", "HEAD"})
+_DEFAULT_REPEAT = 10
 _SUMMARY_COLUMNS = ("path", "count", "p50", "p95", "p99", "max")
 
 
@@ -92,9 +95,32 @@ def _percentile(sorted_values: list[float], p: float) -> float:
     return sorted_values[idx]
 
 
-def replay_row(base: str, row: dict[str, Any], repeat: int) -> None:
-    method = row.get("method") or "GET"
+def _path_is_local(path: str) -> bool:
+    """A recorded path may be planted; it must stay a plain path on `--base`."""
+    return (
+        path.startswith("/")
+        and not path.startswith("//")
+        and not any(c in path for c in "\\@ \t\r\n")
+    )
+
+
+def replay_row(
+    base: str, row: dict[str, Any], repeat: int | None, allow_mutating: bool = False
+) -> int:
+    method = str(row.get("method") or "GET").upper()
     path = row.get("path") or "/"
+    if not _path_is_local(path):
+        print(f"refusing to replay: recorded path {path!r} is not a plain /path", file=sys.stderr)
+        return 1
+    if method not in _SAFE_METHODS and not allow_mutating:
+        print(
+            f"refusing to replay {method} {path}: it may change state or transmit on air. "
+            "Nothing was sent. Pass --allow-mutating to replay it (once unless --repeat is given).",
+            file=sys.stderr,
+        )
+        return 1
+    if repeat is None:
+        repeat = _DEFAULT_REPEAT if method in _SAFE_METHODS else 1
     query = row.get("query") or ""
     body = row.get("body")
 
@@ -120,6 +146,7 @@ def replay_row(base: str, row: dict[str, Any], repeat: int) -> None:
         f"max={max(durations):.1f}ms"
     )
     print("statuses: " + ", ".join(f"{code}x{count}" for code, count in sorted(statuses.items())))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -127,7 +154,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base", default=_DEFAULT_BASE, help="MCProxy base URL")
     parser.add_argument("--id", type=int, dest="row_id", help="stall row id to fetch and replay")
     parser.add_argument("--json", type=Path, dest="json_file", help="saved row or {rows:[...]}")
-    parser.add_argument("--repeat", type=int, default=10, help="replay iterations")
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=None,
+        help="replay iterations (default 10; 1 for a mutating method)",
+    )
+    parser.add_argument(
+        "--allow-mutating",
+        action="store_true",
+        help="also replay non-GET/HEAD requests (POST /api/send transmits on air)",
+    )
     parser.add_argument("--summary", action="store_true", help="print /api/stalls/summary and exit")
     return parser
 
@@ -156,8 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("one of --id, --json or --summary is required")
         return 2
 
-    replay_row(base, row, args.repeat)
-    return 0
+    return replay_row(base, row, args.repeat, args.allow_mutating)
 
 
 if __name__ == "__main__":

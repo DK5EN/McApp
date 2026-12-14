@@ -23,7 +23,7 @@ from .main import run_classifier_startup
 from .sse_routes.classifier import build_classifier_router
 
 _BASE = "http://localhost"
-_EXPECTED_RULES = 102
+_EXPECTED_RULES = 105
 
 
 class _Storage:

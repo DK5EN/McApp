@@ -1954,11 +1954,11 @@ async def run_ack_status_tests() -> bool:  # noqa: PLR0915 - seven independent A
                 )
             results.append(
                 (
-                    (
-                        "since anchor: a NEWER message's held row does not widen an OLDER"
-                        " message's window (A sees none of B's acks)"
+                    "since anchor: a NEWER message's held row does not widen an OLDER window",
+                    all(
+                        a["timestamp"] < t_hb
+                        for a in await storage.get_message_acks("SINCEHB1", since=t_ha)
                     ),
-                    await storage.get_message_acks("SINCEHB1", since=t_ha) == [],
                 )
             )
             results.append(

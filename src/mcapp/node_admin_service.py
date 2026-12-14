@@ -41,6 +41,8 @@ from typing import TYPE_CHECKING, Any, Final
 from . import remote_cmd, rm_blocklist, util
 from .commands.parsing import resolve_dst_target, strip_relay_path
 from .node_admin_observed import build_sessions, pair_rows
+from .node_admin_rowstate import compute_state as compute_state  # noqa: PLC0414  # re-export for tests, node_admin_state
+from .node_admin_rowstate import gate_state
 from .node_admin_state import fold, parse_status
 from .node_admin_types import (
     NodeAdminBusyError,
@@ -88,34 +90,6 @@ STATES: Final = (
 Broadcast = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
-def compute_state(row: dict[str, Any], now_ms: int) -> str:
-    """Server-side state of one log row; never stored.
-
-    `verified` wins over everything (a verified reply proves the frame arrived,
-    even when the transport reported a timeout); `bad_tag` keeps the raw text
-    as evidence but is not final; `waiting` becomes `no_reply` after
-    `RM_REPLY_TIMEOUT_MS` and a late verified reply still flips it.
-    """
-    handed_off = row.get("handed_off_at")
-    # A row whose hand-off bookkeeping never landed must not stay queued (and
-    # block its target) for the process lifetime: it ages from `sent_at`.
-    anchor = handed_off if handed_off is not None else row.get("sent_at")
-    state = "queued"
-    if anchor is not None and now_ms - int(anchor) >= remote_cmd.RM_REPLY_TIMEOUT_MS:
-        state = "no_reply"
-    elif handed_off is not None:
-        state = "waiting"
-    if row.get("result") == "abandoned" and not row.get("reply_text"):
-        state = "abandoned"
-    if row.get("verified") == 0 and row.get("reply_text"):
-        state = "bad_tag"
-    if row.get("send_error"):
-        state = "send_failed"
-    if row.get("verified") == 1:
-        state = "verified"
-    return state
-
-
 def _aad(target: str) -> str:
     return f"node_admin.password:{target}"
 
@@ -155,7 +129,7 @@ def _lockout_until_ms(rows: list[dict[str, Any]], now_ms: int) -> int | None:
         (
             int(r["handed_off_at"])
             for r in rows
-            if compute_state(r, now_ms) == "no_reply" and r.get("handed_off_at") is not None
+            if gate_state(r, now_ms) == "no_reply" and r.get("handed_off_at") is not None
         ),
         reverse=True,
     )
@@ -177,7 +151,7 @@ def _cooldown_until_ms(rows: list[dict[str, Any]], now_ms: int) -> int | None:
     """
     until = 0
     for r in rows:
-        if compute_state(r, now_ms) not in {"no_reply", "abandoned"}:
+        if gate_state(r, now_ms) not in {"no_reply", "abandoned"}:
             continue
         anchor = r.get("handed_off_at")
         anchor = r.get("sent_at") if anchor is None else anchor
@@ -233,6 +207,7 @@ class NodeAdminService:
         self._unix_s = unix_s
         self._sleep = sleep
         self._keys: dict[str, bytes] = {}
+        self._key_gen: dict[str, int] = {}  # bumped by set_key/_forget: voids an in-flight load
         self._locks: dict[str, asyncio.Lock] = {}
         self._synced: set[str] = set()
         # Rows already asked again once (the node caches ONE reply, a second re-ask is a
@@ -303,6 +278,7 @@ class NodeAdminService:
         cached = self._keys.get(target)
         if cached is not None:
             return cached
+        gen = self._key_gen.get(target, 0)
         token = await self._storage.get_node_admin_key(target)
         if token is None:
             msg = f"no key stored for {target}"
@@ -314,6 +290,8 @@ class NodeAdminService:
             logger.warning("node admin key for %s is unreadable (%s)", target, type(exc).__name__)
             msg = f"key for {target} is unreadable; re-enter the password"
             raise NodeAdminUnavailableError(msg) from exc
+        if self._key_gen.get(target, 0) != gen:
+            return await self._get_key(target)  # set_key ran meanwhile: this key is stale
         self._keys[target] = key
         return key
 
@@ -324,8 +302,10 @@ class NodeAdminService:
         # (decision 2026-10-16); a txpower is bounded by the node's own board range only.
         del tx_max
         token = await asyncio.to_thread(self._box.encrypt, password, _aad(t))
+        self._key_gen[t] = self._key_gen.get(t, 0) + 1
         self._keys.pop(t, None)
         await self._storage.set_node_admin_key(t, token, None)
+        self._key_gen[t] = self._key_gen.get(t, 0) + 1
         self._keys.pop(t, None)
         # A new password invalidates the earlier sync: the next command syncs again.
         self._synced.discard(t)
@@ -352,7 +332,7 @@ class NodeAdminService:
                 raise NodeAdminBusyError(msg)
             rows = await self._storage.node_admin_history(t, HISTORY_ALL)
             for r in rows:
-                if compute_state(r, now) in {"queued", "waiting"}:
+                if gate_state(r, now) in {"queued", "waiting"}:
                     msg = f"Remove is blocked: a command to {t} is still in flight"
                     raise NodeAdminBusyError(msg)
             cool = _cooldown_until_ms(rows, now)
@@ -376,6 +356,7 @@ class NodeAdminService:
 
     def _forget(self, target: str, rows: list[dict[str, Any]]) -> None:
         """Drop every in-memory trace of a removed target (a re-add starts clean)."""
+        self._key_gen[target] = self._key_gen.get(target, 0) + 1
         self._keys.pop(target, None)
         self._synced.discard(target)
         self._foreign_until.pop(target, None)
@@ -553,7 +534,7 @@ class NodeAdminService:
             raise NodeAdminBusyError(msg)
         rows = await self._storage.node_admin_history(target, HISTORY_SCAN)
         for r in rows:
-            if compute_state(r, now) in {"queued", "waiting"}:
+            if gate_state(r, now) in {"queued", "waiting"}:
                 msg = f"a command to {target} is still in flight"
                 raise NodeAdminBusyError(msg)
         last = _last_frame_ms(rows)
@@ -830,7 +811,7 @@ class NodeAdminService:
         if not rows or rows[0]["id"] != row["id"]:
             msg = "only the newest row of a target can be asked again"
             raise NodeAdminBusyError(msg)
-        if compute_state(row, now) not in {"waiting", "no_reply"}:
+        if gate_state(row, now) not in {"waiting", "no_reply"}:
             msg = "this row is not waiting for a reply"
             raise NodeAdminBusyError(msg)
         upd_go = row["cmd"] == "upd" and str(row.get("args") or "").split()[:1] == ["go"]
@@ -884,7 +865,7 @@ class NodeAdminService:
         rows = await self._storage.node_admin_state_rows(t, STATE_ROWS_RECENT)
         folded = fold(rows, now, compute_state)
         in_flight = next(
-            (r for r in rows if compute_state(r, now) in {"queued", "waiting"}), None
+            (r for r in rows if gate_state(r, now) in {"queued", "waiting"}), None
         )  # rows are newest first
         cooldown = _cooldown_until_ms(rows, now)
         foreign = self._foreign_until_ms(t, now)
@@ -1264,12 +1245,17 @@ class NodeAdminService:
             return
         if verified.ctr == 0 and await self._stale_sync(target, row, verified):
             return
+        mark: tuple[str, int, int | None]
+        if verified.ctr == 0:
+            mark = (target, remote_cmd.parse_sync_hwm(verified.body) or 0, now)
+        else:
+            mark = (target, verified.ctr, None)
         changed = await self._storage.apply_node_admin_reply(
-            row["id"], text, now, verified.result, True
+            row["id"], text, now, verified.result, True, mark
         )
         if changed is not True:
             return  # the other transport's copy already did this
-        await self._act_on_verified(target, row, verified, now)
+        await self._act_on_verified(target, row, verified)
 
     async def _stale_sync(
         self, target: str, row: dict[str, Any], verified: remote_cmd.ParsedReply
@@ -1299,16 +1285,9 @@ class NodeAdminService:
         return True
 
     async def _act_on_verified(
-        self, target: str, row: dict[str, Any], verified: remote_cmd.ParsedReply, now: int
+        self, target: str, row: dict[str, Any], verified: remote_cmd.ParsedReply
     ) -> None:
-        """hwm, sync gate, broadcast: runs once per verification, never for a bad tag."""
-        if verified.ctr == 0:
-            hwm = remote_cmd.parse_sync_hwm(verified.body)
-            await self._storage.raise_node_admin_hwm(
-                target, hwm if hwm is not None else 0, sync_at_ms=now
-            )
-        else:
-            await self._storage.raise_node_admin_hwm(target, verified.ctr)
+        """sync gate, broadcast: once per verification (hwm went in the reply's own transaction)."""
         if verified.ctr == 0:
             # Only a verified sync proves the counter is in step in THIS process; a late
             # reply to an old command (after a restart or a key change) proves nothing.

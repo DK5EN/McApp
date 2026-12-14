@@ -425,7 +425,7 @@ async def run_query_tests() -> bool:  # noqa: PLR0915 - test suite lists one cas
                 )
             )
 
-            # Wrong order (demonstrate the loss the correct order avoids).
+            # prune alone now rolls up first, so the old wrong order loses nothing.
             await _wipe_buckets()
             await _seed_ordering("ORDERW")
             await storage.prune_messages(prune_hours=720, block_list=[])
@@ -433,8 +433,8 @@ async def run_query_tests() -> bool:  # noqa: PLR0915 - test suite lists one cas
             wrong = await _hourly_row("ORDERW")
             results.append(
                 (
-                    "ordering: prune-THEN-aggregate loses history (no hourly bucket)",
-                    wrong is None,
+                    "ordering: prune-THEN-aggregate keeps history (prune rolls up itself)",
+                    wrong is not None and wrong["count"] == expected_rollup_count,
                 )
             )
 
@@ -451,8 +451,8 @@ async def run_query_tests() -> bool:  # noqa: PLR0915 - test suite lists one cas
             cutoff_ref_ms = now_ms() - _POS_RETENTION_MS
             # UTCNEW: 30 min NEWER than the cutoff → must survive.
             await _seed_5min("UTCNEW", cutoff_ref_ms + half_hour_ms, filler_stats, 1)
-            # UTCOLD: 30 min OLDER than the cutoff → must be deleted.
-            await _seed_5min("UTCOLD", cutoff_ref_ms - half_hour_ms, filler_stats, 1)
+            # UTCOLD: 90 min older (the rollup cutoff is hour-floored) → consumed.
+            await _seed_5min("UTCOLD", cutoff_ref_ms - 3 * half_hour_ms, filler_stats, 1)
             # prune_hours (msg retention) kept large so only the pos/bucket cutoff bites.
             await storage.prune_messages(prune_hours=720, block_list=[])
             results.append(

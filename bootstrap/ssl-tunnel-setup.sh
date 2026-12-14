@@ -552,16 +552,20 @@ health_check() {
 # UPDATE MCAPP CONFIG
 #──────────────────────────────────────────────────────────────────
 
+# rewrite_mcapp_config <jq args>: backup, jq into a same-dir temp that starts as `cp -p` of the original
+# (owner + mode kept), rename over it. Failure warns (rc 1), keeps the old file whole, no temp left; rc 2 = no config or jq.
+rewrite_mcapp_config() {
+  [[ -f "$MCAPP_CONFIG" ]] && command -v jq >/dev/null 2>&1 || return 2
+  local tmp; backup_config_file "$MCAPP_CONFIG"; tmp=$(mktemp "${MCAPP_CONFIG}.XXXXXX") || return 1
+  cp -p "$MCAPP_CONFIG" "$tmp" && jq "$@" "$MCAPP_CONFIG" > "$tmp" && mv "$tmp" "$MCAPP_CONFIG" ||
+    { rm -f "$tmp"; log_warn "Could not update ${MCAPP_CONFIG}; left unchanged"; return 1; }
+}
+
 update_mcapp_config() {
-  if [[ -f "$MCAPP_CONFIG" ]] && command -v jq >/dev/null 2>&1; then
-    local tmp
-    tmp=$(mktemp)
-    jq --arg provider "$PROVIDER" \
-       --arg hostname "$TLS_HOSTNAME" \
-       '. + {"TLS_ENABLED": true, "TLS_PROVIDER": $provider, "TLS_HOSTNAME": $hostname}' \
-       "$MCAPP_CONFIG" > "$tmp" && mv "$tmp" "$MCAPP_CONFIG"
-    log_ok "Updated ${MCAPP_CONFIG} with TLS settings"
-  fi
+  rewrite_mcapp_config --arg provider "$PROVIDER" --arg hostname "$TLS_HOSTNAME" \
+    '. + {"TLS_ENABLED": true, "TLS_PROVIDER": $provider, "TLS_HOSTNAME": $hostname}' || return 0
+  log_ok "Updated ${MCAPP_CONFIG} with TLS settings"
+  systemctl try-restart mcapp.service 2>/dev/null || log_warn "Could not restart mcapp.service; restart it so ${TLS_HOSTNAME} is accepted"
 }
 
 #──────────────────────────────────────────────────────────────────
@@ -600,12 +604,7 @@ remove_tls() {
   fi
 
   # Update McApp config
-  if [[ -f "$MCAPP_CONFIG" ]] && command -v jq >/dev/null 2>&1; then
-    local tmp
-    tmp=$(mktemp)
-    jq 'del(.TLS_ENABLED, .TLS_PROVIDER, .TLS_HOSTNAME)' "$MCAPP_CONFIG" > "$tmp" && mv "$tmp" "$MCAPP_CONFIG"
-    log_ok "Removed TLS settings from ${MCAPP_CONFIG}"
-  fi
+  rewrite_mcapp_config 'del(.TLS_ENABLED, .TLS_PROVIDER, .TLS_HOSTNAME)' && log_ok "Removed TLS settings from ${MCAPP_CONFIG}"
 
   log_ok "TLS removed. lighttpd's backend (127.0.0.1:8082) is unaffected."
   log_warn "Nothing is listening on :80/:443 now — re-run mcapp.sh to restore the"

@@ -30,6 +30,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from .inbound_clamp import bad_message_time, message_time_ms
 from .internet_feed_types import STATUS_EVENT, WWW_MESSAGE_TOPIC
 from .secret_box import SecretBoxError
 from .util import now_ms
@@ -158,7 +159,6 @@ def map_feed_message(m: Any) -> dict[str, Any] | None:  # noqa: PLR0911 - flat v
     src = m.get("from")
     dst = m.get("to")
     text = m.get("text")
-    time_unix = m.get("timeUnix")
     if not isinstance(msg_id, str) or not _MSG_ID_RE.match(msg_id):
         return None
     if not isinstance(src, str) or not src.strip():
@@ -167,7 +167,7 @@ def map_feed_message(m: Any) -> dict[str, Any] | None:  # noqa: PLR0911 - flat v
         return None
     if not isinstance(text, str) or not text.strip():
         return None
-    if isinstance(time_unix, bool) or not isinstance(time_unix, int) or time_unix < 0:
+    if bad_message_time(time_unix := m.get("timeUnix")):
         return None
     path = src
     via = m.get("via")
@@ -182,7 +182,7 @@ def map_feed_message(m: Any) -> dict[str, Any] | None:  # noqa: PLR0911 - flat v
         "dst": dst.strip(),
         "msg": text,
         "msg_id": msg_id.upper(),
-        "timestamp": time_unix * 1000,
+        "timestamp": message_time_ms(time_unix),
         "type": "msg",
         "src_type": "www",
     }
