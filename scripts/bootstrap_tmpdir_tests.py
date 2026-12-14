@@ -53,9 +53,12 @@ def _run(script: str, candidate: str, tmpdir: str | None) -> str:
 
 def run_bootstrap_tmpdir_tests() -> bool:
     """Return True if every invariant holds."""
-    if _BASH is None or not _MCAPP_SH.exists():
-        print("bootstrap_tmpdir: SKIPPED - NOT VERIFIED (no bash or no bootstrap/mcapp.sh)")
+    if _BASH is None:
+        print("bootstrap_tmpdir: SKIPPED - NOT VERIFIED (no bash on PATH)")
         return True
+    if not _MCAPP_SH.is_file():
+        print(f"bootstrap_tmpdir: FAIL - required repo file missing: {_MCAPP_SH}")
+        return False
 
     passed = 0
     failed = 0

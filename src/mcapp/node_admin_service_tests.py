@@ -45,7 +45,7 @@ from typing import Any
 from unittest import mock
 
 from . import node_admin_service as nas
-from . import remote_cmd
+from . import remote_cmd, remote_cmd_tests
 from .node_admin_service import (
     SYNC_DROPPED,
     NodeAdminService,
@@ -314,9 +314,9 @@ class _Capture(logging.Handler):
 
 
 async def case_a_wiring(record: Record) -> None:
-    vectors = json.loads(_VECTORS.read_text(encoding="utf-8"))
+    vectors = remote_cmd_tests.offered_command_vectors()  # pins/gpio/upd chan: not offered
     bad: list[str] = []
-    for v in vectors["commands"]:
+    for v in vectors:
         async with make_env(attached=v["src"], unix=0) as env:
             await env.setup(v["dst"], v["passwd"], tx_max=30)
             if v["ctr"] == 0:
@@ -331,7 +331,7 @@ async def case_a_wiring(record: Record) -> None:
                 bad.append(f"no log id for {v['dm_text']!r}")
             if v["ctr"] and got["ctr"] != v["ctr"]:
                 bad.append(f"ctr {got['ctr']} != {v['ctr']}")
-    record(f"a1. all {len(vectors['commands'])} command vectors leave as (dst, dm_text)", not bad)
+    record(f"a1. all {len(vectors)} offered command vectors leave as (dst, dm_text)", not bad)
     if bad:
         print("      ", bad[:3])
 

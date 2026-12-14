@@ -21,6 +21,7 @@ user info text must contain "Node" — the built-in test cases assume both.
 """
 
 import asyncio
+import shutil
 import sys
 
 from applink_adapter_tests import run_applink_adapter_tests
@@ -143,6 +144,7 @@ from mcapp.storage.connection_lifecycle_tests import run_connection_lifecycle_te
 from mcapp.storage.conv_dedup_tests import run_conv_dedup_tests
 from mcapp.storage.conversation_key_tests import run_conversation_key_tests
 from mcapp.storage.convkey_backfill_tests import run_convkey_backfill_tests
+from mcapp.storage.delivery_rank_pin_tests import run_delivery_rank_pin_tests
 from mcapp.storage.ingest_dedup_tests import run_ingest_dedup_tests
 from mcapp.storage.internet_feed_state_tests import run_internet_feed_state_tests
 from mcapp.storage.keyed_summary_tests import run_keyed_summary_tests
@@ -180,6 +182,14 @@ from mcapp.udp_parsing_tests import run_udp_parsing_tests
 from mcapp.weblite_tests import run_weblite_tests
 from mcapp.wire_log_tests import run_wire_log_tests
 from mcapp.wire_monitor_tests import run_wire_monitor_tests
+
+
+def _bash_status(ok: bool) -> str:
+    """Label for the bash-driven bootstrap suites: without bash they return True
+    untested, which must never read as PASS (T-04)."""
+    if shutil.which("bash") is None:
+        return "SKIPPED - NOT VERIFIED"
+    return "PASS" if ok else "FAIL"
 
 
 async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible line per suite is the point
@@ -378,6 +388,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     uptime_ok = await run_uptime_tests()
     print(f"uptime: {'PASS' if uptime_ok else 'FAIL'}")
 
+    delivery_rank_pin_ok = await run_delivery_rank_pin_tests()
+    print(f"delivery_rank_pin: {'PASS' if delivery_rank_pin_ok else 'FAIL'}")
+
     uptime_gateway_ok = await run_uptime_gateway_tests()
     print(f"uptime_gateway: {'PASS' if uptime_gateway_ok else 'FAIL'}")
 
@@ -570,10 +583,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"release_prep: {'PASS' if release_prep_ok else 'FAIL'}")
 
     bootstrap_tmpdir_ok = run_bootstrap_tmpdir_tests()
-    print(f"bootstrap_tmpdir: {'PASS' if bootstrap_tmpdir_ok else 'FAIL'}")
+    print(f"bootstrap_tmpdir: {_bash_status(bootstrap_tmpdir_ok)}")
 
     bootstrap_venv_ok = run_bootstrap_venv_tests()
-    print(f"bootstrap_venv: {'PASS' if bootstrap_venv_ok else 'FAIL'}")
+    print(f"bootstrap_venv: {_bash_status(bootstrap_venv_ok)}")
 
     release_notes_ok = run_release_notes_tests()
     print(f"release_notes: {'PASS' if release_notes_ok else 'FAIL'}")
@@ -585,7 +598,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"bootstrap_ramlog: {'PASS' if bootstrap_ramlog_ok else 'FAIL'}")
 
     bootstrap_config_backup_ok = run_bootstrap_config_backup_tests()
-    print(f"bootstrap_config_backup: {'PASS' if bootstrap_config_backup_ok else 'FAIL'}")
+    print(f"bootstrap_config_backup: {_bash_status(bootstrap_config_backup_ok)}")
 
     bootstrap_converge_steps_ok = run_bootstrap_converge_steps_tests()
     print(f"bootstrap_converge_steps: {'PASS' if bootstrap_converge_steps_ok else 'FAIL'}")
@@ -697,6 +710,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and hey_path_ok
         and connection_lifecycle_ok
         and uptime_ok
+        and delivery_rank_pin_ok
         and uptime_gateway_ok
         and group_labels_ok
         and label_overrides_ok

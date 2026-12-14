@@ -11,7 +11,8 @@ changed. Rules pinned here, against the REAL bash functions:
 2. A real call site (``configure_tmpfs`` through ``MCAPP_FSTAB``) leaves a copy
    of the OLD content.
 3. An idempotent rerun creates no new copy.
-4. Static: every known write-site function contains a ``backup_config_file`` call.
+4. Static: every known write-site function calls ``backup_config_file`` (comments
+   and heredocs ignored) BEFORE its first write.
 
 Set BOOTSTRAP_CONFIG_BACKUP_LIB_DIR to point the suite at another lib dir (used
 to prove the tests fail against the pre-change libs).
@@ -323,23 +324,98 @@ _MIN_CALLS = {
 }
 
 
-def _static_cases(failures: list[str]) -> None:
+_CMD = r"(?:^|[;&|(]|\bthen|\bdo|\|\|)\s*(?:sudo\s+)?"
+_REDIRECT = re.compile(r"(?<![0-9&<>])>>?\s*(?!/dev/null|&)(\S+)")
+_COPY = re.compile(_CMD + r"(?:cp|mv|install)\s+(.*)")
+_INPLACE = re.compile(_CMD + r"(?:tee|sed\s+-i\S*)\s+(.*)")
+
+
+def _write_targets(line: str) -> list[str]:
+    """Text the line writes to: redirect targets, last cp/mv/install word, tee/sed -i args."""
+    out = [m.group(1) for m in _REDIRECT.finditer(line)]
+    copy = _COPY.search(line)
+    if copy:
+        words = [w for w in copy.group(1).split() if not w.startswith("-")]
+        out.append(words[-1] if words else "")
+    inplace = _INPLACE.search(line)
+    if inplace:
+        out.append(inplace.group(1))
+    return out
+
+
+def _arg_names(arg: str) -> set[str]:
+    arg = arg.strip("\"'")
+    return {arg, arg.replace("${", "$").rstrip("}")}
+
+
+_BACKUP_CALL = re.compile(r"^\s*backup_config_file\b")
+
+
+def _code_lines(body: str) -> list[str]:
+    """Body lines without shell comments and heredoc bodies (a comment is not a call)."""
+    out: list[str] = []
+    terminator: str | None = None
+    for line in body.splitlines():
+        if terminator is not None:
+            if line.strip() == terminator:
+                terminator = None
+            continue
+        if line.lstrip().startswith("#"):
+            continue
+        here = re.search(r"<<-?\s*['\"]?(\w+)['\"]?", line)
+        if here:
+            terminator = here.group(1)
+        out.append(re.sub(r"\s+#\s.*$", "", line))
+    return out
+
+
+def _backup_order_problem(lines: list[str]) -> str | None:
+    """Return a message when a file is written before its first backup call, else None."""
+    firsts: dict[str, int] = {}
+    for i, ln in enumerate(lines):
+        if _BACKUP_CALL.match(ln):
+            arg = ln.split(None, 1)[1].strip()
+            firsts.setdefault(arg.strip("\"'"), i)
+    if not firsts:
+        return "no backup_config_file call outside comments"
+    for arg, first in firsts.items():
+        names = _arg_names(arg)
+        for ln in lines[:first]:
+            if _BACKUP_CALL.match(ln):
+                continue
+            for target in _write_targets(ln):
+                if any(n in target for n in names):
+                    return f"`{ln.strip()}` writes {arg} before its first backup call"
+    return None
+
+
+def _static_cases(failures: list[str], lib: Path | None = None) -> None:
+    lib = lib or _LIB
     for fname, funcs in _WRITE_SITES.items():
-        text = (_LIB / fname).read_text()
+        text = (lib / fname).read_text()
         for func in funcs:
             body = _function_body(text, func)
             if body is None:
                 failures.append(f"{fname}: function {func} not found")
                 continue
-            count = body.count("backup_config_file")
+            lines = _code_lines(body)
+            count = sum(1 for ln in lines if _BACKUP_CALL.match(ln))
             if count < _MIN_CALLS.get(func, 1):
                 failures.append(f"{fname}: {func} has {count} backup_config_file call(s)")
+                continue
+            problem = _backup_order_problem(lines)
+            if problem:
+                failures.append(f"{fname}: {func}: {problem}")
 
 
 def run_bootstrap_config_backup_tests() -> bool:
     if _BASH is None:
-        print("  SKIP: bash not found")
+        print("bootstrap_config_backup: SKIPPED - NOT VERIFIED (bash not found)")
         return True
+    missing = [f for f in _WRITE_SITES if not (_LIB / f).is_file()]
+    if missing:
+        print(f"  FAIL: bootstrap lib file(s) missing under {_LIB}: {missing}")
+        return False
     failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="mcapp-cfgbak-") as d:
         tmp = Path(d)
