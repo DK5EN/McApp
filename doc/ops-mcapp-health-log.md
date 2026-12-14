@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §76, 2026-12-14 11:17 CET, pre-release sweep of v2.1.34-dev.1 before the v2.2.0 promotion (19 min soak), green, zero findings, watch points W32 and W33.
+**Newest run:** §77, 2026-12-14 11:30 CET, post-release sweep of production v2.2.0 (1 min after the deploy), green, zero findings, watch point W34.
 
 ## Verifiziert 2026-11-10
 
@@ -3934,3 +3934,35 @@ Watch points:
   `get_telemetry_chart_data_bucketed`.
 - **W33 — `/api/send` 2.2 s with a 687 ms `loop_lag` (11:15:40).** One operator send; the stack points at the
   main loop with no single blocker named. Watch whether sends keep producing critical rows at soak length.
+
+## 77. 2026-12-14 11:30 CET — post-release sweep of production v2.2.0 (1 min after the deploy)
+
+**Verdict: green, zero findings, one new watch point.** Deployed through the update runner's API (the Update page's
+own call, `POST /api/update/start` with `dev: false`) because the browser extension was not connected.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.0", "slot": 0, "converge": "ok", "duration_s": 119}` |
+| Running  | `webapp/version.html` v2.2.0, slot-0 (= `current`), `mcapp` up since 11:29:11 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp caddy lighttpd mcapp-ble` active                                      |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot (production shape)                                             |
+
+Measured values: 18 787 messages, 151 stations; last hour 13 `msg`, 79 `pos`, 188 signal rows; `{CET}` 635 s ago,
+heartbeat 25 s; `udp_target_kind` `config`, no untrusted sources; DB 87.4 MB + 0.7 MB WAL; disk 12 %, MemAvailable
+201 MB, swap 41 MB used, load 1.94 one minute after the start, 47.8 °C; `vapid.json` 0600.
+
+Stall rows since the start: the startup pair (`loop_lag` 1 334 ms at 11:29:30 in the `anyio` import, 360 ms), and
+`GET /api/classifier/templates` from the operator's browser at 4 444 ms (11:29:41) and 1 729 ms (11:30:02), both
+answering an empty list (2 bytes). Settled, the same call takes 0.023-0.025 s and returns 42 KB.
+
+Absent signals: zero journal warnings since the start, no restarts, no unclassified messages, no `{CET}` rows.
+
+The runner unit stayed `activating` after its Finished line, its grace period as designed (§73).
+
+Watch points:
+
+- **W34 — `/api/classifier/templates` in the first minute after a start** waits up to 4.4 s and answers an empty
+  list, so the webapp may show no templates until it asks again. Check whether the route answers before the
+  classifier has loaded its templates at startup.
+- W32 (yearly telemetry cold time) and W33 (`/api/send` critical row) stay open from §76.
