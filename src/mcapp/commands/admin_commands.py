@@ -3,6 +3,7 @@
 from typing import Any
 
 from ..logging_setup import get_logger
+from ..util import is_callsign_blocked
 from ._base import CommandHandlerBase
 from .constants import CALLSIGN_STRICT_RE
 
@@ -36,6 +37,13 @@ class AdminCommandsMixin(CommandHandlerBase):
         current = "ON" if self.group_responses_enabled else "OFF"
         logger.debug("No valid state, current setting: %s", current)
         return f"🔧 Group responses: {current}. Use !group on|off"
+
+    def _kickban_del_reply(self, callsign: str, *, removed: bool) -> str:
+        """Answer `!kb CALL del`; a bare entry (NF0JN) keeps blocking every SSID."""
+        if is_callsign_blocked(callsign, self.blocked_callsigns):
+            base = callsign.split("-", 1)[0]
+            return f"ℹ️ {callsign}: still blocked by {base}"
+        return f"✅ {callsign} unblocked" if removed else f"ℹ️ {callsign} was not blocked"
 
     async def handle_kickban(self, kwargs: dict[str, Any], requester: str) -> str:  # noqa: PLR0911 - complex handler kept intact
         """Manage blocked callsigns"""
@@ -75,14 +83,14 @@ class AdminCommandsMixin(CommandHandlerBase):
 
         # !kb CALL del
         if action == "del":
-            if callsign in self.blocked_callsigns:
+            removed = callsign in self.blocked_callsigns
+            if removed:
                 self.blocked_callsigns.remove(callsign)
                 if self.storage_handler:
                     # V9.5: no-op if it was only sperrliste-derived (never persisted).
                     await self.storage_handler.update_kickban_callsign(callsign, blocked=False)
                 await self._broadcast_blocked_callsigns()  # V9.4
-                return f"✅ {callsign} unblocked"
-            return f"ℹ️ {callsign} was not blocked"
+            return self._kickban_del_reply(callsign, removed=removed)
 
         # !kb CALL (add to blocklist)
         if callsign in self.blocked_callsigns:

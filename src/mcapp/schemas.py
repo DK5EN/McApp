@@ -225,7 +225,7 @@ class ReadCountRequest(BaseModel):
 class ReadCursorRequest(BaseModel):
     """POST /api/read_cursor"""
 
-    key: str = Field(min_length=1)
+    key: str = Field(min_length=1, max_length=128)
     ts: int = Field(ge=0)
 
 

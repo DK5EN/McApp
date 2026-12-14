@@ -23,6 +23,7 @@ from .constants import (
     compute_conversation_key,
     db_write,
 )
+from .convkey_backfill import backfill_conversation_keys
 from .signal_attribution import migrate_relayed_signal
 
 logger = get_logger(__name__)
@@ -1109,6 +1110,18 @@ class MigrationsMixin(StorageBase):
                         deleted,
                     )
                     _set_schema_version(conn, 48)
+
+                if current_version < 49:  # noqa: PLR2004 - schema migration step
+                    # Dump imports and pre-column rows left conversation_key NULL, which
+                    # kept idx_messages_convkey_ts unusable for the unread recount.
+                    filled, refused = backfill_conversation_keys(conn)
+                    logger.info(
+                        "Migration v%d → v49: keyed %d messages, %d refused shapes stay NULL",
+                        current_version,
+                        filled,
+                        refused,
+                    )
+                    _set_schema_version(conn, 49)
 
         await asyncio.to_thread(_init_db)
 

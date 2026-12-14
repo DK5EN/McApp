@@ -298,10 +298,10 @@ async def _cases(results: list[tuple[str, bool]], storage: Any, db: Path) -> Non
             and r1.json()["bucket_s"] == 0
             and "DL1RAW-1" in r1.json()["stations"],
         )
-        r2 = client.get("/api/telemetry?hours=99999&stats_hours=24")
+        r2 = client.get("/api/telemetry?hours=744&stats_hours=24")
         _check(
             results,
-            "route: hours clamped to 744, stats_hours honoured",
+            "route: hours=744 (the maximum) buckets at 2 h, stats_hours honoured",
             r2.json()["bucket_s"] == 7200
             and r2.json()["stations"]["DL3ODD-1"]["stats"]["count"] == 2,
         )

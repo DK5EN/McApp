@@ -9,6 +9,7 @@ raise, not silently 503.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 from ..commands.parsing import SPAM_GROUP
@@ -77,7 +78,11 @@ def build_prefs_router(manager: SSEManager) -> APIRouter:  # noqa: PLR0915 - one
         my_callsign = (router_.my_callsign or "") if router_ else ""
         my_base = my_callsign.split("-", maxsplit=1)[0].upper()
         key = conversation_key_for_sidebar_key(body.key, my_base) if my_base else body.key
-        stored = await storage.set_read_cursor(key, body.ts)
+        # A cursor ahead of the clock (over 60 s skew) would hide every later message: use now.
+        now_ms = int(time.time() * 1000)
+        stored = await storage.set_read_cursor(
+            key, now_ms if body.ts > now_ms + 60_000 else body.ts
+        )
         # Fresh `unread` for the advanced key rides along on both the response
         # and the broadcast: the webapp's local window is capped (and offline
         # boot may hold none of the rows), so it cannot recompute the badge

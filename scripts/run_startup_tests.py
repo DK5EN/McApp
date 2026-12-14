@@ -91,6 +91,7 @@ from mcapp.group_labels_tests import run_group_labels_tests
 from mcapp.hey_path_tests import run_hey_path_tests
 from mcapp.identity_tests import run_identity_tests
 from mcapp.inbound_clamp_tests import run_inbound_clamp_tests
+from mcapp.input_bounds_tests import run_input_bounds_tests
 from mcapp.internet_feed_routes_tests import run_internet_feed_routes_tests
 from mcapp.internet_feed_tests import run_internet_feed_tests
 from mcapp.internet_feed_wiring_tests import run_internet_feed_wiring_tests
@@ -113,6 +114,7 @@ from mcapp.origin_guard_tests import run_origin_guard_tests
 from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
 from mcapp.push_endpoint_tests import run_push_endpoint_tests
 from mcapp.push_tests import run_push_tests
+from mcapp.qrz_generation_tests import run_qrz_generation_tests
 from mcapp.qrz_tests import run_qrz_tests
 from mcapp.remote_cmd_tests import run_remote_cmd_tests
 from mcapp.rm1_suppression_tests import run_rm1_suppression_tests
@@ -128,6 +130,7 @@ from mcapp.sse_routes.labels_tests import run_labels_routes_tests
 from mcapp.sse_routes.timezone_tests import run_timezone_tests
 from mcapp.stall_http_tests import run_stall_http_tests
 from mcapp.stall_tests import run_stall_tests
+from mcapp.startup_offloop_tests import run_startup_offloop_tests
 from mcapp.storage.ack_match_vectors_tests import run_ack_match_vector_tests
 from mcapp.storage.ack_status_tests import run_ack_status_tests
 from mcapp.storage.classifier_batch_tests import run_classifier_batch_tests
@@ -135,6 +138,7 @@ from mcapp.storage.classifier_tags_tests import run_classifier_tags_tests
 from mcapp.storage.connection_lifecycle_tests import run_connection_lifecycle_tests
 from mcapp.storage.conv_dedup_tests import run_conv_dedup_tests
 from mcapp.storage.conversation_key_tests import run_conversation_key_tests
+from mcapp.storage.convkey_backfill_tests import run_convkey_backfill_tests
 from mcapp.storage.ingest_dedup_tests import run_ingest_dedup_tests
 from mcapp.storage.internet_feed_state_tests import run_internet_feed_state_tests
 from mcapp.storage.label_overrides_tests import run_label_overrides_tests
@@ -161,6 +165,7 @@ from mcapp.storage.unread_suppression_tests import run_unread_suppression_tests
 from mcapp.storage.uptime_gateway_tests import run_uptime_gateway_tests
 from mcapp.storage.uptime_tests import run_uptime_tests
 from mcapp.storage.www_ingest_tests import run_www_ingest_tests
+from mcapp.telemetry_cache_stale_tests import run_telemetry_cache_stale_tests
 from mcapp.telemetry_cache_tests import run_telemetry_cache_tests
 from mcapp.telemetry_fill_service_tests import run_telemetry_fill_service_tests
 from mcapp.telemetry_read_tests import run_telemetry_read_tests
@@ -509,6 +514,16 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     messages_page_frame_ok = await run_messages_page_frame_tests()
     print(f"messages_page_frame: {'PASS' if messages_page_frame_ok else 'FAIL'}")
     print(f"page_cursor: {'PASS' if page_cursor_ok else 'FAIL'}")
+    w4: dict[str, bool] = {}
+    for name, fn in (
+        ("convkey_backfill", run_convkey_backfill_tests),
+        ("telemetry_cache_stale", run_telemetry_cache_stale_tests),
+        ("startup_offloop", run_startup_offloop_tests),
+        ("input_bounds", run_input_bounds_tests),
+        ("qrz_generation", run_qrz_generation_tests),
+    ):
+        w4[name] = await fn()
+        print(f"{name}: {'PASS' if w4[name] else 'FAIL'}")
 
     ble_protocol_ok = run_ble_protocol_tests()
     print(f"ble_protocol: {'PASS' if ble_protocol_ok else 'FAIL'}")
@@ -730,6 +745,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and push_endpoint_ok
         and page_cursor_ok
         and messages_page_frame_ok
+        and all(w4.values())
         and release_tag_cleanup_ok
         and blocklist_history_ok
         and ble_protocol_ok

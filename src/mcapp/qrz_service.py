@@ -199,7 +199,6 @@ class QrzLookupService:
             msg = "username and password are required"
             raise ValueError(msg)
         token = await asyncio.to_thread(self._box.encrypt, password, _aad(user))
-        self._cred_gen += 1
         self._forget_session()
         self._session_errors = 0
         await self._storage.update_qrz_state(
@@ -211,11 +210,11 @@ class QrzLookupService:
             last_error=None,
             last_error_ms=None,
         )
+        self._cred_gen += 1  # after the write: a step that read the old row must see a change
         logger.info("QRZ credentials stored for %s", user)
         self._wake.set()
 
     async def clear_credentials(self) -> None:
-        self._cred_gen += 1
         self._forget_session()
         await self._storage.update_qrz_state(
             username=None,
@@ -225,6 +224,7 @@ class QrzLookupService:
             last_error=None,
             last_error_ms=None,
         )
+        self._cred_gen += 1
         logger.info("QRZ credentials removed")
         self._wake.set()
 
@@ -313,12 +313,12 @@ class QrzLookupService:
 
     async def run(self, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
+            self._wake.clear()
             try:
                 delay_ms = await self.step()
             except Exception:
                 logger.exception("QRZ lookup step failed")
                 delay_ms = IDLE_POLL_MS
-            self._wake.clear()
             stop_wait = asyncio.ensure_future(stop_event.wait())
             wake_wait = asyncio.ensure_future(self._wake.wait())
             try:
@@ -334,6 +334,7 @@ class QrzLookupService:
 
     async def step(self) -> int:  # noqa: PLR0911 - one early return per gate, in gate order
         """Run at most one request; return ms until the next step is useful."""
+        gen = self._cred_gen  # before the state read: a later change must be seen by _login
         state = await self._storage.get_qrz_state()
         now = self._clock()
         if not (state["username"] and state["password_enc"]):
@@ -367,7 +368,7 @@ class QrzLookupService:
             logger.info("QRZ session older than 24 h, logging in again to refresh the baseline")
             self._session_key = None
         if self._session_key is None:
-            await self._login(state["username"], password, now)
+            await self._login(state["username"], password, now, gen)
             return MIN_INTERVAL_MS
 
         callsign = await self._next_due(now)
@@ -402,8 +403,7 @@ class QrzLookupService:
         self._last_http_status = response.status_code
         return parse_response(response.text, is_login=is_login)
 
-    async def _login(self, username: str, password: str, now: int) -> None:
-        gen = self._cred_gen
+    async def _login(self, username: str, password: str, now: int, gen: int) -> None:
         await self._storage.update_qrz_state(last_request_ms=now)
         result = await self._send(
             {"username": username, "password": password, "agent": QRZ_AGENT}, is_login=True

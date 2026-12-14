@@ -492,7 +492,7 @@ class PrefsMixin(StorageBase):
                 if values:
                     conn.executemany(
                         f"INSERT INTO {table} ({column}) VALUES (?)",  # noqa: S608 - table/column from fixed whitelist
-                        [(v,) for v in values],
+                        [(v,) for v in dict.fromkeys(values)],
                     )
                 conn.commit()
 

@@ -191,7 +191,7 @@ async def _migration_case(results: list[tuple[str, bool]]) -> None:
             results.append(
                 (
                     "v48: marker reaches HEAD",
-                    ver[0]["version"] == LATEST_SCHEMA_VERSION == 48,
+                    ver[0]["version"] == LATEST_SCHEMA_VERSION >= 48,
                 )
             )
             results.append(

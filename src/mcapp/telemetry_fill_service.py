@@ -170,6 +170,10 @@ class TelemetryFillService:
     async def run(self, stop_event: asyncio.Event) -> None:
         self._stop = stop_event
         try:
+            try:
+                await self._ensure_cache()  # warm once so the first route hit is cheap
+            except Exception:
+                logger.exception("telemetry fill cache warm-up failed")
             await self._pause(self._rng() * START_DELAY_MAX_S)
             while not stop_event.is_set():
                 try:

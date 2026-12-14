@@ -71,10 +71,10 @@ except ImportError:
     SSE_AVAILABLE = False
 
 from . import __version__
-from .axes_contract import load_axes
 from .classifier import Classifier
 from .classifier.types import SSEEvent
-from .classifier_contract import contract_id, load_engine
+from .classifier_contract import contract_id
+from .contract_preload import start_contract_preload
 from .internet_feed import IdentityInputs, InternetFeedService
 from .internet_feed_identity import (
     ble_expected,
@@ -2726,6 +2726,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         cfg.storage.db_path, cfg.stalls, version=VERSION, slot=_detect_slot()
     )
     stall_recorder.install_executor(asyncio.get_running_loop())
+    contract_preload = start_contract_preload()
     # Initialize SQLite storage backend
     logger.info("Database: %s", cfg.storage.db_path)
     storage_handler = await create_sqlite_storage(cfg.storage.db_path)
@@ -2752,15 +2753,11 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     # wired to storage so store_message() annotates new rows inline. A changed
     # contract changes the version, which makes the startup backfill reclassify.
     logger.info("Initializing classifier...")
-    engine = load_engine()
+    engine = await contract_preload.engine
     # Axes first: the contract id covers the axes commit too (origin reads timing/format), and
     # classifier.load() compares it against the stored id. A missing or broken axes contract
     # leaves the feature off (NULL columns, wire format null, degraded origin), never fatal.
-    axes_runtime = None
-    try:
-        axes_runtime = load_axes()
-    except Exception:
-        logger.exception("Axes contract failed to load; message axes disabled")
+    axes_runtime = await contract_preload.axes
     axes_engine = None if axes_runtime is None else axes_runtime.engine
     classifier = Classifier(storage_handler, engine, contract_id(engine, axes_engine), axes_engine)
     await classifier.load()

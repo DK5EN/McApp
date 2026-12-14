@@ -62,6 +62,7 @@ from .constants import (
     escape_like,
     sender_base_sql,
 )
+from .convkey_backfill import dump_row_params
 from .page_cursor import fetch_page
 from .suppression import (
     SuppressionPolicy,
@@ -1688,8 +1689,9 @@ class QueryMixin(StorageBase):
         # Bulk insert
         insert_query = """
             INSERT INTO messages
-            (msg_id, src, dst, msg, type, timestamp, rssi, snr, src_type, raw_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (msg_id, src, dst, msg, type, timestamp, rssi, snr, src_type, raw_json, created_at,
+             conversation_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
         params_list = []
@@ -1706,21 +1708,7 @@ class QueryMixin(StorageBase):
             if self._should_filter_message(parsed):
                 continue
 
-            params_list.append(
-                (
-                    parsed.get("msg_id"),
-                    parsed.get("src", ""),
-                    parsed.get("dst", ""),
-                    parsed.get("msg", ""),
-                    parsed.get("type", "msg"),
-                    parsed.get("timestamp", 0),
-                    parsed.get("rssi"),
-                    parsed.get("snr"),
-                    parsed.get("src_type", ""),
-                    raw,
-                    timestamp_str,
-                )
-            )
+            params_list.append(dump_row_params(parsed, raw, timestamp_str))
 
         if params_list:
             await self._execute_many(insert_query, params_list)
