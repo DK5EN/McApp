@@ -64,9 +64,24 @@ def _functions() -> str:
     return "\n".join(parts)
 
 
+# A fixed identity and no global config: CI runners have no git user, so a
+# fixture `git commit` must never depend on the host's ~/.gitconfig.
+_GIT_IDENTITY = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+}
+
+
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(  # noqa: S603 - fixed argv, absolute binaries
-        [_GIT or "git", "-C", str(cwd), *args], capture_output=True, text=True, check=True
+        [_GIT or "git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, **_GIT_IDENTITY},
     ).stdout.strip()
 
 
@@ -93,15 +108,7 @@ def _run(root: Path, scenario: str) -> subprocess.CompletedProcess[str]:
     assert _BASH is not None
     driver = root / "driver.sh"
     driver.write_text(_DRIVER.format(functions=_functions(), scenario=scenario), encoding="utf-8")
-    env = {
-        **os.environ,
-        "HOME": str(root),
-        "GIT_AUTHOR_NAME": "t",
-        "GIT_AUTHOR_EMAIL": "t@example.invalid",
-        "GIT_COMMITTER_NAME": "t",
-        "GIT_COMMITTER_EMAIL": "t@example.invalid",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-    }
+    env = {**os.environ, "HOME": str(root), **_GIT_IDENTITY}
     return subprocess.run(  # noqa: S603 - fixed argv, absolute binaries
         [_BASH, str(driver), str(root)], capture_output=True, text=True, check=False, env=env
     )
