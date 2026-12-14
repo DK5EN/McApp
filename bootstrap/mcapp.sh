@@ -167,8 +167,8 @@ get_installed_epoch() {
 
 # Writes the current SYSTEM_EPOCH to the marker file (root-written).
 write_system_epoch() {
-  mkdir -p "$(dirname "$SYSTEM_EPOCH_FILE")"
-  echo "$SYSTEM_EPOCH" > "$SYSTEM_EPOCH_FILE"
+  local tmp="${SYSTEM_EPOCH_FILE}.$$"; mkdir -p "$(dirname "$SYSTEM_EPOCH_FILE")"
+  echo "$SYSTEM_EPOCH" > "$tmp" && mv -f "$tmp" "$SYSTEM_EPOCH_FILE"
 }
 
 # Colors for output

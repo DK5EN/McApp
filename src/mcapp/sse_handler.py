@@ -39,6 +39,7 @@ from .logging_setup import get_logger
 from .rm1_shape import is_rm1_frame
 from .schemas import DeleteMessagesRequest, ReadCursorRequest
 from .slot_guard import slot_blocked_reason
+from .slot_meta_io import read_slot_meta
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .sse_ble_status import build_ble_connect_status, is_ble_status_frame
 from .storage.constants import db_write
@@ -779,11 +780,7 @@ class SSEManager:
 
         slots = []
         for i in range(SLOT_COUNT):
-            meta_file = meta_dir / f"slot-{i}.json"
-            if meta_file.exists():
-                meta = json.loads(meta_file.read_text())
-            else:
-                meta = {"slot": i, "version": None, "status": "empty", "deployed_at": None}
+            meta = read_slot_meta(meta_dir / f"slot-{i}.json", i)
             meta["slot"] = i
             meta["active"] = i == active_slot
             if i == active_slot:

@@ -77,13 +77,13 @@ write_slot_meta() {
   local slot_id="$1"
   local version="$2"
   local status="${3:-active}"
-  local deployed_at
+  local deployed_at tmp
   deployed_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
   # A slot without a venv entry point cannot run (D-08): never record it as good.
   [[ "$status" == "active" || "$status" == "available" ]] && \
     [[ ! -x "${SLOTS_DIR}/slot-${slot_id}/.venv/bin/mcapp" ]] && status="incomplete"
 
-  cat > "${META_DIR}/slot-${slot_id}.json" << SLOTEOF
+  tmp=$(mktemp "${META_DIR}/.slot-${slot_id}.XXXXXX") && cat > "$tmp" << SLOTEOF && chmod 644 "$tmp" && mv -f "$tmp" "${META_DIR}/slot-${slot_id}.json"
 {
   "slot": ${slot_id},
   "version": "${version}",

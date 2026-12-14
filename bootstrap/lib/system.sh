@@ -144,20 +144,15 @@ remove_bloat_packages() {
     "libcamera0.7"
   )
 
-  local removed=0
+  local -a installed=()
   for pkg in "${purge_packages[@]}"; do
-    if dpkg -l "$pkg" 2>/dev/null | grep -q "^ii"; then
-      log_info "  Removing: $pkg"
-      DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq "$pkg" 2>/dev/null || true
-      removed=$((removed + 1))
-    fi
+    dpkg -l "$pkg" 2>/dev/null | grep -q "^ii" && installed+=("$pkg")
   done
-
-  if [[ $removed -gt 0 ]]; then
-    DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y -qq 2>/dev/null || true
-    log_ok "  Removed $removed bloat package(s) and orphaned dependencies"
-  else
-    log_ok "  No bloat packages found"
+  ((${#installed[@]})) || { log_ok "  No bloat packages found"; return 0; }
+  # shellcheck source=bloat_guard.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/bloat_guard.sh"
+  if purge_bloat_guarded "${purge_packages[*]}" "${installed[@]}"; then
+    log_ok "  Removed ${#installed[@]} bloat package(s): ${installed[*]}"
   fi
 }
 
@@ -1779,6 +1774,9 @@ configure_ssh_hardening() {
   # carry a curve25519-only KexAlgorithms that shuts out the post-quantum hybrids.
   local desired
   desired=$(_mcapp_ssh_hardening_conf)
+  # shellcheck source=bloat_guard.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/bloat_guard.sh"
+  desired=$(ssh_root_login_policy "$desired") # Q5: a root-only box keeps root login with a key
   if [[ -f "$ssh_conf" && "$(cat "$ssh_conf")" == "$desired" ]]; then
     log_info "  SSH hardening already configured"
     return 0

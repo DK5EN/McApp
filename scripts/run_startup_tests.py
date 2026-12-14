@@ -32,6 +32,8 @@ from ble_bleak_tests import run_ble_bleak_tests
 from ble_mcapp_wave_b_tests import run_ble_mcapp_wave_b_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
+from bootstrap_apt_conffile_tests import run_bootstrap_apt_conffile_tests
+from bootstrap_bloat_tests import run_bootstrap_bloat_tests
 from bootstrap_config_backup_tests import run_bootstrap_config_backup_tests
 from bootstrap_converge_steps_tests import run_bootstrap_converge_steps_tests
 from bootstrap_firewall_tests import run_bootstrap_firewall_tests
@@ -41,6 +43,7 @@ from bootstrap_pinning_tests import run_bootstrap_pinning_tests
 from bootstrap_port_warning_tests import run_bootstrap_port_warning_tests
 from bootstrap_ramlog_tests import run_bootstrap_ramlog_tests
 from bootstrap_ssh_hardening_tests import run_bootstrap_ssh_hardening_tests
+from bootstrap_ssh_rootonly_tests import run_bootstrap_ssh_rootonly_tests
 from bootstrap_tmpdir_tests import run_bootstrap_tmpdir_tests
 from bootstrap_tunnel_backup_tests import run_bootstrap_tunnel_backup_tests
 from bootstrap_venv_tests import run_bootstrap_venv_tests
@@ -57,6 +60,7 @@ from release_prep_tests import run_release_prep_tests
 from release_tag_cleanup_tests import run_release_tag_cleanup_tests
 from replay_stall_tests import run_replay_stall_tests
 from slot_info_tests import run_slot_info_tests
+from slot_meta_atomic_tests import run_slot_meta_atomic_tests
 from system_converge_tests import run_system_converge_tests
 from transport_manager_r1_tests import run_transport_manager_r1_tests
 from transport_manager_tests import run_transport_manager_tests
@@ -141,6 +145,7 @@ from mcapp.storage.conversation_key_tests import run_conversation_key_tests
 from mcapp.storage.convkey_backfill_tests import run_convkey_backfill_tests
 from mcapp.storage.ingest_dedup_tests import run_ingest_dedup_tests
 from mcapp.storage.internet_feed_state_tests import run_internet_feed_state_tests
+from mcapp.storage.keyed_summary_tests import run_keyed_summary_tests
 from mcapp.storage.label_overrides_tests import run_label_overrides_tests
 from mcapp.storage.linkcheck_ingest_tests import run_linkcheck_ingest_tests
 from mcapp.storage.live_classification_tests import run_live_classification_tests
@@ -524,6 +529,15 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     ):
         w4[name] = await fn()
         print(f"{name}: {'PASS' if w4[name] else 'FAIL'}")
+    w5: dict[str, bool] = {
+        "keyed_summary": await run_keyed_summary_tests(),
+        "bootstrap_bloat": run_bootstrap_bloat_tests(),
+        "bootstrap_ssh_rootonly": run_bootstrap_ssh_rootonly_tests(),
+        "bootstrap_apt_conffile": run_bootstrap_apt_conffile_tests(),
+        "slot_meta_atomic": run_slot_meta_atomic_tests(),
+    }
+    for name, ok in w5.items():
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
 
     ble_protocol_ok = run_ble_protocol_tests()
     print(f"ble_protocol: {'PASS' if ble_protocol_ok else 'FAIL'}")
@@ -746,6 +760,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and page_cursor_ok
         and messages_page_frame_ok
         and all(w4.values())
+        and all(w5.values())
         and release_tag_cleanup_ok
         and blocklist_history_ok
         and ble_protocol_ok

@@ -64,6 +64,7 @@ from .constants import (
 )
 from .convkey_backfill import dump_row_params
 from .page_cursor import fetch_page
+from .summary_key_route import key_route
 from .suppression import (
     SuppressionPolicy,
     is_suppressed,
@@ -888,10 +889,7 @@ class QueryMixin(StorageBase):
         """
         window_cutoff_ms = now_ms() - LONG_RETENTION_DAYS * SECONDS_PER_DAY * 1000
         my_base = my_callsign.split("-", maxsplit=1)[0].upper()
-        key_clause = "" if key is None else " AND COALESCE(m.conversation_key, m.dst) = ?"
-        params: tuple[Any, ...] = (
-            (window_cutoff_ms, SPAM_GROUP) if key is None else (window_cutoff_ms, key, SPAM_GROUP)
-        )
+        key_clause, params = key_route(key, window_cutoff_ms, SPAM_GROUP)
         dedup_sql = _conv_dedup_subquery(key_clause)
 
         def _run() -> dict[str, dict[str, int]]:

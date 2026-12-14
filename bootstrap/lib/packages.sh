@@ -262,7 +262,7 @@ install_apt_deps() {
   hold_network_packages
 
   log_info "Upgrading installed packages..."
-  if ! run_apt_detached apt-get upgrade -y -qq; then
+  if ! run_apt_detached apt-get upgrade -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold; then
     unhold_network_packages
     remove_apt_swap
     return 1
@@ -301,7 +301,7 @@ install_apt_deps() {
   )
 
   # Install all packages
-  if ! run_apt_detached apt-get install -y -qq "${packages[@]}"; then
+  if ! run_apt_detached apt-get install -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${packages[@]}"; then
     remove_apt_swap
     return 1
   fi

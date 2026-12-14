@@ -179,17 +179,17 @@ class EventBus:
 
 def get_slot_meta(slot_id: int) -> dict:
     """Read metadata for a slot."""
-    meta_file = META_DIR / f"slot-{slot_id}.json"
-    if meta_file.exists():
-        return json.loads(meta_file.read_text())
+    with contextlib.suppress(OSError, TypeError, ValueError, RecursionError):  # broken = empty
+        return dict(json.loads((META_DIR / f"slot-{slot_id}.json").read_text()))
     return {"slot": slot_id, "version": None, "status": "empty", "deployed_at": None}
 
 
 def set_slot_meta(slot_id: int, meta: dict) -> None:
-    """Write metadata for a slot."""
+    """Write metadata for a slot (temp file + rename, D-11)."""
     META_DIR.mkdir(parents=True, exist_ok=True)
-    meta_file = META_DIR / f"slot-{slot_id}.json"
-    meta_file.write_text(json.dumps(meta, indent=2))
+    tmp = META_DIR / f"slot-{slot_id}.json.tmp"
+    tmp.write_text(json.dumps(meta, indent=2))
+    tmp.replace(META_DIR / f"slot-{slot_id}.json")
 
 
 def get_active_slot() -> int | None:
