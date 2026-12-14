@@ -1,5 +1,9 @@
 # Three-Repo Review — Fix Implementation Plan
 
+> **Status (2026-12-14): campaign closed.** Waves 0-6 and the end review (wave E1) are committed;
+> every high and medium finding is fixed. Open items: McApp `doc/backlog.md` B31. End review:
+> `2026-12-14_1200-campaign-end-review-verdict.md`.
+
 **Executes with:** `/orchestrate-waves` (advisor-gated, per `/fable-review` §4).
 **Source:** [`2026-12-13_2030-three-repo-review-verdict.md`](2026-12-13_2030-three-repo-review-verdict.md)
 (finding ids P-, D-, C-, W-, T- are defined there, each with its fix; a written regression test
@@ -10,16 +14,16 @@ webapp `/Users/martinwerner/WebDev/webapp`. Each repo is committed on its own.
 
 ## Wave status log
 
-| Wave | Content                                                  | Status  | Commits                                                          |
-| ---- | -------------------------------------------------------- | ------- | ---------------------------------------------------------------- |
-| 0    | Prep: decisions, snapshot, local launchers               | done    | MCProxy `5628a91`                                                |
-| 1    | Front door and on-air safety                             | done    | MCProxy `254cb9f`, mc-chat `12c73f2`, webapp `cd05cb1`           |
-| 2    | Data integrity; push contract v13 into all three repos   | done    | MCProxy `1b10f24`+`f8bb83b`, mc-chat `fb8b7da`, webapp `7b64278` |
-| 3    | Push validation in MCProxy; history paging cursor        | done    | MCProxy `e1721bf`, mc-chat `515464d`, webapp `44096da`           |
-| 4    | Efficiency, input bounds, migration 49                   | done    | MCProxy `d2020b4`, mc-chat `a5078b3`, webapp `9f0ca84`           |
-| 5    | Unread index routing, installer coexistence, host switch | done    | MCProxy `75ee326`, mc-chat `9cfcbfc`, webapp `dc717a7`           |
-| 6    | Test-suite hardening                                     | done    | MCProxy `82b2099`, mc-chat `923937b`, webapp `684ac2b`           |
-| End  | Lens review of the whole diff, sweep gate, archiving     | pending |                                                                  |
+| Wave | Content                                                  | Status | Commits                                                          |
+| ---- | -------------------------------------------------------- | ------ | ---------------------------------------------------------------- |
+| 0    | Prep: decisions, snapshot, local launchers               | done   | MCProxy `5628a91`                                                |
+| 1    | Front door and on-air safety                             | done   | MCProxy `254cb9f`, mc-chat `12c73f2`, webapp `cd05cb1`           |
+| 2    | Data integrity; push contract v13 into all three repos   | done   | MCProxy `1b10f24`+`f8bb83b`, mc-chat `fb8b7da`, webapp `7b64278` |
+| 3    | Push validation in MCProxy; history paging cursor        | done   | MCProxy `e1721bf`, mc-chat `515464d`, webapp `44096da`           |
+| 4    | Efficiency, input bounds, migration 49                   | done   | MCProxy `d2020b4`, mc-chat `a5078b3`, webapp `9f0ca84`           |
+| 5    | Unread index routing, installer coexistence, host switch | done   | MCProxy `75ee326`, mc-chat `9cfcbfc`, webapp `dc717a7`           |
+| 6    | Test-suite hardening                                     | done   | MCProxy `82b2099`, mc-chat `923937b`, webapp `684ac2b`           |
+| End  | Lens review of the whole diff, sweep gate, archiving     | done   | MCProxy `22cbfca`, mc-chat `b1cafa4`, webapp `be96b5a`           |
 
 After wave 3 the high finding and the three browser-reachable medium findings are closed. After
 wave 5 every medium product finding is closed. Wave 6 can run later without risk to the others.

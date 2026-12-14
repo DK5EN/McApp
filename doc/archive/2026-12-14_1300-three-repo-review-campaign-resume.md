@@ -2,20 +2,26 @@
 
 Read this first after a compaction or in a new session. Keep it to one screen.
 
-- **Verdict:** `doc/plans/2026-12-13_2030-three-repo-review-verdict.md` (96 findings, ids P-, D-, C-, W-, T-).
-- **Plan:** `doc/plans/2026-12-13_2100-three-repo-review-impl-plan.md` (waves, file ownership, gates).
+- **Verdict:** `doc/archive/2026-12-13_2030-three-repo-review-verdict.md` (96 findings, ids P-, D-, C-, W-, T-).
+- **Plan:** `doc/archive/2026-12-13_2100-three-repo-review-impl-plan.md` (waves, file ownership, gates).
 - **Skills:** `/orchestrate-waves` for dispatch, `/fable-review` §4 for the advisor gate.
 
 ## State
 
-- **Campaign status:** approved 2026-12-13; all prompting commands of plan section 8 pre-approved,
-  including the one-time contract `git subtree pull` at the wave 2 gate. Run all waves through,
-  report once at the end.
-- **Next step:** campaign end (plan section 6, "Campaign end"): lens review of the whole diff,
-  sweep gate, prettier, backlogs, CLAUDE.md rules, archiving. Waves 0 to 6 done.
-- **Reviewed commits:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`, all `development`.
-- **Documents:** the health-log section §75, the verdict, the plan and this file are committed on
-  `development` (2026-12-13). No source file was changed by the review.
+- **Campaign status: CLOSED 2026-12-14.** Waves 0-6 and the end review are committed on
+  `development` in all three repos, not pushed. End-review fix wave E1: MCProxy `22cbfca`, mc-chat
+  `b1cafa4`, webapp `be96b5a`. Sweep gate: MCProxy `GATE: PASS` (incl. webapp gate), mc-chat 3436
+  passed + mypy clean.
+- **Open items:** McApp `doc/backlog.md` B31 (mc-chat REV-01, webapp B8 point at it). Four need
+  an operator decision: push contract v14 (needs a `git subtree pull`), push cap policy, read
+  protection against DNS rebinding, body limit.
+- **Next steps (operator-started):** push the three repos; `/dev-release` and the deploy to
+  `mcapp.local`; then `/ai-ops` checks `/api/read_cursor` stalls, the yearly telemetry call and
+  the startup loop lag against health log §75; the operator checks sending from the webapp under
+  each name the box is reached by (Q2) and the iPhone update banner.
+- **Documents:** all in `doc/archive/`: verdict `2026-12-13_2030-three-repo-review-verdict.md`,
+  plan `2026-12-13_2100-three-repo-review-impl-plan.md`, end review
+  `2026-12-14_1200-campaign-end-review-verdict.md`, this file.
 
 ## Decisions taken (operator, 2026-12-13)
 
@@ -38,6 +44,14 @@ Filled per wave: `git rev-parse HEAD` and `git status --short` of all three repo
 - Wave 4 start: MCProxy `e1721bf` (+ docs commit), mc-chat `515464d`, webapp `44096da`; all clean.
 - Wave 5 start: MCProxy `d2020b4` (+ docs commit), mc-chat `a5078b3`, webapp `9f0ca84`; all clean.
 - Wave 6 start: MCProxy `75ee326` (+ docs commit), mc-chat `9cfcbfc`, webapp `dc717a7`; all clean.
+- Campaign end start (2026-12-14): MCProxy `eb6b82e`, mc-chat `923937b`, webapp `684ac2b`; all
+  clean. Lens review: 7 finders write to `/tmp/campaign/endreview/*.md` (correctness x4 per repo
+  area, live security, test audit + reversal, parity + concurrency); Opus verification follows.
+- End review done: verdict `doc/archive/2026-12-14_1200-campaign-end-review-verdict.md` (E-01..E-18
+  fixed in wave E1, rest deferred). Wave E1 dispatched: E1A MCProxy push/cursor/paging, E1D MCProxy
+  origin guard + suite-registration check, E1E MCProxy deploy/runner/ssl-tunnel, E1B mc-chat, E1C
+  webapp positions + statusPatch, E1F webapp host switch + outbox. Gate: register new suites in
+  `run_startup_tests.py`, advisor, sweep gate, then the rest of plan "Campaign end".
 
 ## Wave results
 

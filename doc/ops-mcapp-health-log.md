@@ -3840,7 +3840,7 @@ is what `current` points to. The runner unit stays `activating` for its grace pe
 ## 75. 2026-12-13 20:07 CET — soak sweep of production v2.1.33 (4 h after the deploy)
 
 **Verdict: green, zero findings.** Run as the live half of the three-repo review of 2026-12-13
-(`doc/plans/2026-12-13_2030-three-repo-review-verdict.md`). Closes the "soak of hours" gap of §73/§74 and the §74
+(`doc/archive/2026-12-13_2030-three-repo-review-verdict.md`). Closes the "soak of hours" gap of §73/§74 and the §74
 watch on `udp_target_kind`.
 
 | Anchor      | Value                                                                                 |

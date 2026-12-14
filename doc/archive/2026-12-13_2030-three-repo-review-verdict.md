@@ -1,5 +1,9 @@
 # Three-Repo Review (MCProxy, mc-chat, webapp) — Fable Verdict
 
+> **Status (2026-12-14): campaign closed.** Waves 0-6 and the end review (wave E1) are committed;
+> every high and medium finding is fixed. Open items: McApp `doc/backlog.md` B31. End review:
+> `2026-12-14_1200-campaign-end-review-verdict.md`.
+
 **Date:** 2026-12-13. **Reviewed state:** MCProxy `b90d324`, mc-chat `ac87aa0`, webapp `a3b20b2`
 (all on `development`). **Status:** review only, no source file was changed. Fix plan:
 [`2026-12-13_2100-three-repo-review-impl-plan.md`](2026-12-13_2100-three-repo-review-impl-plan.md).
