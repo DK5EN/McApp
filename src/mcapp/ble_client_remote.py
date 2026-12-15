@@ -29,7 +29,7 @@ from .ble_client import (
 )
 from .ble_client_applink import ApplinkClientMixin
 from .ble_client_retry import InflightCounter, retry_allowed
-from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin
+from .ble_client_status import STATUS_RECONNECTING, BLEStatusMixin, scan_refusal_msg
 from .ble_protocol import ROUTINE_JSON_TYPS, decode_binary_message, dispatcher, is_empty_text_body
 from .ble_undecodable import _drop_notification
 from .secret_redact import redact_command_text, redact_register
@@ -248,12 +248,7 @@ class BLEClientRemote(ApplinkClientMixin, BLEStatusMixin, BLEClientBase):
                         error_msg = detail.get("message", str(detail))
                         reason = detail.get("reason", "")
                         if reason == STATUS_RECONNECTING:
-                            attempt_no = detail.get("attempt", "?")
-                            max_a = detail.get("max_attempts", "?")
-                            dev = detail.get("device_name", "")
-                            error_msg = (
-                                f"Cannot scan: reconnecting to {dev} (attempt {attempt_no}/{max_a})"
-                            )
+                            error_msg = scan_refusal_msg(detail)
                     else:
                         # A plain-string detail is a machine code (`applink_active`).
                         reason = error_msg = str(detail)

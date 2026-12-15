@@ -21,6 +21,7 @@ from typing import Annotated, Any
 
 from sse_starlette.sse import EventSourceResponse
 
+from . import reconnect_policy as rp
 from .applink_routes import CredentialStore, build_applink_router
 from .ble_models import (
     _BLE_PIN_MAX,
@@ -61,6 +62,7 @@ from .ble_types import (
 )
 from .config_routes import build_config_router, build_node_router
 from .post_connect import query_and_sync_clock
+from .reconnect_policy import _AUTO_RECONNECT_PROFILE, _STARTUP_CONNECT_PROFILE, _RetryProfile
 from .register_json import _json_frame_looks_truncated, _repair_truncated_json_object, _typ_hint
 from .register_types import REGISTER_TYPES
 from .transport_manager import (
@@ -77,7 +79,7 @@ from .weblite import CORSMiddleware, Depends, FastAPI, Header, HTTPException, Qu
 
 NOTIFICATION_QUEUE_SIZE = 1000
 ACTIVITY_LOG_SIZE = 50
-RECONNECT_DELAYS_S = (5, 10, 20, 60)
+RECONNECT_DELAYS_S = rp.FAST_DELAYS_S
 SSE_PING_INTERVAL_S = 30.0  # ⚠ client (ble_client_remote.py SSE_READ_TIMEOUT_S) must exceed this
 POST_CONNECT_SETTLE_S = 1.0
 # Observed live on mcapp.local, 2026-08-21: after a deploy, the node's
@@ -229,6 +231,8 @@ class ServiceState:
     reconnecting: bool = False
     reconnect_attempt: int = 0
     reconnect_max_attempts: int = 0
+    reconnect_phase: str | None = None  # fast | slow | network_wait while reconnecting
+    last_failure_code: str | None = None  # DisconnectInfo.code of the attempt that just failed
 
     # pin_required probe (Wave B): a `time.monotonic()` deadline set by
     # /api/ble/ensure_connected right before send_hello(). Consulted (and
@@ -601,9 +605,20 @@ def _load_ble_state() -> str | None:
 # --- Connect + initialize helper ---
 
 
+async def _preempt_background_connect() -> None:
+    """Cancel a reconnect/startup retry loop that is not the caller itself (INC-148).
+
+    /api/ble/connect reaches this through `_connect_and_initialize` (its own source is
+    pinned byte for byte); a retry loop (rp.IN_RETRY_LOOP) is left alone.
+    """
+    if rp.should_preempt(state.reconnect_task, state.auto_connect_task):
+        await _cancel_background_connect_tasks()
+
+
 async def _connect_and_initialize(mac: str) -> bool:
     """Connect to device and run post-connect initialization. Returns True on success."""
     _note_register_cache_target(mac)
+    await _preempt_background_connect()  # an operator's connect cancels a running retry loop
     adapter = _adapter()
 
     # Clean up a stale bus before reconnect -- but only when nothing else is
@@ -752,6 +767,7 @@ def _stop_after_failed_attempt(adapter: BleBackend, target: StopTarget | None = 
     persists them, so the state file stays coherent. A `retry_after_s` raises the next floor.
     """
     info = pop_last_disconnect(adapter)
+    state.last_failure_code = info.code if info is not None else None
     if info is None:
         return False
     if info.stop and info.code != "user":
@@ -800,65 +816,18 @@ def _on_adapter_disconnect(info: DisconnectInfo = DISCONNECT_LOST) -> None:
 
     logger.warning("Unexpected disconnect detected, scheduling auto-reconnect")
     # Schedule reconnect (can't await from sync callback)
-    if state.reconnect_task is None or state.reconnect_task.done():
+    if rp.may_spawn_reconnect(state.reconnect_task, state.auto_connect_task):
         state.reconnect_task = asyncio.create_task(_auto_reconnect())
 
 
-@dataclass(frozen=True)
-class _RetryProfile:
-    """Per-caller behavior/wording for `_retry_connect` (BLE-02).
-
-    Only `sleep_before_attempt`/`connect_timeout` change control flow; the
-    rest vary the exact wording/level of the log lines and activity-log
-    entries. Those are wire-facing — the webapp's BLE activity log
-    (`BtActivityLog.vue`) renders `action` as text and color-codes rows by
-    `level` — so they're preserved verbatim per caller rather than unified;
-    do not change them without a coordinated webapp change.
-    """
-
-    label: str
-    sleep_before_attempt: bool
-    connect_timeout: float | None
-    attempt_action: str
-    attempt_log_level: str
-    failed_action: str
-    success_action: str
-    success_detail: str
-    log_cancel_activity: bool
-    log_cancel_info: bool
-    exhausted_detail: str
-    exhausted_log_count: bool
-
-
-_AUTO_RECONNECT_PROFILE = _RetryProfile(
-    label="Auto-reconnect",
-    sleep_before_attempt=True,
-    connect_timeout=None,
-    attempt_action="reconnect_attempt",
-    attempt_log_level="warn",
-    failed_action="reconnect_failed",
-    success_action="reconnect_success",
-    success_detail="Reconnected to",
-    log_cancel_activity=True,
-    log_cancel_info=True,
-    exhausted_detail=" attempts",
-    exhausted_log_count=True,
-)
-
-_STARTUP_CONNECT_PROFILE = _RetryProfile(
-    label="Startup auto-connect",
-    sleep_before_attempt=False,
-    connect_timeout=30.0,
-    attempt_action="startup_connect_attempt",
-    attempt_log_level="info",
-    failed_action="connect_failed",
-    success_action="connect_success",
-    success_detail="Connected to",
-    log_cancel_activity=False,
-    log_cancel_info=True,
-    exhausted_detail=" startup attempts",
-    exhausted_log_count=False,
-)
+def _end_retry(cancel_activity: bool = False) -> bool:
+    """Common exit of `_retry_connect` when nothing got connected: clear the tracking."""
+    state.reconnecting = False
+    state.reconnect_attempt = 0
+    state.reconnect_phase = None
+    if cancel_activity:
+        _log_activity("reconnect_cancelled", "Cancelled by user", "info")
+    return False
 
 
 async def _retry_connect(  # noqa: PLR0911, PLR0912, PLR0915 - consolidates two near-duplicate loops (BLE-02)
@@ -866,6 +835,7 @@ async def _retry_connect(  # noqa: PLR0911, PLR0912, PLR0915 - consolidates two 
     name: str,
     profile: _RetryProfile,
     delays: tuple[int, ...] = RECONNECT_DELAYS_S,
+    slow_delays: tuple[int, ...] | None = None,
 ) -> bool:
     """Shared retry-with-backoff loop for BLE-02's two near-duplicate callers:
     `_auto_reconnect` (reacts to an unexpected disconnect — backs off *before*
@@ -873,134 +843,158 @@ async def _retry_connect(  # noqa: PLR0911, PLR0912, PLR0915 - consolidates two 
     immediately after the initial hardware-settle wait, backs off *between*
     attempts on failure, wraps each attempt in a 30s timeout). See `profile`
     (`_AUTO_RECONNECT_PROFILE`/`_STARTUP_CONNECT_PROFILE`) for what varies.
+
+    `delays` is the fast phase. With `slow_delays` the loop does not end after it: it
+    continues on that schedule (last value repeating) until a connect succeeds or a stop
+    ends it (INC-148), and a failure that is this host's own network being down holds the
+    phase in `network_wait` (probe every rp.NETWORK_WAIT_S, no attempt spent). `slow_delays`
+    defaults to rp.SLOW_DELAYS_S for the production `delays`; a caller passing its own ladder
+    (tests) gets none unless it asks, and the loop gives up after `delays` (`reconnect_exhausted`).
     """
     label = profile.label
+    sched = rp.ReconnectSchedule(delays, slow_delays)
     state.reconnecting = True
-    state.reconnect_max_attempts = len(delays)
-
-    for attempt, delay in enumerate(delays, 1):
-        if state.user_disconnected:
-            if profile.log_cancel_info:
-                logger.info("%s cancelled (user disconnected)", label)
-            state.reconnecting = False
-            state.reconnect_attempt = 0
-            if profile.log_cancel_activity:
-                _log_activity("reconnect_cancelled", "Cancelled by user", "info")
-            return False
-        if not profile.sleep_before_attempt and _adapter().is_connected:
-            logger.info("Already connected, stopping %s", label.lower())
-            state.reconnecting = False
-            state.reconnect_attempt = 0
-            return False
-
-        state.reconnect_attempt = attempt
-        pop_last_disconnect(_adapter())  # a stale reason must not be read as this attempt's
-        if profile.sleep_before_attempt:
-            wait = max(delay, state.retry_floor_s)  # a backend's retry_after_s is a floor
-            state.retry_floor_s = 0.0
-            _push_status_event(
-                STATUS_RECONNECTING,
-                attempt=attempt,
-                max_attempts=len(delays),
-                next_retry_in=wait,
-                device_name=name,
-                device_address=mac,
-            )
-            _log_activity(
-                profile.attempt_action,
-                f"Attempt {attempt}/{len(delays)} to {name} (waiting {wait}s)",
-                profile.attempt_log_level,
-            )
-            logger.info("%s attempt %d/%d in %ds to %s", label, attempt, len(delays), wait, mac)
-            await asyncio.sleep(wait)
-
+    attempt = 0
+    delay = 0
+    net_wait = False
+    in_loop = rp.IN_RETRY_LOOP.set(True)
+    try:
+        while True:
+            if net_wait:
+                phase, delay = rp.PHASE_NETWORK_WAIT, rp.NETWORK_WAIT_S
+            else:
+                step = sched.next()
+                if step is None:
+                    break
+                phase, delay = step
+                attempt += 1
+                if sched.entered_slow():
+                    logger.warning(rp.SLOW_NOTICE, label, min(sched.slow), max(sched.slow), mac)
             if state.user_disconnected:
-                state.reconnecting = False
-                state.reconnect_attempt = 0
-                if profile.log_cancel_activity:
-                    _log_activity("reconnect_cancelled", "Cancelled by user", "info")
-                return False
-            if _adapter().is_connected:
-                logger.info("Already reconnected, stopping %s", label.lower())
-                state.reconnecting = False
-                state.reconnect_attempt = 0
-                return False
-        else:
-            _push_status_event(
-                STATUS_RECONNECTING,
-                attempt=attempt,
-                max_attempts=len(delays),
-                next_retry_in=delay,
-                device_name=name,
-                device_address=mac,
-            )
-            logger.info("%s attempt %d/%d to %s", label, attempt, len(delays), mac)
-            _log_activity(
-                profile.attempt_action,
-                f"Attempt {attempt}/{len(delays)} to {name}",
-                profile.attempt_log_level,
-            )
+                if profile.log_cancel_info:
+                    logger.info("%s cancelled (user disconnected)", label)
+                return _end_retry(profile.log_cancel_activity)
+            if not profile.sleep_before_attempt and _adapter().is_connected:
+                logger.info("Already connected, stopping %s", label.lower())
+                return _end_retry()
 
-        if state.stop_reason not in (None, "no_password"):
-            state.reconnecting = False  # a stop recorded by another path ends this loop too
-            state.reconnect_attempt = 0
-            return False
-        try:
-            coro = _connect_and_initialize(mac)
-            success = (
-                await asyncio.wait_for(coro, timeout=profile.connect_timeout)
-                if profile.connect_timeout is not None
-                else await coro
-            )
-            if success:
-                logger.info("%s successful to %s", label, mac)
-                state.reconnecting = False
-                state.reconnect_attempt = 0
-                # Persist the name the adapter just resolved from BlueZ. Without
-                # this, `_save_ble_state` only ever ran from the /api/ble/connect
-                # route, so a device paired before the name-resolution fix (or
-                # connected by any path other than an explicit API call) kept
-                # `"device_name": null` in ble_state.json forever — every restart
-                # auto-reconnects, reloads the null, and logs "(None)" while
-                # /api/ble/status reports the real name. Observed live on
-                # mcapp.local after the 2026-07-31 deploy.
-                resolved = _resolved_device_name() or state.last_connected_name
-                if resolved and resolved != state.last_connected_name:
-                    state.last_connected_name = resolved
-                if resolved:
-                    _save_ble_state(mac, resolved)
-                _push_status_event(
-                    STATUS_CONNECTED,
-                    device_address=mac,
-                    device_name=state.last_connected_name or name,
+            state.reconnect_phase = phase
+            state.reconnect_attempt = attempt
+            state.reconnect_max_attempts = len(delays) if phase == rp.PHASE_FAST else 0
+            of = f"{attempt}/{len(delays)}" if phase == rp.PHASE_FAST else str(attempt)
+            pop_last_disconnect(_adapter())  # a stale reason must not be read as this attempt's
+            wait = max(delay, state.retry_floor_s)  # a backend's retry_after_s is a floor
+            event = {
+                "attempt": attempt,
+                "max_attempts": state.reconnect_max_attempts,
+                "phase": phase,
+                "device_name": name,
+                "device_address": mac,
+            }
+            if profile.sleep_before_attempt:
+                state.retry_floor_s = 0.0
+                _push_status_event(STATUS_RECONNECTING, next_retry_in=wait, **event)
+                if net_wait:
+                    logger.debug("%s: network_wait probe in %ds (%s)", label, wait, mac)
+                else:
+                    _log_activity(
+                        profile.attempt_action,
+                        f"Attempt {of} to {name} (waiting {wait}s)",
+                        profile.attempt_log_level,
+                    )
+                    logger.info("%s attempt %s in %ds to %s", label, of, wait, mac)
+                await asyncio.sleep(wait)
+
+                if state.user_disconnected:
+                    return _end_retry(profile.log_cancel_activity)
+                if _adapter().is_connected:
+                    logger.info("Already reconnected, stopping %s", label.lower())
+                    return _end_retry()
+            else:
+                _push_status_event(STATUS_RECONNECTING, next_retry_in=delay, **event)
+                if net_wait:
+                    logger.debug("%s: network_wait probe (%s)", label, mac)
+                else:
+                    logger.info("%s attempt %s to %s", label, of, mac)
+                    _log_activity(
+                        profile.attempt_action, f"Attempt {of} to {name}", profile.attempt_log_level
+                    )
+
+            if state.stop_reason not in (None, "no_password"):
+                return _end_retry()  # a stop recorded by another path ends this loop too
+            local_net_down = False
+            try:
+                coro = _connect_and_initialize(mac)
+                success = (
+                    await asyncio.wait_for(coro, timeout=profile.connect_timeout)
+                    if profile.connect_timeout is not None
+                    else await coro
                 )
-                _log_activity(profile.success_action, f"{profile.success_detail} {name}", "info")
-                return True
-            logger.warning("%s attempt %d failed", label, attempt)
-            _log_activity(
-                profile.failed_action,
-                f"Attempt {attempt}/{len(delays)} failed",
-                "error",
+                if success and not _adapter().is_connected:  # lost again during post-init
+                    logger.warning("%s attempt %s: link dropped during setup", label, of)
+                    success = False
+                if success:
+                    logger.info("%s successful to %s", label, mac)
+                    state.reconnecting = False
+                    state.reconnect_attempt = 0
+                    state.reconnect_phase = None
+                    # Persist the name the adapter just resolved from BlueZ. Without
+                    # this, `_save_ble_state` only ever ran from the /api/ble/connect
+                    # route, so a device paired before the name-resolution fix (or
+                    # connected by any path other than an explicit API call) kept
+                    # `"device_name": null` in ble_state.json forever — every restart
+                    # auto-reconnects, reloads the null, and logs "(None)" while
+                    # /api/ble/status reports the real name. Observed live on
+                    # mcapp.local after the 2026-07-31 deploy.
+                    resolved = _resolved_device_name() or state.last_connected_name
+                    if resolved and resolved != state.last_connected_name:
+                        state.last_connected_name = resolved
+                    if resolved:
+                        _save_ble_state(mac, resolved)
+                    _push_status_event(
+                        STATUS_CONNECTED,
+                        device_address=mac,
+                        device_name=state.last_connected_name or name,
+                    )
+                    _log_activity(
+                        profile.success_action, f"{profile.success_detail} {name}", "info"
+                    )
+                    return True
+                (logger.debug if net_wait else logger.warning)("%s attempt %s failed", label, of)
+                if not net_wait:  # a network_wait probe failing every 10 s is expected
+                    _log_activity(profile.failed_action, f"Attempt {of} failed", "error")
+            except Exception as e:
+                local_net_down = rp.is_local_network_error(e)
+                (logger.debug if net_wait else logger.warning)(
+                    "%s attempt %s error: %s", label, of, e
+                )
+                if not net_wait:
+                    _log_activity(profile.failed_action, f"Attempt {of} error: {e}", "error")
+
+            if _stop_after_failed_attempt(_adapter()):
+                return _end_retry()  # the node said stop (wrong password, taken over...)
+            local_net_down = sched.unbounded and (
+                local_net_down or state.last_failure_code == rp.NET_UNREACHABLE_CODE
             )
-        except Exception as e:
-            logger.warning("%s attempt %d error: %s", label, attempt, e)
-            _log_activity(
-                profile.failed_action,
-                f"Attempt {attempt}/{len(delays)} error: {e}",
-                "error",
-            )
+            if local_net_down and not net_wait:
+                logger.info(
+                    "%s: local network down, probing every %ds (%s)", label, rp.NETWORK_WAIT_S, mac
+                )
+            elif net_wait and not local_net_down:
+                logger.info("%s: network is back, resuming the schedule (%s)", label, mac)
+            net_wait = local_net_down
 
-        if _stop_after_failed_attempt(_adapter()):
-            return False  # the node said stop (wrong password, taken over...): no more attempts
+            if not profile.sleep_before_attempt and (net_wait or sched.has_next()):
+                wait = max(rp.NETWORK_WAIT_S if net_wait else delay, state.retry_floor_s)
+                state.retry_floor_s = 0.0
+                (logger.debug if net_wait else logger.info)("Retrying in %ds...", wait)
+                await asyncio.sleep(wait)
+    finally:
+        rp.IN_RETRY_LOOP.reset(in_loop)
+        if net_wait:
+            logger.info("%s: leaving network_wait (%s)", label, mac)
 
-        if not profile.sleep_before_attempt and attempt < len(delays):
-            wait = max(delay, state.retry_floor_s)
-            state.retry_floor_s = 0.0
-            logger.info("Retrying in %ds...", wait)
-            await asyncio.sleep(wait)
-
-    state.reconnecting = False
-    state.reconnect_attempt = 0
+    _end_retry()
     _push_status_event(
         STATUS_RECONNECT_EXHAUSTED,
         attempts=len(delays),
@@ -1209,6 +1203,7 @@ async def get_status(_: bool = Depends(verify_api_key)) -> StatusResponse:
         reconnecting=state.reconnecting,
         reconnect_attempt=state.reconnect_attempt if state.reconnecting else None,
         reconnect_max_attempts=state.reconnect_max_attempts if state.reconnecting else None,
+        reconnect_phase=state.reconnect_phase if state.reconnecting else None,
         **_status_extras(),
     )
 
@@ -1220,7 +1215,9 @@ async def scan_devices(
     _: bool = Depends(verify_api_key),
 ) -> ScanResponse:
     """Scan for BLE devices"""
-    adapter = state.ble_adapter = await scan_adapter_or_409(state, _adapter(), _push_status_event)
+    adapter = state.ble_adapter = await scan_adapter_or_409(
+        state, _adapter(), _push_status_event, _cancel_background_connect_tasks
+    )
     if adapter.is_busy:
         detail: dict[str, str | int | None] = {
             "message": "Cannot scan: auto-reconnect in progress"

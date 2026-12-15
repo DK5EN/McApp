@@ -74,6 +74,7 @@ class StatusResponse(BaseModel):
     reconnecting: bool = False
     reconnect_attempt: int | None = None
     reconnect_max_attempts: int | None = None
+    reconnect_phase: str | None = None
     transport: str = "ble"
     peer: str | None = None
     stop_reason: str | None = None

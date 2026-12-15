@@ -47,6 +47,7 @@ from .ble_types import (
     DisconnectInfo,
     EnsureConnectedResult,
 )
+from .reconnect_policy import NET_UNREACHABLE_CODE, is_local_network_error
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +216,10 @@ class ApplinkAdapter(BleSessionBase):
         )
 
     def _fail(self, info: DisconnectInfo, text: str) -> EnsureConnectedResult:
-        logger.warning("App Link connect failed: %s (%s)", info.code, text)
+        quiet = info.code == NET_UNREACHABLE_CODE  # retried every 10 s while our network is down
+        (logger.debug if quiet else logger.warning)(
+            "App Link connect failed: %s (%s)", info.code, text
+        )
         self.last_disconnect = info
         self.challenge = None
         self.login = None
@@ -258,7 +262,14 @@ class ApplinkAdapter(BleSessionBase):
         except NegotiationError as e:
             raise _LoginError(DisconnectInfo("protocol", stop=True), "handshake rejected") from e
         except (InvalidHandshake, OSError, TimeoutError) as e:  # e.g. accepted, then closed
-            raise _LoginError(DISCONNECT_LOST, f"{type(e).__name__}: {e}") from e
+            # This host has no route out (ENETUNREACH/ENETDOWN): not the node's fault, so the
+            # reconnect loop waits for the network instead of spending attempts.
+            info = (
+                DisconnectInfo(NET_UNREACHABLE_CODE, stop=False, detail="no route out")
+                if is_local_network_error(e)
+                else DISCONNECT_LOST
+            )
+            raise _LoginError(info, f"{type(e).__name__}: {e}") from e
         if ws.subprotocol != SUBPROTOCOL:  # websockets accepts a server that selects none
             await self._close_quietly(ws, 1002)
             raise _LoginError(DisconnectInfo("protocol", stop=True), "no App Link subprotocol")

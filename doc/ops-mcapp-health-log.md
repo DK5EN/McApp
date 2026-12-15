@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §76, 2026-12-14 11:17 CET, pre-release sweep of v2.1.34-dev.1 before the v2.2.0 promotion (19 min soak), green, zero findings, watch points W32 and W33.
+**Newest run:** §78, 2026-12-15 09:35 CET, pre-release sweep of production v2.2.0 before the v2.2.1 promotion (INC-148 reconnect fix, promoted without a dev soak by operator decision), green, zero findings, watch point W35.
 
 ## Verifiziert 2026-11-10
 
@@ -3934,3 +3934,72 @@ Watch points:
   `get_telemetry_chart_data_bucketed`.
 - **W33 — `/api/send` 2.2 s with a 687 ms `loop_lag` (11:15:40).** One operator send; the stack points at the
   main loop with no single blocker named. Watch whether sends keep producing critical rows at soak length.
+
+## 77. 2026-12-14 11:30 CET — post-release sweep of production v2.2.0 (1 min after the deploy)
+
+**Verdict: green, zero findings, one new watch point.** Deployed through the update runner's API (the Update page's
+own call, `POST /api/update/start` with `dev: false`) because the browser extension was not connected.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.0", "slot": 0, "converge": "ok", "duration_s": 119}` |
+| Running  | `webapp/version.html` v2.2.0, slot-0 (= `current`), `mcapp` up since 11:29:11 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp caddy lighttpd mcapp-ble` active                                      |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot (production shape)                                             |
+
+Measured values: 18 787 messages, 151 stations; last hour 13 `msg`, 79 `pos`, 188 signal rows; `{CET}` 635 s ago,
+heartbeat 25 s; `udp_target_kind` `config`, no untrusted sources; DB 87.4 MB + 0.7 MB WAL; disk 12 %, MemAvailable
+201 MB, swap 41 MB used, load 1.94 one minute after the start, 47.8 °C; `vapid.json` 0600.
+
+Stall rows since the start: the startup pair (`loop_lag` 1 334 ms at 11:29:30 in the `anyio` import, 360 ms), and
+`GET /api/classifier/templates` from the operator's browser at 4 444 ms (11:29:41) and 1 729 ms (11:30:02), both
+answering an empty list (2 bytes). Settled, the same call takes 0.023-0.025 s and returns 42 KB.
+
+Absent signals: zero journal warnings since the start, no restarts, no unclassified messages, no `{CET}` rows.
+
+The runner unit stayed `activating` after its Finished line, its grace period as designed (§73).
+
+Watch points:
+
+- **W34 — `/api/classifier/templates` in the first minute after a start** waits up to 4.4 s and answers an empty
+  list, so the webapp may show no templates until it asks again. Check whether the route answers before the
+  classifier has loaded its templates at startup.
+- W32 (yearly telemetry cold time) and W33 (`/api/send` critical row) stay open from §76.
+
+## 78. 2026-12-15 09:35 CET — pre-release sweep before the v2.2.1 promotion (no dev soak)
+
+**Verdict: green, zero findings, one new watch point.** Baseline for v2.2.1, which carries the INC-148 fix
+(reconnect no longer gives up after the 4-step fast ladder; MCProxy a88f0cd, webapp 8c7ae39). The operator
+decided to promote it without a `-dev.N` soak on this box (2026-12-15), so this sweep is of the code that is
+replaced, and §79 is the first reading of the fix on real hardware.
+
+| Anchor      | Value                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Running     | `webapp/version.html` v2.2.0, slot-0, `mcapp` up since 2026-12-14 11:29:11 CET (22 h)              |
+| Restarts    | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                  |
+| Versions    | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10 = `REQUIRED_SYSTEM_EPOCH`, classifier 11 |
+| Slots       | slot-0 v2.2.0 (current), slot-1 v2.1.34-dev.1, slot-2 v2.1.33                                      |
+| Rate window | last hour                                                                                          |
+
+Measured values:
+
+- **DB:** 19 148 messages (newest 09:34), 151 stations, 88 MB + 4.2 MB WAL; 0 unclassified in the last hour.
+- **Flow, last hour:** 17 `msg`, 60 `pos`, 186 signal rows; last `{CET}` beacon 224 s ago, heartbeat 8 s.
+- **UDP provenance:** `udp_target_kind` `identified`, `udp_multiple_sources` false, untrusted IPs empty,
+  suppressed target changes 0.
+- **Node link:** BLE to DK5EN-98 (`AC:A7:04:06:B8:79`) since 08:33:34, after the operator switched away from App
+  Link at 08:33:04 (INC-148: the App Link reconnect had given up at 05:37:21 during the AP reboot).
+- **Host:** disk 12 % of 59 G, MemAvailable 199 MB of 462, swap 56 MB used of 462, load 0.19, 40.2 °C.
+- **Secrets:** `vapid.json` 0600, `config.json` 0640.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` in the last 24 h, no restarts,
+no unclassified messages, no untrusted UDP sources.
+
+Watch points:
+
+- **W35 — INC-148 reconnect on real hardware.** v2.2.1 reaches production with only the local fake-node check
+  (reconnect 75 s after the node returned, no attempts after a user disconnect). Confirm on the box: after the
+  next Tuesday AP reboot (or a node restart, only with the operator's go) the journal shows
+  `fast attempts used up` at most once per outage and a reconnect without manual action; `NRestarts` stays 0.
+- W32, W33 and W34 stay open from §76/§77 (not re-measured in this sweep).
