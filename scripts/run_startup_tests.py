@@ -31,6 +31,7 @@ from applink_proto_tests import run_applink_proto_tests
 from applink_routes_tests import run_applink_routes_tests
 from ble_bleak_tests import run_ble_bleak_tests
 from ble_mcapp_wave_b_tests import run_ble_mcapp_wave_b_tests
+from ble_reconnect_recovery_tests import run_ble_reconnect_recovery_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
 from bootstrap_apt_conffile_tests import run_bootstrap_apt_conffile_tests
@@ -240,6 +241,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     ble_service_ok = await run_ble_service_tests()
     print(f"ble_service: {'PASS' if ble_service_ok else 'FAIL'}")
+
+    ble_reconnect_recovery_ok = await run_ble_reconnect_recovery_tests()
+    print(f"ble_reconnect_recovery: {'PASS' if ble_reconnect_recovery_ok else 'FAIL'}")
 
     ble_mcapp_wave_b_ok = await run_ble_mcapp_wave_b_tests()
     print(f"ble_mcapp_wave_b: {'PASS' if ble_mcapp_wave_b_ok else 'FAIL'}")
@@ -676,6 +680,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and aprs_symbol_ok
         and identity_ok
         and ble_service_ok
+        and ble_reconnect_recovery_ok
         and ble_mcapp_wave_b_ok
         and ble_bleak_ok
         and applink_proto_ok

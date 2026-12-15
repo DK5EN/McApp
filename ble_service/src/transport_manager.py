@@ -14,7 +14,7 @@ import asyncio
 import functools
 import ipaddress
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
 from .applink_proto import is_allowed_host
@@ -242,7 +242,10 @@ class TransportManager:
 
 
 async def scan_adapter_or_409(
-    app_state: Any, adapter: BleBackend, push_status: Callable[..., None]
+    app_state: Any,
+    adapter: BleBackend,
+    push_status: Callable[..., None],
+    cancel_background: Callable[[], Awaitable[None]] | None = None,
 ) -> BleBackend:
     """The adapter a BLE scan runs on (`app_state` is main's `state`).
 
@@ -251,17 +254,20 @@ async def scan_adapter_or_409(
     switch. Transport and address change together: the persisted address and stop are
     forgotten with `transport` set to "ble", the in-RAM stop is lifted (it would abort the
     reconnect ladder) and a `disconnected` status event tells the webapp.
+
+    A running reconnect/startup retry loop does not refuse the switch when
+    `cancel_background` is given: the operator choosing BLE preempts an App Link node
+    that is being chased for as long as it takes (INC-148). The task is cancelled and
+    awaited, then the checks run again.
     """
     if adapter.name != "applink":
         return adapter
     tasks = (app_state.auto_connect_task, app_state.reconnect_task)
-    if (
-        adapter.is_connected
-        or adapter.is_busy
-        or app_state.reconnecting
-        or any(t is not None and not t.done() for t in tasks)
-        or app_state.manager is None
-    ):
+    background = app_state.reconnecting or any(t is not None and not t.done() for t in tasks)
+    if background and cancel_background is not None and not adapter.is_connected:
+        await cancel_background()
+        background = False
+    if adapter.is_connected or adapter.is_busy or background or app_state.manager is None:
         raise HTTPException(status_code=409, detail="applink_active")
     manager: TransportManager = app_state.manager
     new = await manager.switch("ble")  # no await below: nothing slips in before the persist

@@ -8,6 +8,7 @@ state. `BLEStatusMixin` is inherited by `BLEClientRemote`.
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,21 @@ logger = logging.getLogger("mcapp.ble_client_remote")
 STATUS_RECONNECTING = "reconnecting"
 STATUS_RECONNECT_EXHAUSTED = "reconnect_exhausted"
 
+# network_wait probes arrive every 10 s; the webapp's reconnect safety timer needs a frame
+# at least every 120 s, so one `ble_status` per this many seconds is relayed (INC-148).
+NETWORK_WAIT_PUBLISH_S = 60.0
+_monotonic = time.monotonic  # a name of our own so a test can drive the clock
+
+
+def scan_refusal_msg(detail: dict[str, Any]) -> str:
+    """Text for ble_service's 409 `reconnecting` scan refusal."""
+    attempt_no = detail.get("attempt", "?")
+    max_a = detail.get("max_attempts", "?")
+    dev = detail.get("device_name", "")
+    if max_a == 0:  # unbounded slow / network_wait phase (INC-148)
+        return f"Cannot scan: reconnecting to {dev} (attempt {attempt_no})"
+    return f"Cannot scan: reconnecting to {dev} (attempt {attempt_no}/{max_a})"
+
 
 class BLEStatusMixin:
     """`ble_status` publishing and SSE status-event handling."""
@@ -32,6 +48,10 @@ class BLEStatusMixin:
     # Hook for the App Link credential push; set by main.py wiring.
     on_awaiting_credentials: Callable[[], Awaitable[object]] | None = None
     _credentials_task: "asyncio.Task[None] | None" = None
+    # True once the fast->slow WARNING was logged for the current reconnect run.
+    _slow_phase_logged: bool = False
+    # Monotonic time of the last relayed network_wait frame; None outside that phase.
+    _net_wait_published_at: float | None = None
 
     if TYPE_CHECKING:
         message_router: Any
@@ -172,6 +192,64 @@ class BLEStatusMixin:
                 "disconnect BLE", "lost", "BLE connection lost (device reboot)"
             )
 
+    def _reconnect_phase_msg(
+        self, phase: str, device: str, attempt: int, max_attempts: int, next_retry: int
+    ) -> str:
+        """Text for a `reconnecting` event; also keeps the fast->slow WARNING latch."""
+        if phase == "slow" and not self._slow_phase_logged:
+            logger.warning(
+                "BLE reconnect: fast attempts used up to %s, retrying every 60-300 s", device
+            )
+        # network_wait sits inside a slow run: it keeps the latch as it was.
+        if phase != "network_wait":
+            self._slow_phase_logged = phase == "slow"
+        if phase == "network_wait":
+            return f"Waiting for network (retrying every {next_retry} s)"
+        if phase == "slow":
+            return f"Reconnecting to {device} (attempt {attempt}, next try in {next_retry}s)"
+        return f"Reconnecting to {device} ({attempt}/{max_attempts})"
+
+    async def _handle_reconnecting(self, status: dict[str, Any]) -> None:
+        """A `reconnecting` event: ble_service is retrying the connection."""
+        self._status.state = ConnectionState.CONNECTING
+        attempt = status.get("attempt", 0)
+        max_attempts = status.get("max_attempts", 4)
+        device_name = status.get("device_name", "")
+        phase = str(status.get("phase") or "fast")
+        next_retry = status.get("next_retry_in", 0)
+        of = f"{attempt}/{max_attempts}" if max_attempts else str(attempt)
+        if phase == "network_wait":
+            logger.debug("BLE reconnecting: network_wait probe to %s", device_name)
+            now = _monotonic()
+            last = self._net_wait_published_at
+            if last is not None and now - last < NETWORK_WAIT_PUBLISH_S:
+                return  # state is folded above; the frame itself is rate limited
+            self._net_wait_published_at = now
+        else:
+            self._net_wait_published_at = None
+            logger.info("BLE reconnecting: attempt %s to %s", of, device_name)
+        msg = self._reconnect_phase_msg(phase, device_name, attempt, max_attempts, next_retry)
+        if self.message_router:
+            await self.message_router.publish(
+                "ble",
+                "ble_status",
+                {
+                    "src_type": "BLE",
+                    "TYP": "blueZ",
+                    "command": "reconnecting BLE",
+                    "result": "info",
+                    "msg": msg,
+                    "attempt": attempt,
+                    "max_attempts": max_attempts,
+                    "device_name": device_name,
+                    "device_address": status.get("device_address", ""),
+                    "next_retry_in": next_retry,
+                    "phase": phase,
+                    "timestamp": now_ms(),
+                    **self.transport_fields(),
+                },
+            )
+
     async def _handle_status(self, data: str) -> None:
         """Handle SSE status update"""
         try:
@@ -180,35 +258,12 @@ class BLEStatusMixin:
             old_stop = self._status.stop_reason
             self._apply_transport_fields(status)
             state_str = status.get("state", "disconnected")
+            if state_str != STATUS_RECONNECTING:
+                self._net_wait_published_at = None  # the next network_wait enters afresh
 
             # --- Reconnecting: BLE service is retrying connection ---
             if state_str == STATUS_RECONNECTING:
-                self._status.state = ConnectionState.CONNECTING
-                attempt = status.get("attempt", 0)
-                max_attempts = status.get("max_attempts", 4)
-                device_name = status.get("device_name", "")
-                logger.info(
-                    "BLE reconnecting: attempt %d/%d to %s", attempt, max_attempts, device_name
-                )
-                if self.message_router:
-                    await self.message_router.publish(
-                        "ble",
-                        "ble_status",
-                        {
-                            "src_type": "BLE",
-                            "TYP": "blueZ",
-                            "command": "reconnecting BLE",
-                            "result": "info",
-                            "msg": f"Reconnecting to {device_name} ({attempt}/{max_attempts})",
-                            "attempt": attempt,
-                            "max_attempts": max_attempts,
-                            "device_name": device_name,
-                            "device_address": status.get("device_address", ""),
-                            "next_retry_in": status.get("next_retry_in", 0),
-                            "timestamp": now_ms(),
-                            **self.transport_fields(),
-                        },
-                    )
+                await self._handle_reconnecting(status)
                 return
 
             # --- Reconnect exhausted: all retry attempts failed ---
@@ -238,6 +293,7 @@ class BLEStatusMixin:
                 return
 
             # --- Standard state transitions ---
+            self._slow_phase_logged = False
             new_state = ConnectionState.from_wire(state_str)
             self._status.state = new_state
 

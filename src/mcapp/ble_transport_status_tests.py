@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import ble_client_status
 from .ble_client import BLEMode, BLEStatus, ConnectionState
 from .ble_client_remote import BLEClientRemote
-from .ble_client_status import STATUS_RECONNECTING
+from .ble_client_status import STATUS_RECONNECTING, scan_refusal_msg
 from .ble_setup import setup_ble_client
 from .commands.constants import has_console
 from .internet_feed import IdentityInputs, build_identity, identity_key
@@ -293,6 +295,167 @@ async def _test_r1(record: Record) -> None:
     )
 
 
+async def _test_reconnect_phases(record: Record) -> None:
+    """INC-148: slow / network_wait phases of the `reconnecting` relay."""
+    router = Router()
+    c = _client(router)
+    base = {"state": STATUS_RECONNECTING, "device_name": "N1", "device_address": MAC}
+    await c._handle_status(_ev(**base, attempt=2, max_attempts=4, next_retry_in=3))
+    fast = router.published[-1]
+    record(
+        "fast event unchanged msg, phase fast",
+        fast["msg"] == "Reconnecting to N1 (2/4)" and fast["phase"] == "fast",
+    )
+    await c._handle_status(_ev(**base, attempt=7, max_attempts=0, phase="slow", next_retry_in=240))
+    slow = router.published[-1]
+    record(
+        "slow event msg, phase, next_retry_in",
+        slow["msg"] == "Reconnecting to N1 (attempt 7, next try in 240s)"
+        and slow["phase"] == "slow"
+        and slow["next_retry_in"] == 240
+        and slow["max_attempts"] == 0
+        and list(slow)[-5:] == NEW_KEYS,
+    )
+    await c._handle_status(
+        _ev(**base, attempt=7, max_attempts=0, phase="network_wait", next_retry_in=10)
+    )
+    nw = router.published[-1]
+    record(
+        "network_wait msg uses next_retry_in",
+        nw["msg"] == "Waiting for network (retrying every 10 s)" and nw["phase"] == "network_wait",
+    )
+    await c._handle_status(_ev(**base, attempt=1, max_attempts=4))
+    record(
+        "event without phase behaves as fast",
+        router.published[-1]["msg"] == "Reconnecting to N1 (1/4)"
+        and router.published[-1]["phase"] == "fast"
+        and c._status.state == ConnectionState.CONNECTING,
+    )
+    # WARNING latch: once per slow run, again after a reset
+    router2 = Router()
+    c2 = _client(router2)
+    seen: list[str] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.levelno == logging.WARNING:
+                seen.append(record.getMessage())
+
+    handler = _Capture()
+    log = logging.getLogger("mcapp.ble_client_remote")
+    log.addHandler(handler)
+    try:
+        slow_ev = _ev(**base, attempt=5, max_attempts=0, phase="slow", next_retry_in=60)
+        await c2._handle_status(slow_ev)
+        await c2._handle_status(slow_ev)
+        record(
+            "slow WARNING fires once over two slow events",
+            sum("fast attempts used up" in m for m in seen) == 1,
+        )
+        await c2._handle_status(_ev(state="connected", device_address=MAC))
+        await c2._handle_status(slow_ev)
+        record(
+            "slow WARNING fires again after connect reset",
+            sum("fast attempts used up" in m for m in seen) == 2,
+        )
+        await c2._handle_status(_ev(**base, attempt=1, max_attempts=4))
+        await c2._handle_status(slow_ev)
+        record(
+            "slow WARNING fires again after new fast phase",
+            sum("fast attempts used up" in m for m in seen) == 3,
+        )
+    finally:
+        log.removeHandler(handler)
+
+
+async def _test_reconnect_log_and_throttle(record: Record) -> None:
+    """INC-148 log volume: no `/0`, network_wait at DEBUG, network_wait frames at most 1/60 s."""
+    levels: list[tuple[int, str]] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            levels.append((record.levelno, record.getMessage()))
+
+    handler = _Capture()
+    log = logging.getLogger("mcapp.ble_client_remote")
+    old_level = log.level
+    log.addHandler(handler)
+    log.setLevel(logging.DEBUG)
+    clock = [1000.0]
+    saved_clock = ble_client_status._monotonic
+    ble_client_status._monotonic = lambda: clock[0]
+    try:
+        router = Router()
+        c = _client(router)
+        base = {"state": STATUS_RECONNECTING, "device_name": "N1", "device_address": MAC}
+        slow = _ev(**base, attempt=7, max_attempts=0, phase="slow", next_retry_in=60)
+        await c._handle_status(slow)
+        info = [m for lv, m in levels if lv == logging.INFO and "BLE reconnecting" in m]
+        record("slow INFO line has no /0", info == ["BLE reconnecting: attempt 7 to N1"])
+        levels.clear()
+        await c._handle_status(_ev(**base, attempt=2, max_attempts=4))
+        record(
+            "fast INFO line keeps attempt/max",
+            [m for lv, m in levels if lv == logging.INFO]
+            == ["BLE reconnecting: attempt 2/4 to N1"],
+        )
+        levels.clear()
+        nw = _ev(**base, attempt=7, max_attempts=0, phase="network_wait", next_retry_in=10)
+        published = len(router.published)
+        await c._handle_status(nw)  # entering the phase: relayed
+        record("network_wait entry is relayed", len(router.published) == published + 1)
+        for _ in range(5):  # 10 s probes
+            clock[0] += 10
+            await c._handle_status(nw)
+        record(
+            "network_wait probes within 60 s are not relayed",
+            len(router.published) == published + 1,
+        )
+        clock[0] += 10  # 60 s since the last relay
+        await c._handle_status(nw)
+        record("network_wait relayed again after 60 s", len(router.published) == published + 2)
+        record(
+            "network_wait events log at DEBUG only",
+            bool(levels) and all(lv == logging.DEBUG for lv, _ in levels),
+        )
+        record(
+            "network_wait keeps the client CONNECTING",
+            c._status.state == ConnectionState.CONNECTING,
+        )
+        await c._handle_status(slow)  # leaving the phase re-arms the entry frame
+        before = len(router.published)
+        await c._handle_status(nw)
+        record("network_wait relayed on re-entry", len(router.published) == before + 1)
+        await c._handle_status(
+            _ev(state="connected", device_address=MAC)
+        )  # a non-reconnecting state
+        before = len(router.published)
+        await c._handle_status(nw)
+        record(
+            "network_wait relayed after a connect in between",
+            len(router.published) == before + 1,
+        )
+    finally:
+        ble_client_status._monotonic = saved_clock
+        log.setLevel(old_level)
+        log.removeHandler(handler)
+
+
+def _test_scan_refusal_msg(record: Record) -> None:
+    """INC-148: a 409 scan refusal in the unbounded slow phase (`max_attempts` 0) must not
+    read `attempt 7/0`; the fast phase keeps `attempt N/M`."""
+    slow = {"reason": STATUS_RECONNECTING, "attempt": 7, "max_attempts": 0, "device_name": "N"}
+    fast = {**slow, "attempt": 2, "max_attempts": 4}
+    record(
+        "scan refusal, slow phase: no N/0",
+        scan_refusal_msg(slow) == "Cannot scan: reconnecting to N (attempt 7)",
+    )
+    record(
+        "scan refusal, fast phase unchanged",
+        scan_refusal_msg(fast) == "Cannot scan: reconnecting to N (attempt 2/4)",
+    )
+
+
 async def run_ble_transport_status_tests() -> bool:
     if has_console:
         print("\n🧪 Testing BLE transport status (App Link W5a):")
@@ -310,6 +473,9 @@ async def run_ble_transport_status_tests() -> bool:
     _test_identity(record)
     await _test_disabled(record)
     await _test_r1(record)
+    await _test_reconnect_phases(record)
+    await _test_reconnect_log_and_throttle(record)
+    _test_scan_refusal_msg(record)
     failed = [label for label, ok in results if not ok]
     if has_console:
         print(f"\n{len(results) - len(failed)}/{len(results)} passed")
