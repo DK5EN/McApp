@@ -1,103 +1,75 @@
 # Release History
 
-## v2.2.0 (2026-12-14)
+## v2.2.1 (2026-12-15)
 
-**This release closes a full review of McApp, mc-chat and the webapp: every high and medium finding
-is fixed.** Writes to the API are now accepted only from the box's own LAN names, and the update
-path refuses a slot that cannot start.
+**McApp no longer gives up on its node after a network outage.** Until now a lost link to the node
+was retried four times in about 95 seconds and then abandoned for good, so a WiFi outage of three
+minutes left the box without its node until someone reconnected by hand.
 
-> Update from the Update page as usual. Schema 48 to 49 (adds a stored conversation key, filled
-> once at startup), `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
-
-> [!WARNING]
-> **Reaching the box under a name that is not on your LAN?** Sending, settings and every other
-> write now need a LAN name, a private IP or the public TLS name.
->
-> - Works: `mcapp.local`, `*.fritz.box`, `*.home.arpa`, `*.lan`, `*.home`, private and loopback IPs,
->   and the `TLS_HOSTNAME` that `ssl-tunnel-setup.sh` writes.
-> - Refused with 403: a Tailscale/CGNAT `100.64.x.x` address, a public IP, a `*.ts.net` name or a
->   private domain without `TLS_HOSTNAME`. Reading keeps working.
-> - Fix: add the origin to `MCAPP_TRUSTED_ORIGINS` in the mcapp service environment, or use a LAN
->   name.
+> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract
+> v13, classifier 11. Nothing to do after the update.
 
 ### Highlights
 
-- **Cross-site writes are refused.** A web page on another site can no longer send a message,
-  change a setting or start an update through your browser (DNS rebinding and cross-origin
-  requests). A refusal is logged once per name and minute.
-- **Push subscriptions are checked before they are stored.** Only public `https` push services are
-  accepted, at most 20 subscriptions are kept, and a push error is read only up to a fixed size.
-- **Scrolling back through history no longer skips or repeats messages** at the edge between the
-  first load and the next page, and passes long runs of blocked messages.
-- **Unread badges count faster and clear reliably**, also for `ALL`/`TIME` and for a feed message
-  stamped in the future.
-- **Signal history keeps its hourly averages.** The nightly prune now rolls the 5-minute buckets up
-  before it deletes them. On a copy of the live database the old order lost 14,158 samples.
+- **The node reconnect keeps trying until it succeeds** (INC-148).
+  - Cause: after its four fast attempts (5, 10, 20 and 60 s) the reconnect stopped for good. On
+    2026-12-15 the weekly access point reboot took mcapp's WiFi away for 2 min 41 s; the App Link
+    reconnect gave up 40 s before WiFi returned and the box stayed disconnected for over three hours.
+  - Now: after the fast attempts McApp keeps trying every 60, 120 and 240 s, then every 5 minutes,
+    until the node answers, you press Disconnect or Cancel, or the node refuses the login.
+  - Applies to BLE and App Link, and to the connect after a restart of the box.
+- **A down network on the box no longer uses up attempts.** While the box itself has no network, it
+  checks every 10 s without counting and reconnects within seconds of WiFi coming back.
+- **The connect dialog says what is happening:** "attempt 7, next try in 240s" or "Waiting for
+  network" instead of a final failure.
 
 ### Backend (MCProxy)
 
-- **Origin guard** on every `POST`/`PUT`/`PATCH`/`DELETE`; `/events`, `/update-stream` and
-  `/health` are untouched.
-- **Push contract v13:** endpoint validation (https only, no IP literals or LAN names, port 443,
-  at most 2048 characters), a cap of 20 subscriptions written in one transaction, and a bounded read
-  of the push service's error body.
-- **History paging cursor `next_before`**, a whole-timestamp page edge, and a `before` value out of
-  range is ignored instead of logging a traceback.
-- **Schema 49:** each message stores its conversation key; the unread recount uses it per
-  conversation instead of scanning every message.
-- **Input bounds:** telemetry `hours` is capped (a larger value answers 400), feed message and
-  position times far in the future are refused or clamped, a numeric-string altitude is dropped.
-- **Yearly telemetry is cached** and the classifier contract loads off the event loop. Classifier
-  contract from mcmap (105 rules, classifier 11).
-- **Node Admin:** a forged reply can no longer release the send guard; in-flight and cool-down are
-  judged by the Pi's clock.
-- **A message is never sent twice on air by a retry.** The BLE client no longer retries a send or a
-  clock set after an HTTP error (P-04).
-- **Link check:** a station on the blocklist, also under a bare call that covers every SSID, is not
-  pinged, and only the target's own pong counts as its answer.
-- **QRZ:** a credential change during a running lookup no longer uses the old password.
-- **Update path:** a slot without a working Python environment is never activated, neither by a
-  direct `mcapp.sh` run nor by the Update page's rollback; slot metadata is written atomically; the
-  webapp bundle is copied only after `uv sync` succeeded.
-- **Installer:** unwanted packages are purged only when nothing else would go with them; a
-  root-only box keeps root SSH login with keys; apt keeps your changed config files; a missing
-  tarball checksum stops the install unless `MCAPP_SKIP_CHECKSUM=1` is set.
-- **`ssl-tunnel-setup.sh`** backs up `config.json`, keeps its owner and mode, and restarts mcapp so
-  the new public name is accepted at once.
+- **Retry schedule** in `ble_service/src/reconnect_policy.py`: fast 5/10/20/60 s, then 60/120/240 s
+  and 300 s repeating. A wrong App Link password or a takeover by another client still stops the
+  retries at once, as before.
+- **Your own actions win over the retries.** Connect and the switch from App Link to BLE in the
+  connect dialog cancel a running retry instead of answering "busy". A scan on the same transport
+  still asks you to cancel the reconnect first.
+- **A connect that loses the link again during setup counts as a failed attempt.** Before, it could
+  end the retries while the link was already down.
+- **Status events carry a `phase`** (`fast`, `slow`, `network_wait`); `max_attempts` 0 means the
+  retries have no end. The fast phase is unchanged on the wire.
+- **Quieter logs:** one WARNING per outage (`fast attempts used up`), one line per slow attempt, and
+  network checks at DEBUG. mcapp relays the network-wait status at most once a minute.
+- **Dependencies:** sse-starlette 4.0.0 (event stream format checked unchanged), uvicorn 0.57.0.
 
 ### Frontend (webapp)
 
-- **Stations west of Greenwich or south of the equator** are no longer plotted mirrored, and the
-  positions list shows N/S and E/W again for coordinates sent with a sign.
-- **Delivery state follows the server by rank**, so a stale local tick no longer hides a `failed` or
-  `held` state, and `send_failed` marks only recent messages.
-- **No blind resend:** a message the server refused (4xx) is not sent again; a server error (5xx)
-  is retried at most five times; 408 and 429 count as network trouble and are retried.
-- **Switching between boxes** clears the old box's messages, paging and read state, cancels pending
-  read-cursor updates and keeps queued messages bound to the box they were written for.
-- **A refused push endpoint is shown** in the settings instead of failing silently.
-- **One read-cursor update per conversation per batch**, and Node Admin judges times by the Pi's
-  clock.
+- **The connect dialog shows the slow and network-wait phases** with the next retry time. The
+  reconnecting state no longer falls back to "Disconnected" during a 5-minute wait.
+- Dependency updates.
 
 ### Known gaps
 
-- **Short soak:** promoted 19 minutes after `v2.1.34-dev.1` reached mcapp.local (health log §76).
-- **Yearly telemetry, first open after a restart:** 7.3 s on the Pi Zero 2W (§76, 4.3 s in §75),
-  off the event loop; cached 17 ms. Watched as W32.
-- **Open follow-ups** (push contract v14, a cap that refuses instead of evicting, protection of
-  reads against DNS rebinding) are listed in `doc/backlog.md` B31.
+- **No soak on the box.** This release was promoted without a dev pre-release on mcapp.local
+  (operator decision 2026-12-15). The fix ran against a simulated App Link node on a development
+  machine: it reconnected 75 s after the node came back and made no attempt after a Disconnect. The
+  first real check is the next access point reboot (health log §78, W35).
+- **Not tested on real hardware:** the network-wait phase. A real "network unreachable" error was
+  only produced in unit tests.
 
 ### Upgrade notes
 
-- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser); the service worker may
-  need a second reload.
-- Push subscriptions stored before this release are not re-checked; one that no longer passes the
-  new rules keeps working until the push service rejects it.
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser) to get the new
+  connect dialog texts; the service worker may need a second reload.
+- If your box was switched from App Link to BLE as a workaround for this bug, you can switch back.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.0 (2026-12-14)
+
+- Full review of McApp, mc-chat and the webapp closed; API writes accepted only from LAN names
+  (`MCAPP_TRUSTED_ORIGINS` for other origins), the update path refuses a slot that cannot start.
+- Schema 48 to 49, `SYSTEM_EPOCH` 10, push contract v13.
 
 ### v2.1.33 (2026-12-13)
 
