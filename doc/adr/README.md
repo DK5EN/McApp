@@ -56,6 +56,7 @@ clarifications go in an `Amendment (date)` section at the end.
 | [ADR-0021](ADR-0021-hashtag-destinations.md)              | `#TAG` destinations are channels, not callsigns              | Accepted                      | 2026-08-20 |
 | [ADR-0022](ADR-0022-no-ansible-no-nginx.md)               | No Ansible and no nginx                                      | Accepted                      | 2026-10-31 |
 | [ADR-0023](ADR-0023-applink-second-node-transport.md)     | App Link as a second node transport                          | Accepted                      | 2026-12-11 |
+| [ADR-0024](ADR-0024-no-origin-write-guard.md)             | No Origin guard on API writes                                | Accepted (security exception) | 2026-12-18 |
 
 All 22 ADRs were approved by the owner on 2026-11-10. The five ADRs 0001-0005 were written before this format. Their original text is in
 `../archive/` and linked from each file.

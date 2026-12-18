@@ -6,7 +6,7 @@ temp file in the same directory that starts as a copy of the original (owner and
 mode survive; a plain mktemp + mv leaves it 0600 owned by the caller) and replace
 it by rename, so a killed run never leaves a truncated file, (c) leave the config
 byte-identical and no stray temp file when jq fails, and (d) restart mcapp after
-the TLS settings were written so the origin guard learns the new name.
+the TLS settings were written so the CORS rule learns the new name.
 
 bash runs on a temp PATH with a systemctl stub that records its argv and a jq
 wrapper that records the backup folder at call time; nothing real is touched.

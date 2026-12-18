@@ -1,10 +1,10 @@
-"""Which web origins may talk to the API (review finding P-02).
+"""LAN host helpers and the CORS origin rule.
 
-The API has no authentication and the box sits on a LAN, so the browser's Origin header is the only
-thing keeping a foreign web page from sending commands through the operator's browser. Rule: an
-Origin is trusted when it is absent, names a LAN host, is the Host the request itself was sent to
-(only when that host is a LAN name or the box's public TLS name, which refuses DNS rebinding) or
-is listed in `MCAPP_TRUSTED_ORIGINS`.
+`origin_trusted` decides only which foreign origins may READ responses through CORS: an Origin
+that is absent, names a LAN host, is the request's own Host (a LAN name or the public TLS name) or
+is listed in `MCAPP_TRUSTED_ORIGINS`. It does not gate writes: a write guard on this rule (v2.2.0)
+refused every write behind an operator's reverse proxy and was removed as an accepted security
+exception (ADR-0024). Do not add it back. LAN-only routers use `host_allowed` on their own.
 
 Everything here is pure ASGI (never `BaseHTTPMiddleware`: it would buffer `/events`).
 """
@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import contextvars
 import ipaddress
-import json
 import logging
 import os
 import socket
-import time
 from collections.abc import Awaitable, Callable, Collection, MutableMapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,13 +29,6 @@ logger = logging.getLogger(__name__)
 _LAN_SUFFIXES = ("local", "fritz.box", "home.arpa", "lan", "home")
 _ALWAYS_NAMES = ("localhost", "mcapp")
 TRUSTED_ORIGINS_ENV = "MCAPP_TRUSTED_ORIGINS"
-_STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_PASSTHROUGH_EXACT = frozenset({"/update-stream", "/health"})
-_PASSTHROUGH_PREFIX = "/events"
-_FORBIDDEN = 403
-_REFUSAL_LOG_INTERVAL_S = 60.0
-_REFUSAL_LOG_MAX_KEYS = 256
-_last_refusal_log: dict[tuple[str, str], float] = {}
 
 Scope = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
@@ -162,66 +153,6 @@ def _header(scope: Scope, name: bytes) -> str | None:
         if key == name:
             return str(value.decode("latin-1"))
     return None
-
-
-def _log_refusal(scope: Scope, host: str | None, origin: str | None) -> None:
-    """One WARNING per (host, origin) pair per 60 s: names no secret, only what was refused."""
-    key = (host or "", origin or "")
-    now = time.monotonic()
-    last = _last_refusal_log.get(key)
-    if last is not None and now - last < _REFUSAL_LOG_INTERVAL_S:
-        return
-    if len(_last_refusal_log) >= _REFUSAL_LOG_MAX_KEYS:
-        _last_refusal_log.clear()
-    _last_refusal_log[key] = now
-    logger.warning(
-        "origin guard refused %s %s (Host=%r, Origin=%r)",
-        scope.get("method"),
-        scope.get("path", ""),
-        host,
-        origin,
-    )
-
-
-class OriginGuardMiddleware:
-    """403 for a state-changing request whose Origin is not trusted, before the body is read."""
-
-    def __init__(
-        self,
-        app: ASGIApp,
-        public_name: str | None = None,
-        extra: Collection[str] = (),
-    ) -> None:
-        self.app = app
-        self.public_name = public_name
-        self.extra = frozenset(extra)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] not in _STATE_CHANGING:
-            await self.app(scope, receive, send)
-            return
-        path = scope.get("path", "")
-        if path.startswith(_PASSTHROUGH_PREFIX) or path in _PASSTHROUGH_EXACT:
-            await self.app(scope, receive, send)
-            return
-        origin = _header(scope, b"origin")
-        host = _header(scope, b"host")
-        if origin_trusted(origin, host, self.public_name, self.extra):
-            await self.app(scope, receive, send)
-            return
-        _log_refusal(scope, host, origin)
-        body = json.dumps({"detail": "Cross-origin request refused"}).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": _FORBIDDEN,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode()),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
 
 
 _request_host: contextvars.ContextVar[str | None] = contextvars.ContextVar(

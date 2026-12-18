@@ -565,7 +565,7 @@ update_mcapp_config() {
   rewrite_mcapp_config --arg provider "$PROVIDER" --arg hostname "$TLS_HOSTNAME" \
     '. + {"TLS_ENABLED": true, "TLS_PROVIDER": $provider, "TLS_HOSTNAME": $hostname}' || return 0
   log_ok "Updated ${MCAPP_CONFIG} with TLS settings"
-  systemctl try-restart mcapp.service 2>/dev/null || log_warn "Could not restart mcapp.service; restart it so ${TLS_HOSTNAME} is accepted"
+  systemctl try-restart mcapp.service 2>/dev/null || log_warn "Could not restart mcapp.service; restart it so it picks up ${TLS_HOSTNAME}"
 }
 
 #──────────────────────────────────────────────────────────────────

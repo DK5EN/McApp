@@ -622,9 +622,8 @@ class SSEManager:
             lifespan=lifespan,
         )
 
-        # Trusted-origin CORS (no credentials) + 403 for foreign-Origin writes (P-02).
+        # Trusted-origin CORS, no credentials. Writes are not gated by Origin (ADR-0024).
         public, extra = lan_origin.configured_public_name(), lan_origin.trusted_origins_from_env()
-        app.add_middleware(lan_origin.OriginGuardMiddleware, public_name=public, extra=extra)
         app.add_middleware(lan_origin.TrustedOriginCORSMiddleware, public_name=public, extra=extra)
         # Added after CORS so it is the OUTERMOST layer: the timing covers the
         # whole stack. Pure ASGI on purpose (BaseHTTPMiddleware buffers and

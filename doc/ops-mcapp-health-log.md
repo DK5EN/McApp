@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §78, 2026-12-15 09:35 CET, pre-release sweep of production v2.2.0 before the v2.2.1 promotion (INC-148 reconnect fix, promoted without a dev soak by operator decision), green, zero findings, watch point W35.
+**Newest run:** §80, 2026-12-18 13:09 CET, pre-release sweep before production v2.2.2 (reverse proxy fix), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4003,3 +4003,57 @@ Watch points:
   next Tuesday AP reboot (or a node restart, only with the operator's go) the journal shows
   `fast attempts used up` at most once per outage and a reconnect without manual action; `NRestarts` stays 0.
 - W32, W33 and W34 stay open from §76/§77 (not re-measured in this sweep).
+
+## 79. 2026-12-15 09:47 CET — post-release sweep of production v2.2.1 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed through the update runner's API (`POST /api/update/start` with
+`dev: false`, the Update page's own call) because the browser extension was not connected at that moment; the
+Update page afterwards showed v2.2.1 installed, latest v2.2.1 "Up to date", slot 2 active.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.1", "slot": 2, "converge": "ok", "duration_s": 127}` |
+| Running  | `webapp/version.html` v2.2.1, slot-2 (= `current`), `mcapp` up since 09:46:32 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11; Python 3.13.5 in the slot venv               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot; `IN_RETRY_LOOP` present in `reconnect_policy.py`              |
+| Deps     | sse-starlette 4.0.0, uvicorn 0.57.0 in the slot venv                                                                   |
+
+Measured values: 18 967 messages, 150 stations; last hour 13 `msg`, 65 `pos`, 184 signal rows; `{CET}` 385 s ago,
+heartbeat 26 s; `udp_target_kind` `config` (26 s after the start), no untrusted sources; DB 88 MB + 4.1 MB WAL; disk
+12 %, MemAvailable 191 MB, swap 38 MB used, load 1.94 one minute after the start, 47.8 °C; `vapid.json` 0600.
+
+- **Message count 19 148 (§78) to 18 967 is the startup retention prune**, not a loss: the oldest row is now
+  2026-11-15 09:58, exactly the 30-day retention ("Retention: msgs 30 day(s)" at 09:46:41). §77 shows the same dip.
+- **First live run of the new retry loop:** `Startup auto-connect attempt 1/4 to AC:A7:04:06:B8:79` at 09:46:43,
+  BLE connected 09:46:45, `Startup auto-connect successful` 09:46:50. The fast phase reads exactly as before.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no restarts, no
+unclassified messages, no untrusted UDP sources, no `fast attempts used up` line (the node answered at once).
+
+Watch points:
+
+- **W35 stays open** (§78): the slow phase and the network-wait phase have not yet run on this box. The next
+  Tuesday access point reboot is the natural test; a node restart needs the operator's go.
+- W32, W33 and W34 stay open, not re-measured.
+
+## 80. 2026-12-18 13:09 CET — pre-release sweep before production v2.2.2 (v2.2.1, 3 days up)
+
+**Verdict: green, zero findings.** v2.2.2 is promoted without a dev pre-release and without a soak (operator
+decision). Content: the Origin guard on API writes is removed (ADR-0024), plus dependency updates.
+
+| Anchor   | Value                                                                             |
+| -------- | --------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.1, slot-2, `mcapp` up since 2026-12-15 09:46:32 CET    |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11          |
+| Slots    | slot-0 v2.2.0, slot-1 v2.1.34-dev.1, slot-2 v2.2.1 (current)                      |
+
+Measured values: 20 562 messages, 169 stations; last hour 9 `msg`, 90 `pos`, 180 signal rows, 0 unclassified;
+`{CET}` 14 s ago, heartbeat 1 s; `udp_target_kind` `identified`, no untrusted sources; DB 93 MB + 5.0 MB WAL; disk
+12 %, MemAvailable 238 MB, swap 96 MB used, load 0.12, 40.8 °C; `vapid.json` 0600, `config.json` 0640.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` in the last 24 h, no restarts.
+
+Watch points: W35 stays open (no `fast attempts used up` line since the v2.2.1 deploy, so no outage has exercised
+the slow phase). W32, W33 and W34 stay open, not re-measured.
