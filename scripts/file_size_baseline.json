@@ -17,7 +17,7 @@
   "src/mcapp/aprs_symbol_tests.py": 1031,
   "src/mcapp/ble_client_remote.py": 1067,
   "src/mcapp/ble_hydration_tests.py": 2108,
-  "src/mcapp/ble_protocol.py": 1057,
+  "src/mcapp/ble_protocol.py": 1056,
   "src/mcapp/ble_protocol_tests.py": 2144,
   "src/mcapp/commands/ctcping.py": 765,
   "src/mcapp/commands/linkcheck.py": 670,

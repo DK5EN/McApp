@@ -256,8 +256,7 @@ def _decode_node_rx_ts_ms(byte_msg: bytes) -> int | None:
     is reported as `None` rather than trusted — callers then fall back to
     arrival time. Zero is not a valid case: it fails the MIN bound.
     """
-    raw_seconds: int
-    (raw_seconds,) = unpack(">I", byte_msg[-5:-1])
+    raw_seconds = int(unpack(">I", byte_msg[-5:-1])[0])
     if raw_seconds < _NODE_RX_TS_MIN_S:
         return None
     if raw_seconds > now_ms() // 1000 + _NODE_RX_TS_MAX_SKEW_S:
