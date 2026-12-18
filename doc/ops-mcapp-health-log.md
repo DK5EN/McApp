@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §80, 2026-12-18 13:09 CET, pre-release sweep before production v2.2.2 (reverse proxy fix), green, zero findings; W35 open until the next real outage.
+**Newest run:** §81, 2026-12-18 13:27 CET, post-release sweep of production v2.2.2 (reverse proxy fix, 1 min after the deploy), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4057,3 +4057,33 @@ Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble
 
 Watch points: W35 stays open (no `fast attempts used up` line since the v2.2.1 deploy, so no outage has exercised
 the slow phase). W32, W33 and W34 stay open, not re-measured.
+
+## 81. 2026-12-18 13:27 CET — post-release sweep of production v2.2.2 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp's Update page.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.2", "slot": 1, "converge": "ok", "duration_s": 133}` |
+| Running  | `webapp/version.html` v2.2.2, slot-1 (= `current`), `mcapp` up since 13:26:32 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot; no `OriginGuardMiddleware` in `lan_origin.py`                 |
+| Deps     | uvicorn 0.58.0, sse-starlette 4.0.1, http-ece 1.2.3 in the slot venv                                                   |
+
+Measured values: 19 978 messages (startup retention prune, oldest row 2026-11-18), 169 stations; last hour 9 `msg`,
+85 `pos`, 163 signal rows, 0 unclassified; `{CET}` 518 s ago, heartbeat 24 s; `udp_target_kind` `first_seen` (55 s
+after the start), no untrusted sources; DB 93 MB + 3.0 MB WAL; disk 12 %, MemAvailable 192 MB, swap 29 MB used, load
+0.91, 45.6 °C; `vapid.json` 0600, `config.json` 0640. BLE connected 14 s after the service start.
+
+- **Reverse proxy fix checked on the box (ADR-0024):** an empty `POST /api/stalls/client` with
+  `Origin: https://mcapp.example.org` answers 200 with `Host` kept and with `Host` rewritten, directly on 2981 and
+  through Caddy on :80. `POST /api/send` with an empty body answers 422 (validation) instead of 403. Not checked: a
+  real reverse proxy and a message sent through one.
+- **A reverse proxy must target port 80, or 443 with a LAN name as SNI.** Caddy on :443 refuses the TLS handshake for
+  any other name (no certificate), as before.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no restarts, no
+unclassified messages, no untrusted UDP sources.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured.
