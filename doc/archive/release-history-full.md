@@ -5,6 +5,66 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.1 (2026-12-15)
+
+**McApp no longer gives up on its node after a network outage.** Until now a lost link to the node
+was retried four times in about 95 seconds and then abandoned for good, so a WiFi outage of three
+minutes left the box without its node until someone reconnected by hand.
+
+> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract
+> v13, classifier 11. Nothing to do after the update.
+
+### Highlights
+
+- **The node reconnect keeps trying until it succeeds** (INC-148).
+  - Cause: after its four fast attempts (5, 10, 20 and 60 s) the reconnect stopped for good. On
+    2026-12-15 the weekly access point reboot took mcapp's WiFi away for 2 min 41 s; the App Link
+    reconnect gave up 40 s before WiFi returned and the box stayed disconnected for over three hours.
+  - Now: after the fast attempts McApp keeps trying every 60, 120 and 240 s, then every 5 minutes,
+    until the node answers, you press Disconnect or Cancel, or the node refuses the login.
+  - Applies to BLE and App Link, and to the connect after a restart of the box.
+- **A down network on the box no longer uses up attempts.** While the box itself has no network, it
+  checks every 10 s without counting and reconnects within seconds of WiFi coming back.
+- **The connect dialog says what is happening:** "attempt 7, next try in 240s" or "Waiting for
+  network" instead of a final failure.
+
+### Backend (MCProxy)
+
+- **Retry schedule** in `ble_service/src/reconnect_policy.py`: fast 5/10/20/60 s, then 60/120/240 s
+  and 300 s repeating. A wrong App Link password or a takeover by another client still stops the
+  retries at once, as before.
+- **Your own actions win over the retries.** Connect and the switch from App Link to BLE in the
+  connect dialog cancel a running retry instead of answering "busy". A scan on the same transport
+  still asks you to cancel the reconnect first.
+- **A connect that loses the link again during setup counts as a failed attempt.** Before, it could
+  end the retries while the link was already down.
+- **Status events carry a `phase`** (`fast`, `slow`, `network_wait`); `max_attempts` 0 means the
+  retries have no end. The fast phase is unchanged on the wire.
+- **Quieter logs:** one WARNING per outage (`fast attempts used up`), one line per slow attempt, and
+  network checks at DEBUG. mcapp relays the network-wait status at most once a minute.
+- **Dependencies:** sse-starlette 4.0.0 (event stream format checked unchanged), uvicorn 0.57.0.
+
+### Frontend (webapp)
+
+- **The connect dialog shows the slow and network-wait phases** with the next retry time. The
+  reconnecting state no longer falls back to "Disconnected" during a 5-minute wait.
+- Dependency updates.
+
+### Known gaps
+
+- **No soak on the box.** This release was promoted without a dev pre-release on mcapp.local
+  (operator decision 2026-12-15). The fix ran against a simulated App Link node on a development
+  machine: it reconnected 75 s after the node came back and made no attempt after a Disconnect. The
+  first real check is the next access point reboot (health log §78, W35).
+- **Not tested on real hardware:** the network-wait phase. A real "network unreachable" error was
+  only produced in unit tests.
+
+### Upgrade notes
+
+- Reload the webapp once after the update (Cmd+Shift+R in a desktop browser) to get the new
+  connect dialog texts; the service worker may need a second reload.
+- If your box was switched from App Link to BLE as a workaround for this bug, you can switch back.
+
 ## v2.2.0 (2026-12-14)
 
 **This release closes a full review of McApp, mc-chat and the webapp: every high and medium finding

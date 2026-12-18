@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §79, 2026-12-15 09:47 CET, post-release sweep of production v2.2.1 (INC-148 reconnect fix, 1 min after the deploy), green, zero findings; W35 open until the next real outage.
+**Newest run:** §80, 2026-12-18 13:09 CET, pre-release sweep before production v2.2.2 (reverse proxy fix), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4036,3 +4036,24 @@ Watch points:
 - **W35 stays open** (§78): the slow phase and the network-wait phase have not yet run on this box. The next
   Tuesday access point reboot is the natural test; a node restart needs the operator's go.
 - W32, W33 and W34 stay open, not re-measured.
+
+## 80. 2026-12-18 13:09 CET — pre-release sweep before production v2.2.2 (v2.2.1, 3 days up)
+
+**Verdict: green, zero findings.** v2.2.2 is promoted without a dev pre-release and without a soak (operator
+decision). Content: the Origin guard on API writes is removed (ADR-0024), plus dependency updates.
+
+| Anchor   | Value                                                                             |
+| -------- | --------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.1, slot-2, `mcapp` up since 2026-12-15 09:46:32 CET    |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11          |
+| Slots    | slot-0 v2.2.0, slot-1 v2.1.34-dev.1, slot-2 v2.2.1 (current)                      |
+
+Measured values: 20 562 messages, 169 stations; last hour 9 `msg`, 90 `pos`, 180 signal rows, 0 unclassified;
+`{CET}` 14 s ago, heartbeat 1 s; `udp_target_kind` `identified`, no untrusted sources; DB 93 MB + 5.0 MB WAL; disk
+12 %, MemAvailable 238 MB, swap 96 MB used, load 0.12, 40.8 °C; `vapid.json` 0600, `config.json` 0640.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` in the last 24 h, no restarts.
+
+Watch points: W35 stays open (no `fast attempts used up` line since the v2.2.1 deploy, so no outage has exercised
+the slow phase). W32, W33 and W34 stay open, not re-measured.
