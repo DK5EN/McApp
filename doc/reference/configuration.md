@@ -74,18 +74,19 @@ ADR-0007 and `../sop/SOP-006-stall-investigation.md` explain the thresholds.
 
 ## 5. Environment overrides
 
-| Variable                                       | Effect                                                     |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| `MCAPP_ENV=dev`                                | use `config.dev.json`, verbose logging                     |
-| `MCAPP_BLE_MODE`                               | override `BLE_MODE`                                        |
-| `MCAPP_BLE_URL`                                | override the BLE service URL                               |
-| `MCAPP_BLE_API_KEY`                            | override `BLE_API_KEY`                                     |
-| `MCAPP_WIRE_LOG_ENABLED`, `MCAPP_WIRE_LOG_DIR` | override the wire log                                      |
-| `MCAPP_NODE_TZ`, `MCAPP_NODE_TZ_POLICY`        | node time zone (ADR-0020); policy `never` opts out         |
-| `MCAPP_INTERNET_FEED_URL`                      | meshmap feed base URL                                      |
-| `MCAPP_RUNTIME_STATE`                          | relocate the runtime state directory                       |
-| `MCAPP_SECRET_KEY_PATH`                        | relocate the install key used by `secret_box.py` (POL-003) |
-| `MESHCOM_VAPID_PATH`, `MESHCOM_VAPID_SUB`      | VAPID key location and `sub` (ADR-0013)                    |
+| Variable                                       | Effect                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `MCAPP_ENV=dev`                                | use `config.dev.json`, verbose logging                                                                  |
+| `MCAPP_BLE_MODE`                               | override `BLE_MODE`                                                                                     |
+| `MCAPP_BLE_URL`                                | override the BLE service URL                                                                            |
+| `MCAPP_BLE_API_KEY`                            | override `BLE_API_KEY`                                                                                  |
+| `MCAPP_WIRE_LOG_ENABLED`, `MCAPP_WIRE_LOG_DIR` | override the wire log                                                                                   |
+| `MCAPP_NODE_TZ`, `MCAPP_NODE_TZ_POLICY`        | node time zone (ADR-0020); policy `never` opts out                                                      |
+| `MCAPP_INTERNET_FEED_URL`                      | meshmap feed base URL                                                                                   |
+| `MCAPP_TRUSTED_ORIGINS`                        | extra web origins CORS lets read the API, comma separated; not needed behind a reverse proxy (ADR-0024) |
+| `MCAPP_RUNTIME_STATE`                          | relocate the runtime state directory                                                                    |
+| `MCAPP_SECRET_KEY_PATH`                        | relocate the install key used by `secret_box.py` (POL-003)                                              |
+| `MESHCOM_VAPID_PATH`, `MESHCOM_VAPID_SUB`      | VAPID key location and `sub` (ADR-0013)                                                                 |
 
 ## 6. Checks
 

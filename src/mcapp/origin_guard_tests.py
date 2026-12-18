@@ -1,8 +1,8 @@
-"""Origin rule (P-02): `lan_origin` pure table plus the REAL `_create_app()` behaviour.
+"""Origin rule: `lan_origin` pure table plus the REAL `_create_app()` behaviour.
 
 The pure rows are the shared table with mc-chat. The app rows build the real app (as
-`route_table_tests` does) and check CORS reflection, the 403 on a foreign-Origin write, unchanged
-same-origin writes and that `/events` still streams.
+`route_table_tests` does) and check CORS reflection, that a write is never refused because of its
+Origin (ADR-0024: McApp behind an operator's reverse proxy) and that `/events` still streams.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from .sse_handler import SSEManager
 
 _FORBIDDEN = 403
 _EVIL = "https://evil.example"
+_PROXY = "https://mcapp.example.org"
 _VITE = "http://localhost:5173"
 _PUBLIC = "mybox.duckdns.org"
 
@@ -103,39 +104,30 @@ def _app_checks(client: TestClient, results: list[tuple[str, bool]]) -> None:
         results.append((f"preflight {origin}: no credentials", not _any_credentials(ok)))
     results.append(("preflight evil: no credentials", not _any_credentials(evil)))
 
-    foreign = client.post(
-        "/api/stalls/client",
-        content=b"[]",
-        headers={"origin": _EVIL, "host": "mcapp.local", "content-type": "text/plain"},
-    )
-    results.append(("foreign text/plain POST -> 403", foreign.status_code == _FORBIDDEN))
-    results.append(
-        ("403 carries no allow-origin", "access-control-allow-origin" not in foreign.headers)
-    )
-    rebind = client.post(
-        "/api/stalls/client",
-        content=b"[]",
-        headers={"origin": _EVIL, "host": "evil.example", "content-type": "text/plain"},
-    )
-    results.append(("rebinding POST -> 403", rebind.status_code == _FORBIDDEN))
-
-    for host, origin in (
-        ("mcapp.local", "https://mcapp.local"),
-        ("192.168.1.10", "http://192.168.1.10"),
-        (_PUBLIC, f"https://{_PUBLIC}"),
+    # ADR-0024: no write is refused because of its Origin. A proxy with a public name that is not
+    # TLS_HOSTNAME, with the Host header kept or rewritten, gets the answer a LAN client gets.
+    bare = client.post("/api/stalls/client", content=b"[]", headers={"host": "mcapp.local"})
+    results.append(("POST without Origin not refused", bare.status_code != _FORBIDDEN))
+    for label, host, origin in (
+        ("LAN name", "mcapp.local", "https://mcapp.local"),
+        ("TLS_HOSTNAME", _PUBLIC, f"https://{_PUBLIC}"),
+        ("proxy, Host kept", "mcapp.example.org", _PROXY),
+        ("proxy, Host rewritten", "192.168.1.10", _PROXY),
+        ("proxy, Host is loopback", "127.0.0.1:2981", _PROXY),
     ):
-        same = client.post(
+        resp = client.post(
             "/api/stalls/client",
             content=b"[]",
             headers={"origin": origin, "host": host, "content-type": "application/json"},
         )
-        results.append(
-            (f"same-origin POST under {host} not refused", same.status_code != _FORBIDDEN)
-        )
-    bare = client.post("/api/stalls/client", content=b"[]", headers={"host": "mcapp.local"})
-    results.append(("POST without Origin not refused", bare.status_code != _FORBIDDEN))
+        results.append((f"write via {label} answered", resp.status_code == bare.status_code))
+        for method in ("PUT", "PATCH", "DELETE"):
+            other = client.request(
+                method, "/api/no-such-route", headers={"origin": origin, "host": host}
+            )
+            results.append((f"{method} via {label} not refused", other.status_code != _FORBIDDEN))
     evil_get = client.get("/health", headers={"origin": _EVIL, "host": "mcapp.local"})
-    results.append(("foreign GET /health passes the guard", evil_get.status_code != _FORBIDDEN))
+    results.append(("foreign GET /health answered", evil_get.status_code != _FORBIDDEN))
 
     with client.stream("GET", "/events", headers={"origin": _EVIL, "host": "mcapp.local"}) as resp:
         first = next(resp.iter_lines(), None)
