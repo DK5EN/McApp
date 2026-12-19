@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import pathlib
+import socket
 import stat
 import sys
 import tempfile
@@ -128,6 +129,14 @@ class FakeBle(BleSessionBase):
         return None
 
 
+def _closed_port() -> int:
+    """A port nobody listens on. Not 0: in a URL that means port 80, where a local web
+    server (OrbStack, Docker) answers and turns "refused" into a protocol stop."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 class Svc:
     """The real ble_service app (real lifespan) with a fake node and a stub BLE backend."""
 
@@ -143,7 +152,7 @@ class Svc:
         self.node = node
         self.seed = seed
         self.password = password
-        self.port = 0
+        self.port = _closed_port()  # no node: the dial must be refused
         self.ble_backends: list[FakeBle] = []
         self.http: httpx.AsyncClient | None = None
 
