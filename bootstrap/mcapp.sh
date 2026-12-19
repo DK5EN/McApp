@@ -257,6 +257,23 @@ require_root() {
   fi
 }
 
+# McApp supports only a 64-bit userland (README table). dpkg reports the
+# userland (a 32-bit OS can run a 64-bit kernel, so not uname -m). A missing
+# or failing dpkg passes. Fresh install: refuse; existing install: warn only,
+# so --converge and the update runner keep working.
+check_userland_arch() {
+  local arch
+  arch=$(dpkg --print-architecture 2>/dev/null) || return 0
+  case "$arch" in armhf | armel | i386) ;; *) return 0 ;; esac
+  if [[ -f "$CONFIG_FILE" ]]; then
+    log_warn "This system runs a 32-bit userland (${arch}); McApp needs 64-bit."
+    return 0
+  fi
+  log_error "This system runs a 32-bit userland (${arch}); McApp needs a 64-bit one."
+  log_error "Next step: flash \"Raspberry Pi OS Lite (64-bit)\" with Raspberry Pi Imager, then run this again."
+  exit 1
+}
+
 command_exists() {
   command -v "$1" &>/dev/null
 }
@@ -566,34 +583,13 @@ source_libs() {
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --check)
-        DRY_RUN=true
-        shift
-        ;;
-      --force)
-        FORCE=true
-        shift
-        ;;
-      --reconfigure)
-        RECONFIGURE=true
-        shift
-        ;;
-      --fix)
-        FIX_MODE=true
-        shift
-        ;;
-      --skip)
-        SKIP_TO_DEPLOY=true
-        shift
-        ;;
-      --converge)
-        CONVERGE_MODE=true
-        shift
-        ;;
-      --dev)
-        DEV_MODE=true
-        shift
-        ;;
+      --check) DRY_RUN=true; shift ;;
+      --force) FORCE=true; shift ;;
+      --reconfigure) RECONFIGURE=true; shift ;;
+      --fix) FIX_MODE=true; shift ;;
+      --skip) SKIP_TO_DEPLOY=true; shift ;;
+      --converge) CONVERGE_MODE=true; shift ;;
+      --dev) DEV_MODE=true; shift ;;
       --tag)
         PIN_TAG="$2"
         shift 2
@@ -602,10 +598,7 @@ parse_args() {
         BOOTSTRAP_REF_FLAG="$2"
         shift 2
         ;;
-      --quiet)
-        QUIET=true
-        shift
-        ;;
+      --quiet) QUIET=true; shift ;;
       --version)
         echo "mcapp.sh version ${SCRIPT_VERSION}"
         exit 0
@@ -711,6 +704,7 @@ main() {
   fi
 
   require_root
+  check_userland_arch
   start_bootstrap_log
 
   # Initialize paths that depend on the real user's home

@@ -6,7 +6,7 @@
   "bootstrap/lib/health.sh": 677,
   "bootstrap/lib/packages.sh": 1067,
   "bootstrap/lib/system.sh": 1805,
-  "bootstrap/mcapp.sh": 1015,
+  "bootstrap/mcapp.sh": 1009,
   "bootstrap/ssl-tunnel-setup.sh": 749,
   "scripts/ble_service_tests.py": 6750,
   "scripts/bootstrap_firewall_tests.py": 1193,

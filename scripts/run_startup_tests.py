@@ -35,6 +35,7 @@ from ble_reconnect_recovery_tests import run_ble_reconnect_recovery_tests
 from ble_service_tests import run_ble_service_tests
 from ble_unit_template_tests import run_ble_unit_template_tests
 from bootstrap_apt_conffile_tests import run_bootstrap_apt_conffile_tests
+from bootstrap_arch_tests import run_bootstrap_arch_tests
 from bootstrap_bloat_tests import run_bootstrap_bloat_tests
 from bootstrap_config_backup_tests import run_bootstrap_config_backup_tests
 from bootstrap_converge_steps_tests import run_bootstrap_converge_steps_tests
@@ -552,6 +553,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         print(f"{name}: {'PASS' if w4[name] else 'FAIL'}")
     w5: dict[str, bool] = {
         "keyed_summary": await run_keyed_summary_tests(),
+        "bootstrap_arch": run_bootstrap_arch_tests(),
         "bootstrap_bloat": run_bootstrap_bloat_tests(),
         "bootstrap_ssh_rootonly": run_bootstrap_ssh_rootonly_tests(),
         "bootstrap_apt_conffile": run_bootstrap_apt_conffile_tests(),

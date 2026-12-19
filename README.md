@@ -35,10 +35,21 @@ command above run again later on the same tag reproduces the same box. See
 [Pinning to a specific release](#pinning-to-a-specific-release) below and
 [`doc/reference/version-logic.md`](doc/reference/version-logic.md) for the resolution rules.
 
+#### Will it run on my Pi?
+
+| Model                                              | Operating system                                  | Runs McApp?                                 |
+| -------------------------------------------------- | ------------------------------------------------- | ------------------------------------------- |
+| Zero 2 W, 3, 3+, 4, 400, 5, Compute Module 3, 4, 5 | Raspberry Pi OS Lite (64-bit), Bookworm or Trixie | Yes                                         |
+| Same models                                        | 32-bit OS (Lite or Desktop)                       | No, reflash with the 64-bit Lite image      |
+| Same models                                        | Desktop image (any)                               | No, the installer refuses it on every model |
+| Zero, Zero W, Pi 1, early Pi 2 (before v1.2)       | any                                               | No, the processor is 32-bit only            |
+
+Check an installed system with `dpkg --print-architecture`: it must print `arm64`. If it prints `armhf`, the installer stops on a fresh install and tells you to reflash.
+
 #### Requirements
 
-- Raspberry Pi Zero 2W (or any Pi with ARM Cortex-A53)
-- Debian Bookworm (12) or Trixie (13) Light (Desktop OS not supported on Pi Zero)
+- Raspberry Pi Zero 2W (or any 64-bit capable Pi, see the table above)
+- Raspberry Pi OS Lite (64-bit), Debian Bookworm (12) or Trixie (13); no Desktop image
 - Python 3.11+ (provided by the OS — no manual install needed)
 - 512MB RAM
 - SD card (8GB+)
@@ -122,28 +133,29 @@ sudo systemctl stop mcapp-ble     # Stop service
 
 #### Access Points
 
-After installation, all client traffic goes through port 80 (lighttpd):
+After installation, all client traffic goes through ports 80 and 443 (Caddy):
 
 | Service      | URL                                | Notes                           |
 | ------------ | ---------------------------------- | ------------------------------- |
 | Web UI       | `http://<hostname>.local/webapp/`  | Vue.js SPA                      |
-| SSE Stream   | `http://<hostname>.local/events`   | Proxied to FastAPI :2981        |
-| REST API     | `http://<hostname>.local/api/send` | Proxied to FastAPI :2981        |
-| Health Check | `http://<hostname>.local/health`   | Proxied to FastAPI :2981        |
+| SSE Stream   | `http://<hostname>.local/events`   | Proxied to backend :2981        |
+| REST API     | `http://<hostname>.local/api/send` | Proxied to backend :2981        |
+| Health Check | `http://<hostname>.local/health`   | Proxied to backend :2981        |
 | BLE Service  | `http://<pi-hostname>.local:8081`  | Only for distributed BLE setups |
 
-No high ports are exposed to clients. lighttpd reverse-proxies `/events`, `/api/`, and `/health` to the FastAPI backend on `127.0.0.1:2981`.
+No high ports are exposed to clients. Caddy reverse-proxies `/events`, `/api/`, and `/health` to the McApp backend on `127.0.0.1:2981`.
 
 #### Firewall Ports
 
-| Port     | Protocol | Direction      | Purpose                                   |
-| -------- | -------- | -------------- | ----------------------------------------- |
-| 22/tcp   | SSH      | inbound        | Remote administration (rate limited)      |
-| 80/tcp   | HTTP     | inbound        | lighttpd (webapp + API proxy)             |
-| 1799/udp | UDP      | bidirectional  | MeshCom node communication                |
-| 2985/tcp | HTTP     | inbound        | Update runner SSE stream (OTA updates)    |
-| 5353/udp | mDNS     | inbound        | `.local` hostname resolution              |
-| 2981/tcp | HTTP     | localhost only | FastAPI SSE/REST (not exposed externally) |
+| Port        | Protocol | Direction      | Purpose                                 |
+| ----------- | -------- | -------------- | --------------------------------------- |
+| 22/tcp      | SSH      | inbound        | Remote administration (rate limited)    |
+| 80/tcp      | HTTP     | inbound        | Caddy (webapp + API proxy)              |
+| 443 tcp+udp | HTTPS    | inbound        | Caddy (webapp + API proxy, HTTP/3)      |
+| 1799/udp    | UDP      | bidirectional  | MeshCom node communication              |
+| 2985/tcp    | HTTP     | inbound        | Update runner SSE stream (OTA updates)  |
+| 5353/udp    | mDNS     | inbound        | `.local` hostname resolution            |
+| 2981/tcp    | HTTP     | localhost only | McApp SSE/REST (not exposed externally) |
 
 #### TLS Remote Access (Optional)
 
@@ -261,10 +273,10 @@ graph TD
     McApp -- "UDP :1799<br/>⇄ bidirectional" --> MeshComNode
 ```
 
-| Chat                      | Map                    |
-| ------------------------- | ---------------------- |
+| Chat                                    | Map                                  |
+| --------------------------------------- | ------------------------------------ |
 | ![Chat](doc/reference/img/chat.png)     | ![Map](doc/reference/img/map.png)    |
-| **MHeard**                | **Weather**            |
+| **MHeard**                              | **Weather**                          |
 | ![MHeard](doc/reference/img/mheard.png) | ![Weather](doc/reference/img/wx.png) |
 
 # McApp Specification
