@@ -437,6 +437,8 @@ class Transfers:
                 link.Op.TX_DATA,
             )
         ):
+            if f.operation == link.Op.TX_DATA and f.reason == Reason.BAD_FRAME:
+                return []  # asked twice, answered twice: the transfer goes on, TX_STATE ends it
             return self._fail_out(out, f.reason)
         rx_ops = (link.Op.RX_ACK, link.Op.RX_DONE, link.Op.RX_HAVE)
         if inc is not None and f.reference == inc.xid and f.operation in rx_ops:

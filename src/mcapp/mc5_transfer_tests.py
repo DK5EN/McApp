@@ -286,7 +286,22 @@ def _outgoing_node_lost() -> list[Case]:
         t4 = env4.tr
         x4, _ = t4.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
         err = t4.on_frame(link.ErrorFrame(int(link.Op.TX_START), x4, Reason.NOT_LISTENING_MC5))
+        env5 = Env(Path(d) / "e")
+        t5 = env5.tr
+        x5, _ = t5.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        t5.on_frame(link.TxNeed(x5, 0, 2))
+        twice = t5.on_frame(link.ErrorFrame(int(link.Op.TX_DATA), x5, Reason.BAD_FRAME))
+        goes_on = t5.on_frame(link.TxNeed(x5, 1, 1))
+        gone = t5.on_frame(link.ErrorFrame(int(link.Op.TX_DATA), x5, 11))
         return [
+            (
+                "out: a block the node did not ask for any more does not end the transfer",
+                twice == [] and ops(goes_on) == [link.Op.TX_DATA],
+            ),
+            (
+                "out: unknown transfer number ends it",
+                [p.state for p in progress(gone)] == ["failed"],
+            ),
             (
                 "out: link down is announced once as waiting",
                 [p.state for p in progress(first)] == ["waiting"] and later == [],
