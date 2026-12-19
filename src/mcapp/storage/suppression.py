@@ -332,6 +332,16 @@ def view_from_row(row: Mapping[str, Any]) -> MessageView:
     )
 
 
+# EMCOM marker: a text that starts with one of these exact strings and has at least one more
+# character is never suppressed -- first rule, ahead of the policy and the blocked texts.
+EMCOM_MARKERS: tuple[str, ...] = ("[EMCOM] ", "[EMCOM!] ")
+
+
+def has_emcom_marker(msg: str) -> bool:
+    """True iff `msg` starts with an EMCOM marker and has text behind it."""
+    return any(msg.startswith(m) and len(msg) > len(m) for m in EMCOM_MARKERS)
+
+
 def is_text_blocked(msg: str, policy: SuppressionPolicy) -> bool:
     """Mirrors the webapp's `isTextBlocked`: case-insensitive substring
     match against every blocked pattern. Unconditional — never gated on
@@ -401,7 +411,10 @@ def is_suppressed(view: MessageView, policy: SuppressionPolicy, *, own_base: str
     combination the webapp applies at each of its filter call sites
     (`passesBaseGuards`'s blocklist check plus a separate `isSpamByClassifier`
     check alongside it, never one without the other). A DM to `own_base` is
-    never classifier-hidden; blocked texts still apply."""
+    never classifier-hidden; blocked texts still apply. An EMCOM-marked text is
+    never hidden at all (corpus v6)."""
+    if has_emcom_marker(view.msg):
+        return False
     return is_text_blocked(view.msg, policy) or is_spam_by_classifier(
         view, policy, own_base=own_base
     )
