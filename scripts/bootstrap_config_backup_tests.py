@@ -76,7 +76,7 @@ _WRITE_SITES: dict[str, tuple[str, ...]] = {
         "configure_caddy_sudo",
         "configure_caddy",
     ),
-    "config.sh": ("write_config", "migrate_config"),
+    "config.sh": ("write_config", "strip_placeholder_keys", "migrate_config"),
     "deploy.sh": ("configure_systemd_service", "deploy_shell_aliases"),
 }
 

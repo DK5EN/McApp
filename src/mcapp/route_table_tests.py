@@ -23,7 +23,7 @@ from .sqlite_storage import create_sqlite_storage
 from .sse_handler import SSEManager
 
 # A floor, not an exact count: a router that silently drops out of `_create_app` lowers it.
-_MIN_ROUTES = 74
+_MIN_ROUTES = 76
 _FORBIDDEN = 403
 _UNPROCESSABLE = 422
 _GUARDED_PREFIXES = ("/api/node-admin", "/api/internet-feed", "/api/applink")
@@ -71,6 +71,9 @@ async def run_route_table_tests() -> bool:
                 resp.status_code == _FORBIDDEN,
             )
         )
+        # /api/station answers a foreign Host like any other (ADR-0024: no origin guard).
+        station_methods = {m for r in routes if r.path == "/api/station" for m in r.methods or ()}
+        results.append(("GET and PUT /api/station are routed", {"GET", "PUT"} <= station_methods))
         pairs = [(m, r.path) for r in routes for m in sorted(r.methods or ()) if m != "HEAD"]
         results.append(("no two routes share (method, path)", len(pairs) == len(set(pairs))))
         await storage.close()

@@ -16,6 +16,7 @@ from .prefs import build_prefs_router
 from .push import build_push_router
 from .qrz import build_qrz_router
 from .stalls import build_stalls_router
+from .station import build_station_router
 from .stream import build_stream_router
 from .uptime import build_uptime_router
 from .weather import build_weather_router
@@ -43,6 +44,7 @@ def include_all_routers(app: "FastAPI", manager: "SSEManager", version: str) -> 
     app.include_router(build_uptime_router(manager))
     app.include_router(build_acks_router(manager))
     app.include_router(build_stalls_router(manager))
+    app.include_router(build_station_router(manager))
     if manager.applink_service is not None:
         app.include_router(build_applink_router(manager.applink_service, _ble(manager), origins))
     if manager.mc5_service is not None:

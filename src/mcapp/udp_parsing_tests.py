@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Built-in test suite for the pure parsing helpers in ``udp_handler``.
 
-Companion to ``udp_handler.run_startup_tests()`` (which only covers the listen
+Companion to ``udp_handler_tests.run_startup_tests()`` (which only covers the listen
 loop's exception recovery and signal writing). This suite exercises the
 standalone parsing helpers that had no coverage before:
 

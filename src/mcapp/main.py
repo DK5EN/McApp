@@ -27,7 +27,7 @@ from .ble_client import BLEMode, ConnectionState
 from .ble_client_remote import register_replay_active, set_wire_log
 from .ble_setup import setup_ble_client
 from .commands import create_command_handler
-from .commands.constants import CALLSIGN_STRICT_RE
+from .commands.handler import default_user_info
 from .commands.parsing import (
     SPAM_GROUP,
     dst_kind,
@@ -53,6 +53,7 @@ from .mc5.service_proofs import KEEP_S as MC5_PROOF_KEEP_S
 from .mc5.wiring import wire_mc5
 from .meteo import is_valid_position
 from .node_console import NodeConsoleSession
+from .node_identity import wire_node_identity_detection
 from .reconcile_despam import (  # re-exported: tests read main.<name>
     _log_missing_registers_despammed,
     _ReconcileCheckResult,
@@ -102,6 +103,7 @@ from .register_types import COMMAND_REGISTERS, REGISTER_TYPES, REQUIRED_REGISTER
 from .secret_box import SecretBox
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .stalls import StallRecorder
+from .station_service import StationService
 from .storage.uptime import gateway_mode_from_register
 from .telemetry_fill_service import TelemetryFillService
 from .text_decode import sanitize_outbound
@@ -279,6 +281,7 @@ class MessageRouter:
         self._protocols: dict[str, Any] = {}
         self.storage_handler: SQLiteStorage | None = message_storage_handler
         self.my_callsign: str | None = None
+        self.station_service: StationService | None = None  # browser setup (station_service.py)
         self.recent_outbound = RecentOutbound()  # originals behind a node NOT SENT nack
         self.validator: MessageValidator | None = None
         self._logger = get_logger(f"{__name__}.MessageRouter")
@@ -344,22 +347,19 @@ class MessageRouter:
 
         cmd_handler = self.get_protocol("commands")
         if cmd_handler is not None:
-            if old_callsign is not None:
-                old_default = f"{old_callsign} Node | No additional info configured"
-                # casefold, not ==: CommandHandler.__init__ interpolates the RAW
-                # (not-yet-upper-cased) `my_callsign` argument into this default
-                # (handler.py:180-182) while `old_callsign` here is already
-                # UPPER-CASED by this method. A lower/mixed-case CALL_SIGN in
-                # config.json therefore produced a default an exact compare
-                # missed, leaving !userinfo advertising the OLD node's callsign
-                # forever after a swap — the exact staleness class this wave
-                # exists to kill. The only extra text a casefolded compare can
-                # now match is a case-variant of the generated default, which IS
-                # the generated default; operator-authored text still survives.
-                if (cmd_handler.user_info_text or "").casefold() == old_default.casefold():
-                    cmd_handler.user_info_text = (
-                        f"{new_callsign} Node | No additional info configured"
-                    )
+            # The default for NO old call is "Node | ..." (a box set up in the browser).
+            old_default = default_user_info(old_callsign or "")
+            # casefold, not ==: CommandHandler.__init__ interpolates the RAW
+            # (not-yet-upper-cased) `my_callsign` argument into this default
+            # (handler.py) while `old_callsign` here is already UPPER-CASED by
+            # this method. A lower/mixed-case CALL_SIGN in config.json therefore
+            # produced a default an exact compare missed, leaving !userinfo
+            # advertising the OLD node's callsign forever after a swap. The only
+            # extra text a casefolded compare can match is a case-variant of the
+            # generated default, which IS the generated default; operator-authored
+            # text still survives.
+            if (cmd_handler.user_info_text or "").casefold() == old_default.casefold():
+                cmd_handler.user_info_text = default_user_info(new_callsign)
             cmd_handler.my_callsign = new_callsign
             # Same derivation as CommandHandler.__init__: split the already
             # UPPER-CASED callsign, not the raw argument (see handler.py:172-176 —
@@ -1935,8 +1935,18 @@ class MessageRouter:
         """
         message_data = routed_message["data"]
 
-        if self.validator is None:
-            raise RuntimeError("self.validator is unexpectedly None")
+        if self.validator is None or not self.my_callsign:
+            # Browser setup not done: nothing may leave without a callsign (a frame
+            # with an empty `src` is garbage on air). Same event as any failed send.
+            frame = dict(message_data)
+            reason = "No callsign set yet. Open Settings and enter your callsign first."
+            await self._publish_send_failed(frame, reason)
+            failed = redact_frame_text(frame)
+            failed.setdefault("type", "msg")
+            failed["msg"] = _redact_rm1(failed.get("msg"))
+            await self._capture_tx(failed, "failed", reason)
+            return
+
         normalized_data = self.validator.normalize_message_data(message_data)
 
         if not normalized_data.get("src") and self.my_callsign:
@@ -2377,9 +2387,23 @@ async def _record_register_gateway_mode(
         logger.warning("Gateway-mode ledger write failed", exc_info=True)
 
 
+def _persist_overlay(updates: dict[str, Any]) -> bool | None:
+    """The station's disk write. Looked up through the module global at call time so a test
+    that replaces `main.save_runtime_state` (identity_tests) still sees every write."""
+    return save_runtime_state(updates)
+
+
+def ensure_station(message_router: MessageRouter) -> StationService:
+    """The router's StationService (build_app makes the real one; test routers get a bare one)."""
+    if message_router.station_service is None:
+        message_router.station_service = StationService(message_router, _persist_overlay)
+    return message_router.station_service
+
+
 def _wire_ble_caches(message_router: MessageRouter) -> None:
     """Subscribe the BLE-register/GPS caching handlers used to serve SSE
     reconnects instantly instead of re-querying the device."""
+    station = ensure_station(message_router)
 
     async def _cache_ble_register(routed_message: dict[str, Any]) -> None:
         """Cache BLE register notifications for serving on SSE reconnect."""
@@ -2413,6 +2437,10 @@ def _wire_ble_caches(message_router: MessageRouter) -> None:
         cmd = data.get("command", "")
         if "disconnect" in cmd and data.get("result") in ("ok", "lost"):
             message_router.cached_ble_registers.clear()
+            # The live fix goes with the node: `cached_gps` means "a connected node reports
+            # its position", which refuses a typed one. The place itself stays known
+            # (station.lat/lon, set by note_node_position).
+            message_router.cached_gps = None
             logger.info("BLE register cache cleared (disconnect)")
             client = message_router.get_protocol("ble_client")
             status = getattr(client, "status", None) if client is not None else None
@@ -2423,14 +2451,12 @@ def _wire_ble_caches(message_router: MessageRouter) -> None:
 
     message_router.subscribe("ble_status", _clear_ble_cache_on_disconnect)
 
-    # Last position actually written to runtime.json by _cache_gps, or None
-    # when this process has not written one yet. Deliberately the PERSISTED
-    # position, not the last cached one: debouncing against the previous
-    # reading lets a node drifting by less than the threshold per beacon walk
-    # arbitrarily far without ever persisting, because each individual step
-    # looks like noise. Starting at None means the first valid fix after a
-    # restart always persists, which is what refreshes a stale seed.
-    last_persisted_gps: dict[str, float] | None = None
+    # `station.last_persisted_gps` is the last position actually written to runtime.json by
+    # _cache_gps (None until this process wrote one). Deliberately the PERSISTED position, not
+    # the last cached one: debouncing against the previous reading lets a node drifting by less
+    # than the threshold per beacon walk arbitrarily far without ever persisting, because each
+    # individual step looks like noise. None means the first valid fix after a restart (or after
+    # a PUT of a position in the browser) always persists, which refreshes a stale seed.
 
     async def _cache_gps(routed_message: dict[str, Any]) -> None:
         """Cache GPS from BLE device, update the weather service, and persist
@@ -2455,7 +2481,6 @@ def _wire_ble_caches(message_router: MessageRouter) -> None:
         `config_loader._apply_position_pair_rule`: half a position is no
         position.
         """
-        nonlocal last_persisted_gps
         data = routed_message["data"]
         if data.get("TYP") != "G":
             return
@@ -2468,6 +2493,7 @@ def _wire_ble_caches(message_router: MessageRouter) -> None:
             return
 
         message_router.cached_gps = {"lat": lat, "lon": lon}
+        station.note_node_position(lat, lon)
         cmd_handler = message_router.get_protocol("commands")
         if cmd_handler:
             cmd_handler.lat = lat
@@ -2484,114 +2510,19 @@ def _wire_ble_caches(message_router: MessageRouter) -> None:
         # ingest, and synchronous SD-card I/O here would stall SSE heartbeats
         # and UDP ingest the same way meteo.py's update_location docstring
         # documents for its own cache lock.
-        if last_persisted_gps is not None and (
-            abs(lat - last_persisted_gps["lat"]) < GPS_PERSIST_MIN_DELTA_DEG
-            and abs(lon - last_persisted_gps["lon"]) < GPS_PERSIST_MIN_DELTA_DEG
+        persisted = station.last_persisted_gps
+        if persisted is not None and (
+            abs(lat - persisted["lat"]) < GPS_PERSIST_MIN_DELTA_DEG
+            and abs(lon - persisted["lon"]) < GPS_PERSIST_MIN_DELTA_DEG
         ):
             return
-        await asyncio.to_thread(save_runtime_state, {"LAT": lat, "LONG": lon})
-        # Only after a successful hand-off: save_runtime_state swallows OSError
-        # internally, so this is "we asked for it to be written", which is the
-        # best signal available without changing that function's contract.
-        last_persisted_gps = {"lat": lat, "lon": lon}
+        # Only after a successful write (save_runtime_state returns False on OSError).
+        if await asyncio.to_thread(station.persist, {"LAT": lat, "LONG": lon}) is not False:
+            station.last_persisted_gps = {"lat": lat, "lon": lon}
 
     message_router.subscribe("ble_notification", _cache_gps)
 
-    _wire_node_identity_detection(message_router)
-
-
-def _wire_node_identity_detection(message_router: MessageRouter) -> None:
-    """Subscribe the node-identity resynchronisation handler.
-
-    Split out of `_wire_ble_caches` purely to keep both functions under the
-    statement budget; it is wired from there so a single `_wire_ble_caches`
-    call still installs the complete `ble_notification` handler set.
-    """
-    # Serialises the read-modify-persist critical section below. `publish()`
-    # awaits its subscribers sequentially, but several tasks publish onto
-    # "ble_notification" concurrently (the remote client's SSE-notification
-    # loop and the websocket connect handler that triggers a register
-    # re-query), so two "I" frames CAN interleave at the `await` inside. Without
-    # this, a reconnect storm could let the later apply_callsign() win in memory
-    # while the earlier to_thread write wins on disk — in-memory and persisted
-    # identity permanently disagreeing until the next connect.
-    identity_lock = asyncio.Lock()
-
-    async def _detect_node_identity(routed_message: dict[str, Any]) -> None:
-        """Resynchronise the proxy's identity from the paired node's own BLE
-        "I" register (auto-sent on every connect, see _query_ble_registers's
-        docstring). This is what fixes the pairing-drift bug: config.json is
-        written once by the installer and never again from Python, so pairing
-        a DIFFERENT node to the Pi used to leave the proxy silently believing
-        it was still the old callsign.
-
-        Note: "I".CALL is the callsign baked into the node itself. A node can
-        additionally report a DIFFERENT callsign on its UDP uplink via the
-        device's `--setudpcall` setting — we deliberately only ever adopt
-        CALL here, not that.
-
-        Fires on every BLE connect, so an unchanged callsign is a complete
-        no-op: no log, no state write, no SSE broadcast.
-        """
-        data = routed_message["data"]
-        if data.get("TYP") != "I":
-            return
-        detected = str(data.get("CALL") or "").strip().upper()
-        if not detected or not CALLSIGN_STRICT_RE.match(detected):
-            if detected:
-                logger.debug("Ignoring implausible CALL register value: %r", detected)
-            return
-        # A factory-fresh or reset node reports the firmware's placeholder call
-        # (esp32_flash.h ships node_call = "XX0XXX-00", and the firmware itself
-        # treats XX0XXX as "not configured yet"). It is a perfectly valid callsign
-        # SHAPE, so CALLSIGN_STRICT_RE cannot reject it — but adopting it would
-        # rename the proxy to a placeholder, persist that to runtime.json and
-        # announce it to every SSE client, purely because an unconfigured node was
-        # paired. Keep whatever identity we already have and say why.
-        if detected.split("-", maxsplit=1)[0] in PLACEHOLDER_CALLSIGN_BASES:
-            logger.warning(
-                "Node reports the unconfigured placeholder callsign %s — keeping %s. "
-                "Set the node's own callsign with --setcall.",
-                detected,
-                message_router.my_callsign,
-            )
-            return
-        if detected == message_router.my_callsign:
-            return
-
-        # Double-checked locking: the cheap guard above keeps the common
-        # every-connect no-op lock-free; the re-check inside the lock is what
-        # actually makes "apply, persist, then announce" atomic against a second
-        # frame that slipped in while this one was awaiting.
-        async with identity_lock:
-            if detected == message_router.my_callsign:
-                return
-
-            old_callsign = message_router.my_callsign
-            logger.info("Node identity changed: %s -> %s", old_callsign, detected)
-            message_router.apply_callsign(detected)
-            # Off-thread: this runs inline with mesh ingest on the single asyncio
-            # thread, and synchronous SD-card I/O there is exactly what stalled
-            # SSE heartbeats and UDP ingest in the weather-cache incident (see
-            # meteo.py's update_location). Same posture as build_app's
-            # `asyncio.to_thread(dump_path.exists)`. Resolved through the module
-            # global so identity_tests.py's monkeypatch still applies.
-            await asyncio.to_thread(
-                save_runtime_state, {"CALL_SIGN": detected, "detected_at": now_ms()}
-            )
-
-            sse = message_router.get_protocol("sse")
-            if sse is not None and hasattr(sse, "broadcast_event"):
-                await sse.broadcast_event(
-                    "proxy:identity_changed",
-                    {
-                        "type": "response",
-                        "msg": "identity_changed",
-                        "call_sign": detected,
-                    },
-                )
-
-    message_router.subscribe("ble_notification", _detect_node_identity)
+    wire_node_identity_detection(message_router, station)
 
 
 async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequential wiring steps kept together (CO-04)
@@ -2648,6 +2579,16 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
 
     message_router = MessageRouter(storage_handler)
     message_router.stall_recorder = stall_recorder
+    # Browser setup (GET/PUT /api/station): the one owner of callsign, position, name and text.
+    station = StationService(
+        message_router,
+        _persist_overlay,
+        lat=cfg.location.latitude,
+        lon=cfg.location.longitude,
+        station_name=cfg.location.station_name,
+        user_info_text=cfg.user_info_text,
+    )
+    message_router.station_service = station
     # Raw-frame log (Wire record v1): persists every UDP/BLE frame, never pruned.
     wire_log = WireLog(
         cfg.storage.wire_log_dir,
@@ -2754,14 +2695,9 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
             await sse_manager.broadcast_event(POSITIONS_EVENT, payload, offload_json=True)
 
     def _station_position() -> tuple[float, float] | None:
-        """Centre for radius mode: the node's live GPS, else config LAT/LONG."""
-        gps = message_router.cached_gps
-        if gps is not None:
-            return gps["lat"], gps["lon"]
-        loc = cfg.location
-        if loc.latitude is not None and loc.longitude is not None:
-            return loc.latitude, loc.longitude
-        return None
+        """Centre for radius mode: the node's live GPS, else the station position (typed in
+        the browser or from config; read live, not the boot-time `cfg.location`)."""
+        return station.position()
 
     internet_feed_service = InternetFeedService(
         storage=storage_handler,
@@ -2772,6 +2708,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         station_position=_station_position,
         on_positions=_internet_positions,
     )
+    station.on_changed = internet_feed_service.notify_identity_changed
     telemetry_fill_service = TelemetryFillService(
         storage=storage_handler,
         is_blocked=message_router._is_callsign_blocked,  # noqa: SLF001 - injected predicate, service cannot import main
@@ -2867,6 +2804,9 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         wire_log=wire_log,
     )
     message_router.register_protocol("udp", udp_handler)
+    # The configured target follows the callsign: from the placeholder, and from
+    # `<config.json call>.local` once the overlay holds a newer call.
+    station.follow_udp_target(cfg.file_call_sign)
 
     # SSE Manager (REST API + Server-Sent Events)
     sse_manager = None
@@ -2881,6 +2821,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
             sse_manager.node_console = node_console
             sse_manager.qrz_service = qrz_service
             sse_manager.node_admin_service = node_admin_service
+            sse_manager.station_service = station
             sse_manager.applink_service = applink_service
             sse_manager.node_admin_allowed_origins = list(cfg.node_admin.allowed_origins)
             sse_manager.internet_feed_service = internet_feed_service

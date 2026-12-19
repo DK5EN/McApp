@@ -10,7 +10,7 @@
 # Options:
 #   --check       Dry-run: show what would be updated
 #   --force       Skip version checks, reinstall everything
-#   --reconfigure Re-prompt for configuration values
+#   --reconfigure Point to the station settings in the browser (changes nothing)
 #   --fix         Repair mode: reinstall broken components
 #   --skip        Skip system setup & packages, deploy only
 #   --converge    Converge system-level state (packages, firewall, web front
@@ -255,6 +255,48 @@ require_root() {
     log_error "This script must be run as root (use sudo)"
     exit 1
   fi
+}
+
+# McApp supports only a 64-bit userland (README table). dpkg reports the
+# userland (a 32-bit OS can run a 64-bit kernel, so not uname -m). A missing
+# or failing dpkg passes. Fresh install: refuse; existing install: warn only,
+# so --converge and the update runner keep working.
+check_userland_arch() {
+  local arch
+  arch=$(dpkg --print-architecture 2>/dev/null) || return 0
+  case "$arch" in armhf | armel | i386) ;; *) return 0 ;; esac
+  if [[ -f "$CONFIG_FILE" ]]; then
+    log_warn "This system runs a 32-bit userland (${arch}); McApp needs 64-bit."
+    return 0
+  fi
+  log_error "This system runs a 32-bit userland (${arch}); McApp needs a 64-bit one."
+  log_error "Next step: flash \"Raspberry Pi OS Lite (64-bit)\" with Raspberry Pi Imager, then run this again."
+  exit 1
+}
+
+# Fresh install only, before anything is written: Debian older than 12 and less
+# than 2 GB free on / or /var/tmp are refused. A missing or non-numeric
+# VERSION_ID (sid) and a failing df pass. Test seams: MCAPP_OS_RELEASE and
+# MCAPP_MIN_FREE_KB.
+check_install_requirements() {
+  [[ -f "$CONFIG_FILE" ]] && return 0
+  local ver kb dir
+  # shellcheck source=/dev/null
+  ver=$(. "${MCAPP_OS_RELEASE:-/etc/os-release}" 2>/dev/null && echo "${VERSION_ID:-}") || true
+  ver="${ver%%.*}"
+  if [[ "$ver" =~ ^[0-9]+$ ]] && (( ver < 12 )); then
+    log_error "This system runs Debian ${ver}; McApp needs Debian 12 (Bookworm) or newer."
+    log_error "Next step: flash \"Raspberry Pi OS Lite (64-bit)\" with Raspberry Pi Imager, then run this again."
+    exit 1
+  fi
+  for dir in / /var/tmp; do
+    kb=$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $4}') || true
+    if [[ "$kb" =~ ^[0-9]+$ ]] && (( kb < ${MCAPP_MIN_FREE_KB:-2097152} )); then
+      log_error "Only $(( kb / 1024 )) MB are free on ${dir}; the install needs at least 2 GB."
+      log_error "Next step: free up space or use a larger SD card, then run this again."
+      exit 1
+    fi
+  done
 }
 
 command_exists() {
@@ -566,34 +608,13 @@ source_libs() {
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --check)
-        DRY_RUN=true
-        shift
-        ;;
-      --force)
-        FORCE=true
-        shift
-        ;;
-      --reconfigure)
-        RECONFIGURE=true
-        shift
-        ;;
-      --fix)
-        FIX_MODE=true
-        shift
-        ;;
-      --skip)
-        SKIP_TO_DEPLOY=true
-        shift
-        ;;
-      --converge)
-        CONVERGE_MODE=true
-        shift
-        ;;
-      --dev)
-        DEV_MODE=true
-        shift
-        ;;
+      --check) DRY_RUN=true; shift ;;
+      --force) FORCE=true; shift ;;
+      --reconfigure) RECONFIGURE=true; shift ;;
+      --fix) FIX_MODE=true; shift ;;
+      --skip) SKIP_TO_DEPLOY=true; shift ;;
+      --converge) CONVERGE_MODE=true; shift ;;
+      --dev) DEV_MODE=true; shift ;;
       --tag)
         PIN_TAG="$2"
         shift 2
@@ -602,10 +623,7 @@ parse_args() {
         BOOTSTRAP_REF_FLAG="$2"
         shift 2
         ;;
-      --quiet)
-        QUIET=true
-        shift
-        ;;
+      --quiet) QUIET=true; shift ;;
       --version)
         echo "mcapp.sh version ${SCRIPT_VERSION}"
         exit 0
@@ -638,7 +656,7 @@ Usage:
 Options:
   --check       Dry-run: show what would be updated
   --force       Skip version checks, reinstall everything
-  --reconfigure Re-prompt for configuration values
+  --reconfigure Point to the station settings in the browser (changes nothing)
   --fix         Repair mode: reinstall broken components
   --skip        Skip system setup & packages, deploy only
   --converge    Converge system-level state (packages, firewall, web front
@@ -688,7 +706,7 @@ Examples:
   # Converge system-level state to this release's epoch (deploys nothing)
   sudo ./mcapp.sh --converge
 
-  # Change configuration
+  # Where to change the station settings (browser: Settings)
   sudo ./mcapp.sh --reconfigure
 EOF
 }
@@ -710,7 +728,17 @@ main() {
     echo ""
   fi
 
+  # --reconfigure asks nothing and never reaches write_config(): that would
+  # drop the TLS and console keys and rotate the BLE key. The runtime overlay
+  # wins over config.json, so a terminal answer would be ignored anyway.
+  if [[ "$RECONFIGURE" == "true" ]]; then
+    echo "Station settings (callsign, position, city) are set in the browser: open https://$(hostname -s).local/webapp and go to Settings. Nothing was changed."
+    exit 0
+  fi
+
   require_root
+  check_userland_arch
+  check_install_requirements
   start_bootstrap_log
 
   # Initialize paths that depend on the real user's home
@@ -827,7 +855,7 @@ main() {
     fi
 
     # Phase 2: Configuration (only if needed)
-    if [[ "$state" == "fresh" || "$state" == "incomplete" || "$RECONFIGURE" == "true" ]]; then
+    if [[ "$state" == "fresh" || "$state" == "incomplete" ]]; then
       log_step "Collecting configuration..."
       collect_config "$state"
     else
@@ -893,7 +921,7 @@ dry_run_report() {
 
   case "$state" in
     fresh)
-      echo "  [CONFIG] Prompt for configuration values"
+      echo "  [CONFIG] Write a minimal config.json (station settings: browser)"
       echo "  [SYSTEM] Configure tmpfs for /var/log and /tmp"
       echo "  [SYSTEM] Configure nftables firewall"
       echo "  [SYSTEM] Configure journald for volatile storage"
@@ -908,7 +936,7 @@ dry_run_report() {
       echo "  [SERVICES] Enable and start mcapp, lighttpd"
       ;;
     incomplete)
-      echo "  [CONFIG] Resume configuration prompts"
+      echo "  [CONFIG] Remove placeholder values from config.json"
       echo "  [PACKAGES] Verify/update packages"
       echo "  [DEPLOY] Verify/update application"
       echo "  [SERVICES] Enable and start services"
@@ -932,83 +960,10 @@ dry_run_report() {
       ;;
   esac
 
-  report_caddy_state
+  # Libs of an older --tag release do not have it; a dry run must not abort there.
+  if declare -F report_caddy_state >/dev/null; then report_caddy_state; fi
 
   echo ""
-}
-
-#──────────────────────────────────────────────────────────────────
-# CADDY / LIGHTTPD PORT-STATE REPORT (for --check dry-run output)
-#──────────────────────────────────────────────────────────────────
-# Live-inspects the system (not simulated) so --check reflects reality
-# regardless of detect_install_state()'s fresh/incomplete/upgrade/migrate
-# bucketing above. CADDY_CONFIG_VERSION and LIGHTTPD_MCAPP_CONF_VERSION are
-# defined in lib/packages.sh, already sourced by the time this runs.
-report_caddy_state() {
-  echo "Caddy / lighttpd port state:"
-
-  if command_exists caddy; then
-    local caddy_ver
-    caddy_ver=$(caddy version 2>/dev/null | head -1)
-    echo "  caddy binary:   present (${caddy_ver:-unknown version})"
-  else
-    echo "  caddy binary:   NOT installed (would run: apt-get install -y caddy)"
-  fi
-
-  if systemctl is-enabled --quiet caddy 2>/dev/null; then
-    echo "  caddy service:  enabled"
-  else
-    echo "  caddy service:  NOT enabled (would enable on install)"
-  fi
-
-  if systemctl is-active --quiet caddy 2>/dev/null; then
-    echo "  caddy service:  running"
-  else
-    echo "  caddy service:  NOT running (would start on install)"
-  fi
-
-  local caddyfile="/etc/caddy/Caddyfile"
-  local tls_enabled="false"
-  if [[ -f "$CONFIG_FILE" ]] && command_exists jq; then
-    tls_enabled=$(jq -r '.TLS_ENABLED // false' "$CONFIG_FILE" 2>/dev/null)
-  fi
-
-  # Use the full marker (version AND hostname) so the dry run reports the same
-  # verdict configure_caddy() will act on — a renamed box is stale even at the
-  # current version, because the rendered :443 site addresses embed the hostname.
-  local caddy_marker=""
-  if declare -F caddy_config_marker &>/dev/null; then
-    caddy_marker=$(caddy_config_marker)
-  else
-    caddy_marker="mcapp-caddy-config-version: ${CADDY_CONFIG_VERSION:-0}"
-  fi
-
-  if [[ -f "$caddyfile" ]] && grep -qF "$caddy_marker" "$caddyfile" 2>/dev/null; then
-    echo "  Caddyfile:      up to date (${caddy_marker})"
-  elif [[ "$tls_enabled" == "true" ]]; then
-    echo "  Caddyfile:      owned by ssl-tunnel-setup.sh (TLS_ENABLED in config.json) — untouched"
-  elif [[ -f "$caddyfile" ]]; then
-    echo "  Caddyfile:      present but outdated (would rewrite to version ${CADDY_CONFIG_VERSION})"
-  else
-    echo "  Caddyfile:      missing (would write ${caddyfile})"
-  fi
-
-  local lh_conf="/etc/lighttpd/conf-available/99-mcapp.conf"
-  if [[ -f "$lh_conf" ]] && grep -qF "mcapp-lighttpd-config-version: ${LIGHTTPD_MCAPP_CONF_VERSION:-0}" "$lh_conf" 2>/dev/null; then
-    echo "  lighttpd conf:  up to date (version ${LIGHTTPD_MCAPP_CONF_VERSION}, bound to 127.0.0.1:8082)"
-  else
-    echo "  lighttpd conf:  would migrate to 127.0.0.1:8082 (version ${LIGHTTPD_MCAPP_CONF_VERSION})"
-  fi
-
-  if ss -tln 2>/dev/null | grep -q ':80\b'; then
-    if ss -tlnp 2>/dev/null | grep ':80\b' | grep -q 'caddy'; then
-      echo "  port 80 owner:  caddy (expected)"
-    else
-      echo "  port 80 owner:  something other than caddy — check for a conflict"
-    fi
-  else
-    echo "  port 80 owner:  nothing listening"
-  fi
 }
 
 # Run main

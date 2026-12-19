@@ -21,6 +21,7 @@ from .logging_setup import get_logger
 from .runtime_state import (
     load_runtime_state as load_runtime_state,  # noqa: PLC0414 - explicit re-export for mypy
 )
+from .util import is_placeholder_callsign
 
 logger = get_logger(__name__)
 
@@ -34,7 +35,14 @@ logger = get_logger(__name__)
 # it should affect. LAT/LONG reuse config.json's own key spelling (not e.g.
 # GPS_LAT) so they flow through the exact same `_pluck_present` mapping below
 # with no extra wiring.
-_RUNTIME_OVERLAY_KEYS = frozenset({"CALL_SIGN", "MESHCOM_IOT_TARGET", "LAT", "LONG"})
+_RUNTIME_OVERLAY_KEYS = frozenset(
+    {"CALL_SIGN", "MESHCOM_IOT_TARGET", "LAT", "LONG", "STAT_NAME", "USER_INFO_TEXT"}
+)
+
+# "Drop this entry" marker for `_sanitize_overlay_value`. None cannot serve:
+# a JSON null LAT/LONG is a valid tombstone (position cleared) and must stay
+# distinguishable from an absent or invalid entry.
+_DROP: Any = object()
 
 # Coordinate bounds for LAT/LONG overlay entries — see `_sanitize_overlay_value`.
 _LAT_BOUNDS = (-90.0, 90.0)
@@ -46,9 +54,22 @@ _LON_BOUNDS = (-180.0, 180.0)
 _POSITION_KEYS = ("LAT", "LONG")
 
 
-def _sanitize_overlay_value(key: str, value: Any) -> Any | None:
+def _sanitize_coordinate(key: str, value: Any) -> Any:
+    """LAT/LONG entry: a finite in-range float, None (tombstone) or `_DROP`."""
+    if value is None:
+        return None  # tombstone, only valid as a pair (see the pair rule)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return _DROP
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        return _DROP
+    lo, hi = _LAT_BOUNDS if key == "LAT" else _LON_BOUNDS
+    return numeric if lo <= numeric <= hi else _DROP
+
+
+def _sanitize_overlay_value(key: str, value: Any) -> Any:
     """Per-key validation for one persisted runtime-overlay entry, returning
-    the sanitized value or `None` if it must be dropped (see `Config.load`'s
+    the sanitized value or `_DROP` if it must be dropped (see `Config.load`'s
     overlay docstring for why this exists at all — `runtime.json` is a plain
     file that can be hand-edited or half-written).
 
@@ -63,16 +84,16 @@ def _sanitize_overlay_value(key: str, value: Any) -> Any | None:
     already can't poison the callsign.
     """
     if key in ("CALL_SIGN", "MESHCOM_IOT_TARGET"):
-        return value.strip() if isinstance(value, str) and value.strip() else None
+        if not isinstance(value, str) or not value.strip():
+            return _DROP
+        # A placeholder overlay callsign must not hide a real file callsign.
+        return _DROP if key == "CALL_SIGN" and is_placeholder_callsign(value) else value.strip()
+    if key in ("STAT_NAME", "USER_INFO_TEXT"):
+        # "" is a tombstone hiding config.json's value; only non-strings drop.
+        return value if isinstance(value, str) else _DROP
     if key in ("LAT", "LONG"):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        numeric = float(value)
-        if not math.isfinite(numeric):
-            return None
-        lo, hi = _LAT_BOUNDS if key == "LAT" else _LON_BOUNDS
-        return numeric if lo <= numeric <= hi else None
-    return None
+        return _sanitize_coordinate(key, value)
+    return _DROP
 
 
 def _apply_position_pair_rule(overlay: dict[str, Any]) -> None:
@@ -96,6 +117,9 @@ def _apply_position_pair_rule(overlay: dict[str, Any]) -> None:
     key was corrupt would be the opposite mistake.
     """
     if all(key in overlay for key in _POSITION_KEYS):
+        if (overlay["LAT"] is None) != (overlay["LONG"] is None):
+            for key in _POSITION_KEYS:
+                del overlay[key]  # one null and one number: half a position
         return
     dropped = [key for key in _POSITION_KEYS if key in overlay]
     for key in dropped:
@@ -244,6 +268,8 @@ class Config:
 
     # Identity
     call_sign: str = ""
+    # CALL_SIGN as config.json has it, before the runtime overlay ("" if unset).
+    file_call_sign: str = ""
     user_info_text: str = ""
 
     # Transport configurations
@@ -328,11 +354,18 @@ class Config:
             if key not in _RUNTIME_OVERLAY_KEYS:
                 continue
             sanitized = _sanitize_overlay_value(key, raw_value)
-            if sanitized is not None:
+            if sanitized is not _DROP:
                 overlay[key] = sanitized
         _apply_position_pair_rule(overlay)
         data = {**file_data, **overlay}
-        return cls._from_dict(data)
+        # A placeholder callsign in config.json counts as unset.
+        if isinstance(data.get("CALL_SIGN"), str) and is_placeholder_callsign(data["CALL_SIGN"]):
+            data["CALL_SIGN"] = ""
+        cfg = cls._from_dict(data)
+        file_call = file_data.get("CALL_SIGN")
+        if isinstance(file_call, str) and not is_placeholder_callsign(file_call):
+            cfg.file_call_sign = file_call.strip()
+        return cfg
 
     @staticmethod
     def _get_default_path() -> Path:

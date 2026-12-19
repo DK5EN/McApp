@@ -28,8 +28,7 @@ as a placeholder, and what an unset field collapses to).
 INTERPRETER REQUIREMENT / SKIP POLICY
 -------------------------------------
 bootstrap/lib/config.sh is bash-4-only *by design* — it is a Debian installer
-library and uses `local -A` (associative arrays) in migrate_config() plus
-`${var^^}` / `${var,,}` case conversion in the prompt helpers. macOS ships
+library and uses `local -A` (associative arrays) in migrate_config(). macOS ships
 bash 3.2.57 at /bin/bash and nothing newer, so on a stock Mac this suite
 CANNOT run at all.
 
@@ -120,9 +119,8 @@ migrate_config
 """
 
 # Same stubs, driving write_config() directly instead of migrate_config().
-# write_config() takes every value as an explicit argument and never prompts
-# (prompting lives in collect_config(), which calls it), so it can be
-# exercised in isolation the same way. CONFIG_DIR is required too: write_config()
+# write_config() takes no argument and asks nothing, so it can be exercised in
+# isolation the same way. CONFIG_DIR is required too: write_config()
 # does `mkdir -p "$CONFIG_DIR"`.
 _WRITE_CONFIG_HARNESS = """
 set -euo pipefail
@@ -136,7 +134,7 @@ CONFIG_FILE="$1"
 CONFIG_DIR="$2"
 # shellcheck source=/dev/null
 source "$3"
-write_config "$4" "$5" "$6" "$7" "$8" "$9"
+write_config
 """
 
 # A representative full config.json, matching write_config()'s heredoc shape.
@@ -285,9 +283,8 @@ def _run_write_config(
     """Write case_dir/config.json via write_config() in a real bash subprocess.
 
     `pre_existing_config`, when given, is written to config.json first so
-    write_config()'s backup branch fires too. Fixed, representative argument
-    values are used throughout — the values themselves aren't under test,
-    only the resulting file modes are.
+    write_config()'s backup branch fires too. Only the resulting
+    file modes are under test.
     """
     case_dir.mkdir(parents=True, exist_ok=True)
     config_path = case_dir / "config.json"
@@ -303,12 +300,6 @@ def _run_write_config(
         str(config_path),
         str(case_dir),
         str(_CONFIG_SH),
-        "DK5EN",
-        "dk5en.local",
-        "48.2082",
-        "16.3738",
-        "Test Station",
-        "DK5EN Node",
     ]
     result = subprocess.run(  # noqa: S603 - fixed argv built above, no shell=True, fully offline
         argv,
