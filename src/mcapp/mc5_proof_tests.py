@@ -133,16 +133,13 @@ def _weak_key_cases() -> list[Case]:
     weak += [f"ec{ff}7f", f"ec{ff}ff", f"ed{ff}7f", f"ed{ff}ff", f"ee{ff}7f", f"ee{ff}ff"]
     weak += [y8 + "05", y8 + "85", z8 + "7a", z8 + "fa"]
     book = _book(Clock())
-    zero = bytes(pf.KEY_BODY_BYTES)
-    taken = False
-    try:
-        taken = bool(book.add_key(CALL, zero))
-    except pf.ProofError:
-        pass
+    # whether a zero signature fits depends on the hash, so try many creation times
+    zeros = [b"\0" + i.to_bytes(4, "big") + bytes(96) for i in range(64)]
+    taken = any(book.add_key(CALL, z) for z in zeros)
     return [
         ("W every key of small order is weak", all(pf.is_weak_key(bytes.fromhex(w)) for w in weak)),
         ("W normal keys are not", not any(pf.is_weak_key(_pair(n).public_key) for n in range(50))),
-        ("W a key body of zeros is refused", not taken),
+        ("W key bodies of zeros are refused", not taken),
     ]
 
 
