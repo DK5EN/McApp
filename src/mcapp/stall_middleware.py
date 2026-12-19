@@ -94,7 +94,9 @@ _BODY_WITHHELD_PREFIX = "/api/node-admin/keys"
 # Internet feed settings: the service holds a box token; the body is withheld
 # for the exact path and everything under it (not `/api/internet-feedX`).
 _BODY_WITHHELD_FEED = "/api/internet-feed"
-_BODY_WITHHELD_ROOTS = (_BODY_WITHHELD_PREFIX, _BODY_WITHHELD_FEED)
+# MeshCom 5: message text, images and voice (not `/api/mc5x`).
+_BODY_WITHHELD_MC5 = "/api/mc5"
+_BODY_WITHHELD_ROOTS = (_BODY_WITHHELD_PREFIX, _BODY_WITHHELD_FEED, _BODY_WITHHELD_MC5)
 
 
 def _body_withheld(path: object) -> bool:

@@ -111,6 +111,17 @@ from mcapp.lan_origin_more_tests import run_lan_origin_more_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
+from mcapp.mc5_link_tests import run_mc5_link_tests
+from mcapp.mc5_proof_tests import run_mc5_proof_tests
+from mcapp.mc5_raw_text_tests import run_mc5_raw_text_tests
+from mcapp.mc5_routes_tests import run_mc5_routes_tests
+from mcapp.mc5_send_guard_tests import run_mc5_send_guard_tests
+from mcapp.mc5_send_loss_tests import run_mc5_send_loss_tests
+from mcapp.mc5_send_order_tests import run_mc5_send_order_tests
+from mcapp.mc5_send_tests import run_mc5_send_tests
+from mcapp.mc5_service_tests import run_mc5_service_tests
+from mcapp.mc5_store_tests import run_mc5_store_tests
+from mcapp.mc5_transfer_tests import run_mc5_transfer_tests
 from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
@@ -393,6 +404,26 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     hey_path_ok = run_hey_path_tests()
     print(f"hey_path: {'PASS' if hey_path_ok else 'FAIL'}")
+
+    mc5_link_ok = run_mc5_link_tests()
+    mc5_store_ok = run_mc5_store_tests()
+    mc5_transfer_ok = run_mc5_transfer_tests()
+    mc5_proof_ok = await run_mc5_proof_tests()
+    print(f"mc5_proof: {'PASS' if mc5_proof_ok else 'FAIL'}")
+    mc5_service_ok = await run_mc5_service_tests()
+    print(f"mc5_service: {'PASS' if mc5_service_ok else 'FAIL'}")
+    mc5_send_ok = await run_mc5_send_tests()
+    print(f"mc5_send: {'PASS' if mc5_send_ok else 'FAIL'}")
+    mc5_send_order_ok = await run_mc5_send_order_tests()
+    print(f"mc5_send_order: {'PASS' if mc5_send_order_ok else 'FAIL'}")
+    mc5_send_loss_ok = await run_mc5_send_loss_tests()
+    print(f"mc5_send_loss: {'PASS' if mc5_send_loss_ok else 'FAIL'}")
+    mc5_send_guard_ok = await run_mc5_send_guard_tests()
+    print(f"mc5_send_guard: {'PASS' if mc5_send_guard_ok else 'FAIL'}")
+    mc5_raw_text_ok = await run_mc5_raw_text_tests()
+    print(f"mc5_raw_text: {'PASS' if mc5_raw_text_ok else 'FAIL'}")
+    mc5_routes_ok = await run_mc5_routes_tests()
+    print(f"mc5_routes: {'PASS' if mc5_routes_ok else 'FAIL'}")
 
     connection_lifecycle_ok = await run_connection_lifecycle_tests()
     print(f"connection_lifecycle: {'PASS' if connection_lifecycle_ok else 'FAIL'}")
@@ -729,6 +760,17 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and relayed_signal_ok
         and mheard_attribution_ok
         and hey_path_ok
+        and mc5_link_ok
+        and mc5_proof_ok
+        and mc5_service_ok
+        and mc5_routes_ok
+        and mc5_send_ok
+        and mc5_send_order_ok
+        and mc5_send_loss_ok
+        and mc5_send_guard_ok
+        and mc5_raw_text_ok
+        and mc5_store_ok
+        and mc5_transfer_ok
         and connection_lifecycle_ok
         and uptime_ok
         and delivery_rank_pin_ok
