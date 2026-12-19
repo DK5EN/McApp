@@ -526,7 +526,7 @@ async def _client_cases(tmp: Path) -> Cases:
     # dismiss and eviction tell the other pages
     dismissed = await env.svc.send_text_tracked("9999", "gone", 0, sign=False, client="page-4")
     await env.svc.dismiss_text(dismissed["id"])
-    ev = [p for p in env.names("mc5:text") if p["state"] == "dismissed"]
+    ev = [p for p in env.names("mc5:text") if p["state"] == "dismissed" and p["client"] == "page-4"]
     out.append(
         (
             "dismiss: event with the entry and state dismissed",

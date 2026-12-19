@@ -93,8 +93,8 @@ class Mc5Service(SendMixin, ProofsMixin, KeysMixin):
         self._key_lock = asyncio.Lock()  # one own_key / send_own_key at a time
         self._key_answer: tuple[int, asyncio.Future[int]] | None = None
         self._key_answer_s = key_answer_s
-        self._unrevoked: bytes | None = None
-        self._revocation: tuple[int, bytes] | None = None
+        self._unrevoked: list[bytes] = []
+        self._revocations: dict[int, bytes] = {}
         self._init_proofs()
         self._init_send()
         self._view: dict[tuple[str, int], tuple[dict[str, Any], float]] = {}

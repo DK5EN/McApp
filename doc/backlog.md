@@ -289,3 +289,12 @@ Plan: `doc/plans/2026-12-19_2000-browser-setup-plan.md`, ADR-0025.
 
 - **Not proven on real hardware:** flashing a card and installing on a Pi, and a real node supplying the callsign during FIRST setup (BLE, App Link, UDP). Proven on mcapp.local 2026-12-19: on an installed box the node supplies callsign and GPS over BLE.
 - The history of the "No Filter" view cannot be scrolled back: no backend serves a page for all conversations together. The webapp no longer asks for one.
+
+## B34 — MeshCom 5 app follow-ups (2026-12-19)
+
+Plan: `doc/plans/2026-12-19_1947-mc5-app-finish-plan.md`, ADR-0026.
+
+- **Switch it on in production** once the radio test passed: `MC5_RADIO_TESTED = True` (`src/mcapp/mc5/wiring.py`), release notes, README.
+- **Real devices:** recording on an iPhone and an Android phone, and a really refused microphone permission (a test browser cannot produce one).
+- An EMCOM text that contains `:ack<digit>` or `:sto<digit>` is still hidden by the acknowledgement filters, which run before the EMCOM rule.
+- Kept key revocations live in memory only: a restart before "Send key again" forgets them.

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 AAD = "mc5.own_key"
 MAX_KEYS_PER_CALL = 4
 MAX_KEYS = 500
+REVOCATIONS_MAX = 16
 KEY_SEND_EVERY_S = 3600.0
 KEY_ANSWER_S = 1.5  # a node that refuses a key says so at once
 _SPACES = re.compile(r"\s+")
@@ -195,8 +196,8 @@ class KeysMixin:
         _key_lock: asyncio.Lock
         _key_answer: tuple[int, asyncio.Future[int]] | None
         _key_answer_s: float
-        _unrevoked: bytes | None  # revocation of a replaced key that may not be on air
-        _revocation: tuple[int, bytes] | None  # the last one sent, with its reference
+        _unrevoked: list[bytes]  # revocations of replaced keys that may not be on air
+        _revocations: dict[int, bytes]  # sent ones by reference, for a late ERROR
         _node: link.State_ | None
         _clock: Callable[[], float]
         _emit: Callable[[str, dict[str, Any]], Awaitable[None]]
@@ -291,12 +292,12 @@ class KeysMixin:
             raise Mc5Error(409, "the node is not connected")
         self._last_key_send = None  # the revocation is no send of the new key
         if delivered is None:
-            self._unrevoked = revoked
+            self._unrevoked.append(revoked)
         sent = False
         with contextlib.suppress(Mc5Error):
             sent = await self._send_own_key(node.callsign)
         own = self._own_json() or {}
-        return own if sent and self._unrevoked is None else {**own, "sent": False}
+        return own if sent and not self._unrevoked else {**own, "sent": False}
 
     async def _restore_key(self, old: tuple[KeyPair, int]) -> None:
         self._own = old
@@ -326,7 +327,9 @@ class KeysMixin:
         answer: asyncio.Future[int] = asyncio.get_running_loop().create_future()
         self._key_answer = (ref, answer)
         if not stamp:
-            self._revocation = (ref, body)
+            self._revocations[ref] = body
+            while len(self._revocations) > REVOCATIONS_MAX:
+                del self._revocations[next(iter(self._revocations))]
         before = self._last_key_send
         sent = await self._deliver(link.build_key_tx(ref, body))
         if sent is not True:
@@ -341,7 +344,7 @@ class KeysMixin:
             return True  # the node took it; it may still give up later (`_on_key_error`)
         self._last_key_send = before
         if not stamp:
-            self._revocation = None  # the caller knows
+            self._revocations.pop(ref, None)  # the caller knows
         if reason == link.Reason.TOO_OFTEN:
             raise Mc5Error(429, "the node refused: too many keys in this hour")
         raise Mc5Error(409, f"the node refused the key, reason {reason}")
@@ -355,8 +358,9 @@ class KeysMixin:
         if waiting is not None and waiting[0] == f.reference and not waiting[1].done():
             waiting[1].set_result(int(f.reason))
         else:
-            if self._revocation is not None and self._revocation[0] == f.reference:
-                self._unrevoked = self._revocation[1]  # the old key is not revoked on air yet
+            body = self._revocations.pop(f.reference, None)
+            if body is not None and body not in self._unrevoked:
+                self._unrevoked.append(body)  # the old key is not revoked on air yet
             await self._notice("key", int(f.reason))  # too late for the caller: tell the page
 
     async def send_own_key(self) -> None:
@@ -366,16 +370,16 @@ class KeysMixin:
                 raise Mc5Error(409, "there is no own key")
             last = self._last_key_send
             if (
-                self._unrevoked is None
+                not self._unrevoked
                 and last is not None
                 and 0 <= self._clock() - last < KEY_SEND_EVERY_S
             ):
                 raise Mc5Error(429, "the key was sent less than an hour ago")
-            if self._unrevoked is not None:
-                body = self._unrevoked
+            while self._unrevoked:
+                body = self._unrevoked[0]
                 if await self._send_key_body(body, stamp=False) is not True:
                     raise Mc5Error(409, "the node did not take the key, try again")
-                self._unrevoked = None
+                self._unrevoked.remove(body)
             if not await self._send_own_key(node.callsign):
                 raise Mc5Error(409, "the node did not take the key, try again")
 

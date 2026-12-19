@@ -372,6 +372,20 @@ WebSocket to the node on the LAN (`ws://<ip>:8002/applink`) carrying the BLE pho
 - **RAK4631 + W5100S**: App Link turns the node's ext-UDP off (no `pos` RSSI/SNR, no UDP fallback, no pong forwarding on official firmware). The GUI warns before connecting.
 - **Meshmap identity over App Link** is the last BLE MAC seen for the same FULL callsign (`internet_feed_identity.py`), else `CALL|BLE|`.
 
+## MeshCom 5 (`src/mcapp/mc5/`, `/api/mc5/*`)
+
+Emergency texts (EMCOM), signatures, keys, images, voice and files over the node's app frames (type `0x4D`, BLE and App Link). Contract and rules: `doc/mc5.md`; ADR-0026. Try it without a node: `scripts/mc5_demo.sh start` (fake node), end to end `scripts/mc5_e2e.py`.
+
+- **Off in production until the radio test passed**: `MC5_RADIO_TESTED` plus the dev-only marker `mc5/preview.json`, which the production bundle must not ship. Nothing transmits in a test; `scripts/mc5_two_nodes.py` DOES.
+- **Only `SENT` proves that a text went out.** An echo proves nothing, and an `ERROR` for a repeat means "not confirmed", never "not sent" (the first try may be on air). A wrong "not sent" makes the operator send an emergency text twice.
+- **The result of a write to the node has three values**: sent, surely not sent, unknown. `success: false`, 409 and 5xx of ble_service are unknown. The client for `0x4D` frames never repeats by itself.
+- **One unanswered text at a time**, higher priority first; repeats use the same reference, because the node recognises the last 4 texts for 60 s by it. A new connection ends the repeats (`BLEStatus.links` counts also a drop shorter than a tick).
+- **Waits and ages run on the monotonic clock** (`_mono`): a Pi without network time jumps by days.
+- **`client` is the id of one text for its whole life.** The webapp sends it again unchanged, the backend then sends nothing twice. Own unsent texts live in the browser (`mc5Text:<client>`, one key per row).
+- **EMCOM passes the spam filter and the blocked texts, a blocked station stays blocked**, also for images, voice and files (operator decision 2026-12-19).
+- **A signature or key revocation that cannot go out is tried again or reported, never dropped.**
+- `mc5/link_vectors.txt` is canonical in the FIRMWARE repo (copy, never edit here). The voice codec (Codec2 1200, WASM) is built in the webapp by `scripts/build-codec2.sh`; its source ships along for the LGPL.
+
 ## Key Gotchas
 
 - **A `#TAG` destination is a hashtag channel, not a callsign, and `is_group()` stays numeric** (ADR-0021). `compute_conversation_key`'s DM branch splits on the first hyphen (`"#OE-SOTA"` → `"#OE<>DK5EN"`), so misclassifying a tag collapsed distinct tags. The sibling predicates `is_hashtag()` / `dst_kind()` / `resolve_dst_target()` in `commands/parsing.py` sit beside `is_group()` because widening `is_group` would break a corpus mirrored in mc-chat and the webapp. Classification is **case-insensitive and NOT length-bounded** (the RfC's 9-char cap is send-side grammar, enforced at the API boundary). `dst_kind` returns `"unknown"`, never `"direct"`, for a `#`-prefixed value failing the tag charset. No prefix/subscription matching exists (RfC US-3 contradicts its own examples). Contract: `commands/hashtag_dst_vectors.json` (sha256-pinned by `hashtag_dst_tests.py`). Background: `MeshCom-Hashtag-prep.md`.

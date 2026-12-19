@@ -4,12 +4,17 @@ answer, the inbox count, a short drop of the link during a transfer."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import sqlite3
 import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from .mc5 import link
 from .mc5.inbox import Mc5Inbox
+from .mc5.proof import ProofItem
+from .mc5.service_proofs import PROOF_GIVE_UP_S, PROOF_RETRY_S, ProofJob
 from .mc5.service_view import Mc5Error
 from .mc5_send_loss_tests import BATCH_S, _env, _later, _post
 from .mc5_send_order_tests import LONG, air, refs, state_of
@@ -247,12 +252,179 @@ async def _transfer_case(tmp: Path) -> Cases:
     ]
 
 
+async def _review_cases(tmp: Path) -> Cases:
+    out: Cases = []
+    # the wall clock jumps (no network time at the start): nothing ages by it
+    env = await Env(tmp, "j.db").open()
+    await env.online()
+    waiting = await env.svc.send_text_tracked("9999", "waiting", 1, sign=False)
+    env.svc._clock = lambda: env.t[0] + 90_000
+    env.advance(1)
+    await env.svc.tick()
+    out.append(
+        (
+            "clock jumps 25 h: a waiting text stays",
+            [t["id"] for t in env.svc.state()["texts"]] == [waiting["id"]]
+            and all(t["state"] != "dismissed" for t in env.names("mc5:text")),
+        )
+    )
+    # refused in the end: pages that got it with a state list drop it, the sender keeps its row
+    env = await Env(tmp, "g.db").open()
+    await env.online()
+
+    async def no(_frame: bytes) -> bool:
+        return False
+
+    env.svc._send_frame = no
+    status = await _status(env.svc.send_text_tracked("9999", "refused", 1, sign=False, client="c1"))
+    last = (env.names("mc5:text") or [{"state": None}])[-1]
+    out.append(
+        (
+            "refused POST: `dismissed` for the entry, without the client id",
+            status == 409 and last["state"] == "dismissed" and last["client"] is None,
+        )
+    )
+    # refused while a second text waits behind it: no list ever shows the first as not_sent
+    env = await Env(tmp, "g2.db").open()
+    await env.online()
+    lists: list[list[str]] = []
+    writes = 0
+
+    async def slow(_frame: bytes) -> bool | None:
+        nonlocal writes
+        writes += 1
+        await asyncio.sleep(0.02)
+        lists.append([f"{t['text']} {t['state']}" for t in env.svc.state()["texts"]])
+        return False if writes == 1 else None
+
+    env.svc._send_frame = slow
+    first, second = await asyncio.gather(
+        _status(env.svc.send_text_tracked("9999", "one", 1, sign=False, client="c1")),
+        _status(env.svc.send_text_tracked("9999", "two", 1, sign=False, client="c2")),
+    )
+    out.append(
+        (
+            "refused with a second text behind it: gone before the next one goes out",
+            (first, second) == (409, 200)
+            and lists == [["one waiting", "two waiting"], ["two waiting"]],
+        )
+    )
+    # two replaced keys, both revocations in doubt
+    env = await Env(tmp, "r.db").open()
+    await env.online()
+    await env.svc.own_key(replace=False)
+    real = env.node.send_frame
+
+    async def unsure(frame: bytes) -> bool | None:
+        await real(frame)
+        return None
+
+    env.svc._send_frame = unsure
+    await env.svc.own_key(replace=True)
+    await env.svc.own_key(replace=True)
+    env.svc._send_frame = real
+    key_op = link.Op.KEY_TX
+    before = [f[5:] for f in env.node.ops(key_op)]
+    await env.svc.send_own_key()
+    after = [f[5:] for f in env.node.ops(key_op)][len(before) :]
+    out.append(
+        (
+            "two revocations in doubt: both go out again, in order, then the key",
+            len(after) == 3 and after[:2] == [before[0], before[2]],
+        )
+    )
+    return out
+
+
+async def _database_cases(tmp: Path) -> Cases:
+    out: Cases = []
+    # an error in the database while proofs are sent again
+    env = await Env(tmp, "p.db").open()
+    await env.online()
+    await env.svc.own_key(replace=False)
+    env.svc._unsent_proofs = [ProofJob([ProofItem(n, bytes(8))], env.t[0]) for n in (1, 2)]
+    save, calls = env.svc._keys.save_proof, 0
+
+    async def locked(row: dict[str, Any], key_number: bytes) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise sqlite3.OperationalError("database is locked")
+        await save(row, key_number)
+
+    env.svc._keys.save_proof = locked  # type: ignore[method-assign]  # fails once
+    env.advance(1)
+    with contextlib.suppress(sqlite3.OperationalError):
+        await env.svc.tick()
+    env.advance(PROOF_RETRY_S + 1)
+    await env.svc.tick()
+    shown = [env.last_proof_state("DK5EN-1", n) for n in (1, 2)]
+    out.append(
+        (
+            "database locked once: both signatures are sent and shown",
+            shown == ["confirmed", "confirmed"] and env.svc._unsent_proofs == [],
+        )
+    )
+
+    # ... and broken for good: the node has the proof, it goes out once; giving up tells the user
+    async def broken(row: dict[str, Any], key_number: bytes) -> None:
+        raise sqlite3.OperationalError(f"disk full, {len(row)} fields, key {len(key_number)}")
+
+    env.svc._keys.save_proof = broken  # type: ignore[method-assign]  # fails for good
+    before_tx = len(env.node.ops(link.Op.PROOF_TX))
+    env.svc._unsent_proofs = [ProofJob([ProofItem(3, bytes(8))], env.t[0])]
+    for _ in range(6):
+        await _later(env, PROOF_RETRY_S + 1)
+    once = len(env.node.ops(link.Op.PROOF_TX)) - before_tx
+    env.svc._unsent_proofs = [ProofJob([ProofItem(4, bytes(8))], env.t[0] - PROOF_GIVE_UP_S - 1)]
+    for _ in range(3):
+        await _later(env, PROOF_RETRY_S + 1)
+    out.append(
+        (
+            "database broken for good: one proof on air, one notice when given up",
+            once == 1 and len(env.names("mc5:notice")) == 1 and env.svc._unsent_proofs == [],
+        )
+    )
+    return out
+
+
+async def _late_error_case(tmp: Path) -> Cases:
+    out: Cases = []
+    key_op = link.Op.KEY_TX
+    # two revocations out, the node drops the first one later
+    env = await Env(tmp, "r2.db").open()
+    await env.online()
+    await env.svc.own_key(replace=False)
+    await env.svc.own_key(replace=True)
+    await env.svc.own_key(replace=True)
+    first = env.node.ops(key_op)[0]
+    await env.svc.on_node_bytes(f_error(key_op, _ref(first), 6))
+    count = len(env.node.ops(key_op))
+    await env.svc.send_own_key()
+    out.append(
+        (
+            "late ERROR for the older of two revocations: it goes out again",
+            env.node.ops(key_op)[count][5:] == first[5:],
+        )
+    )
+    return out
+
+
 async def run_mc5_send_guard_tests() -> bool:
     """Return True iff every guard holds."""
     results: Cases = []
     with tempfile.TemporaryDirectory() as raw:
         for i, case in enumerate(
-            (_piece_cases, _queue_cases, _key_cases, _inbox_cases, _transfer_case)
+            (
+                _piece_cases,
+                _queue_cases,
+                _key_cases,
+                _inbox_cases,
+                _transfer_case,
+                _review_cases,
+                _database_cases,
+                _late_error_case,
+            )
         ):
             sub = Path(raw) / f"s{i}"
             sub.mkdir()

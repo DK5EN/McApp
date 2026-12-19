@@ -61,6 +61,7 @@ class OutText:
     tries: int = 0
     done_at: float = 0.0
     seq: int = 0  # order of arrival
+    born: float = 0.0  # monotonic: a corrected wall clock must not age an entry
     started: bool = False  # a piece went out (or may have): it counts as unanswered
     first_try: float = 0.0
     link_id: int = 0  # the connection it went out on
@@ -149,6 +150,7 @@ class SendMixin:
             frames,
             seq=self._text_seq,
             client=client,
+            born=self._mono(),
         )
         self._out[entry.id] = entry  # before sending: the answer can overtake the send call
         entry.last_try = math.inf
@@ -162,8 +164,6 @@ class SendMixin:
         finally:
             entry.settled.set()
         if entry.refusal is not None:
-            self._out.pop(entry.id, None)
-            self._texts.forget(ref)
             raise entry.refusal
         if not entry.announced and self._out.get(entry.id) is entry:
             entry.announced = True
@@ -208,7 +208,7 @@ class SendMixin:
         if not done:
             raise Mc5Error(429, "too many texts are waiting")
         sent = [e for e in done if e.state == "sent"]
-        victim = min(sent or done, key=lambda e: e.created)
+        victim = min(sent or done, key=lambda e: e.seq)
         self._forget_entry(victim)
         return victim
 
@@ -236,7 +236,7 @@ class SendMixin:
         now = self._clock()
         return [
             e.json()
-            for e in sorted(self._out.values(), key=lambda e: e.created)
+            for e in sorted(self._out.values(), key=lambda e: e.seq)
             if e.state != "sent" or now - e.done_at <= SENT_SHOWN_S
         ]
 
@@ -287,7 +287,7 @@ class SendMixin:
         why = self._blocker()
         if why is not None:
             if refuse:
-                self._refuse(e, why)
+                await self._refuse(e, why)
             else:
                 await self._set_text(e, "not_sent", why)
             return
@@ -296,8 +296,9 @@ class SendMixin:
         e.started, e.first_try, e.link_id = True, self._mono(), self._link_id()
         await self._send_pieces(e, refuse=refuse)
 
-    @staticmethod
-    def _refuse(e: OutText, why: str) -> None:
+    async def _refuse(self, e: OutText, why: str) -> None:
+        """The POST raises and no entry stays. It goes right here, before the queue goes on: no
+        state list may show it as `not_sent`, the page would take that for the last word."""
         e.state, e.reason = "not_sent", why
         e.refusal = Mc5Error(
             409,
@@ -305,6 +306,10 @@ class SendMixin:
             if why == "link_lost"
             else "the node does not listen for MeshCom 5",
         )
+        self._out.pop(e.id, None)
+        self._texts.forget(e.ref)
+        e.client = None  # a list may have shown it as `waiting`: the page keeps its own row
+        await self._gone(e)
 
     async def _step_active(self, e: OutText, now: float) -> bool:
         why = self._blocker()
@@ -346,7 +351,7 @@ class SendMixin:
             if sent is not True:
                 if sent is False and i == 0 and e.tries == 0:  # surely nothing went out
                     if refuse:
-                        self._refuse(e, "link_lost")
+                        await self._refuse(e, "link_lost")
                     else:
                         await self._set_text(e, "not_sent", "link_lost")
                 else:
@@ -399,9 +404,9 @@ class SendMixin:
     # ------------------------------------------------------------ time
 
     async def _tick_texts(self) -> None:
-        now = self._clock()
+        now = self._mono()
         for e in list(self._out.values()):
-            if now - e.created > TEXTS_KEEP_S:
+            if e.state != "waiting" and now - e.born > TEXTS_KEEP_S:
                 self._forget_entry(e)
                 await self._gone(e)  # open pages drop the row, they do not call it lost
         await self._kick()

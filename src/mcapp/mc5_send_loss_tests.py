@@ -390,7 +390,7 @@ async def _key_cases(tmp: Path) -> Cases:
             status == 429
             and again == 429
             and env.svc.keys()["own"]["fingerprint"] == old
-            and env.svc._unrevoked is None,
+            and env.svc._unrevoked == [],
         )
     )
     return out

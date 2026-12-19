@@ -227,10 +227,10 @@ class ProofsMixin:
         now = self._mono()
         jobs, self._unsent_proofs = self._unsent_proofs, []
         for job in jobs:
-            if now - job.since > PROOF_GIVE_UP_S:
-                await self._unsigned(*(i.msg_id for i in job.items))
-            elif now < job.next_at:
+            if now < job.next_at:
                 self._unsent_proofs.append(job)
+            elif now - job.since > PROOF_GIVE_UP_S:
+                await self._unsigned(*(i.msg_id for i in job.items))
             else:
                 await self._send_proof(job)
 
@@ -240,14 +240,20 @@ class ProofsMixin:
         await self._notice("proof", reason)
 
     async def _mark_own(self, msg_ids: list[int], state: ProofState) -> None:
-        """What the own messages show: nobody sends our proof back to us, so it is set here."""
+        """What the own messages show: nobody sends our proof back to us, so it is set here.
+        An error in the database costs the stored state only: the page is told all the same, and
+        a proof the node has is never sent again for it."""
         if self._own is None or self._node is None:
             return
         call = self._node.callsign.upper()
         number = proof.key_number(self._own[0].public_key)
         for msg_id in map(proof.mask_id, msg_ids):
             self._proof_keys[(call, msg_id)] = number
-            await self._publish(call, msg_id, state)
+            try:
+                await self._publish(call, msg_id, state)
+            except Exception:
+                logger.exception("MeshCom 5 proof state not stored")
+                await self._emit("mc5:proof", proof_json(call, msg_id, state, int(self._clock())))
 
     async def _on_proof_error(self, f: link.ErrorFrame) -> None:
         """No gap on the channel for 5 minutes, the node dropped the proof: send it again."""
