@@ -12,30 +12,11 @@ Rendering on the client, the Raspberry Pi is only a lightweight proxy database s
 
 ### Installation
 
-Run this single command on a Raspberry Pi Zero 2 W for fresh install, update, or repair:
+From an empty SD card to a running McApp: six steps. The installer asks no questions; you set up your station in the browser afterwards.
 
-# Install latest stable release
+> **Note:** this describes every release after v2.2.2. The installer of v2.2.2 and older still asks for callsign and position in the terminal; answer there, and the setup page in step 6 does not appear.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/DK5EN/McApp/main/bootstrap/mcapp.sh | sudo bash
-```
-
-The script auto-detects its context and does the right thing:
-
-- **Fresh install**: Prompts for configuration, installs everything
-- **Update**: Checks versions, updates if newer available
-- **Incomplete**: Resumes configuration prompts
-- **Migration**: Upgrades from old install scripts
-- **Dev mode** (`--dev`): Installs the latest pre-release instead of the latest stable release
-
-A piped install is pinned: the bootstrap script resolves one release tag
-(latest stable by default, latest pre-release under `--dev`, or the tag from
-`--tag`) and fetches its libs, templates, and app from that same tag — the
-command above run again later on the same tag reproduces the same box. See
-[Pinning to a specific release](#pinning-to-a-specific-release) below and
-[`doc/reference/version-logic.md`](doc/reference/version-logic.md) for the resolution rules.
-
-#### Will it run on my Pi?
+#### 1. Check your Raspberry Pi
 
 | Model                                              | Operating system                                  | Runs McApp?                                 |
 | -------------------------------------------------- | ------------------------------------------------- | ------------------------------------------- |
@@ -44,63 +25,97 @@ command above run again later on the same tag reproduces the same box. See
 | Same models                                        | Desktop image (any)                               | No, the installer refuses it on every model |
 | Zero, Zero W, Pi 1, early Pi 2 (before v1.2)       | any                                               | No, the processor is 32-bit only            |
 
-Check an installed system with `dpkg --print-architecture`: it must print `arm64`. If it prints `armhf`, the installer stops on a fresh install and tells you to reflash.
+You also need:
 
-#### Requirements
+- An SD card with 8 GB or more
+- A network with internet access
+- A MeshCom node, in Bluetooth range of the Pi or in the same network
 
-- Raspberry Pi Zero 2W (or any 64-bit capable Pi, see the table above)
-- Raspberry Pi OS Lite (64-bit), Debian Bookworm (12) or Trixie (13); no Desktop image
-- Python 3.11+ (provided by the OS — no manual install needed)
-- 512MB RAM
-- SD card (8GB+)
-- Internet Network connectivity
-- MeshCom Node in Bluetooth range, but also support UDP communication
-- Supports mDNS name resultion
-- Looks for Fritz!Box DNS server in your environment
+#### 2. Flash the SD card
 
-| Debian              | Python | Firewall | Status         |
-| ------------------- | ------ | -------- | -------------- |
-| Trixie (13) Light   | 3.13   | nftables | Primary target |
-| Bookworm (12) Light | 3.11   | iptables | Supported      |
+Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
 
-The bootstrap script auto-detects the Debian version and uses the appropriate Python and firewall packages.
-
-#### Flashing the SD Card
-
-Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to flash the SD card:
-
-1. Select **Raspberry Pi Zero 2 W** as device model
+1. Select your Raspberry Pi model, for example **Raspberry Pi Zero 2 W**
 
    ![Select Pi Zero 2W](doc/reference/img/1_Flash-PiZero2W.png)
 
-2. Under **Raspberry Pi OS (other)**...
+2. Open **Raspberry Pi OS (other)**
 
    ![Select Other OS](doc/reference/img/2_OtherOS.png)
 
-3. ...choose **Raspberry Pi OS Lite (64-bit)** — Debian Trixie, no desktop environment
+3. Select **Raspberry Pi OS Lite (64-bit)**
 
    ![Select Lite OS](doc/reference/img/3_LightOS.png)
 
-4. Select your SD card and flash
+4. Select your SD card
 
    ![Select SD Card](doc/reference/img/4_SelectCard.png)
 
-> **Note:** After selecting the SD card, the Imager prompts you to configure hostname, user, WiFi, and SSH. Set these before writing — this avoids manual setup after first boot.
+5. The Imager now asks for settings. **Do not skip them**, or you cannot log in later:
 
-#### Configuration
+   | Setting               | What to enter                                                            |
+   | --------------------- | ------------------------------------------------------------------------ |
+   | Hostname              | A short name, for example `mcapp`. It becomes the address `mcapp.local`. |
+   | Username and password | Choose your own and write them down                                      |
+   | WiFi                  | Network name, password and country. A Zero 2 W supports 2.4 GHz only.    |
+   | SSH                   | Switch it on, with password login                                        |
 
-During first install, you'll be prompted for:
+6. Write the card, put it into the Pi and connect the power. The first start takes a few minutes.
 
-| Setting      | Example             | Description                          |
-| ------------ | ------------------- | ------------------------------------ |
-| Callsign     | `DX9XX-99`          | Your ham radio callsign with SSID    |
-| User info    | `My Node \| Munich` | Text returned by `!userinfo` command |
-| Node address | `mcapp.local`       | MeshCom node hostname or IP          |
-| Latitude     | `48.2082`           | Your station latitude                |
-| Longitude    | `16.3738`           | Your station longitude               |
-| City         | `Munich`            | Your city (for weather reports)      |
+#### 3. Log in
 
-Configuration is stored in `/etc/mcapp/config.json`.
+Open a terminal on your computer (on Windows: PowerShell) and use your own username and hostname:
+
+```bash
+ssh myname@mcapp.local
+```
+
+Answer the first question with `yes`, then enter your password. Nothing appears while you type it; that is normal.
+
+If the name is not found, wait a few minutes and try again, or use the IP address your router shows for the Pi.
+
+#### 4. Install McApp
+
+Paste this line and press Enter:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DK5EN/McApp/main/bootstrap/mcapp.sh | sudo bash
+```
+
+The installer first checks the system. If something does not fit, it stops before it changes anything and tells you what to do.
+
+#### 5. Open McApp in the browser
+
+The installer ends with the address to open, for example `http://mcapp.local/webapp/`. Use any computer, tablet or phone in the same network.
+
+#### 6. Connect your node
+
+The setup page opens by itself:
+
+![The setup page: connect your node, or type your callsign](doc/reference/img/5_Setup.png)
+
+- **Bluetooth or App Link:** connect your node. McApp takes the callsign from it, so you type nothing.
+- **Network (UDP) only:** type your callsign with SSID, for example `DX9XX-99`. On the node, set the address of the Pi as the external UDP address.
+
+City, position and info text are optional. If your node has a GPS position, McApp uses that one. You can change everything later under **Settings**, in the **Station** card:
+
+![Settings, General: the Station card](doc/reference/img/6_Settings-Station.png)
+
+#### Updating
+
+Use the **Update** page in McApp, or run the command from step 4 again. Your settings and messages stay.
+
+#### Good to know
+
+| Debian        | Python | Firewall | Status         |
+| ------------- | ------ | -------- | -------------- |
+| Trixie (13)   | 3.13   | nftables | Primary target |
+| Bookworm (12) | 3.11   | iptables | Supported      |
+
+- **64-bit or not?** `dpkg --print-architecture` must print `arm64`. If it prints `armhf`, the system is 32-bit.
+- **Where settings live:** what you set in the browser is stored in `/var/lib/mcapp/runtime.json` and wins over `/etc/mcapp/config.json`. See [`doc/reference/configuration.md`](doc/reference/configuration.md).
+- **What the command does:** it installs, updates, repairs, or upgrades from the old install scripts, whichever fits. `--dev` installs the latest pre-release.
+- **One release per run:** script, libraries, templates and app come from the same release tag. See [Pinning to a specific release](#pinning-to-a-specific-release) and [`doc/reference/version-logic.md`](doc/reference/version-logic.md).
 
 #### Command-Line Options
 
@@ -108,7 +123,7 @@ Configuration is stored in `/etc/mcapp/config.json`.
 sudo ./mcapp.sh --check       # Dry-run, show what would change
 sudo ./mcapp.sh --force       # Force reinstall everything
 sudo ./mcapp.sh --fix         # Repair broken installation
-sudo ./mcapp.sh --reconfigure # Re-prompt for configuration
+sudo ./mcapp.sh --reconfigure # Show where to change the station settings (browser)
 sudo ./mcapp.sh --dev         # Install latest development pre-release
 sudo ./mcapp.sh --tag v1.6.13 # Install a specific release tag (pins libs+templates+app too)
 sudo ./mcapp.sh --ref development # Force just the bootstrap tree ref, independent of the app version
@@ -194,7 +209,7 @@ Set up a cron job for automatic updates:
 
 ```bash
 # /etc/cron.d/mcapp-update
-0 4 * * * root curl -fsSL https://raw.githubusercontent.com/DK5EN/McApp/main/bootstrap/mcapp.sh | bash --quiet 2>&1 | logger -t mcapp-update
+0 4 * * * root curl -fsSL https://raw.githubusercontent.com/DK5EN/McApp/main/bootstrap/mcapp.sh | bash -s -- --quiet 2>&1 | logger -t mcapp-update
 ```
 
 #### Frontend-Triggered Updates (OTA)

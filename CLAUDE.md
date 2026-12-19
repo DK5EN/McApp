@@ -70,6 +70,19 @@ System-level machine state is versioned by `SYSTEM_EPOCH` in `bootstrap/mcapp.sh
 
 **Deliberate exception (review campaign 2026-12-13):** `remove_bloat_packages`, `configure_ssh_hardening` and `install_apt_deps` (apt `--force-confdef --force-confold`) changed without raising their rows. Each change only makes the step less destructive or affects only a future full run; raising `install_apt_deps` would run a full apt upgrade on every box. Recorded in a `converge.sh` comment; do not "fix" it by bumping the rows.
 
+## Station Setup in the Browser (`/api/station`)
+
+The installer asks nothing; callsign, position, city and info text are set on the webapp's `/setup` page or in Settings > General > Station. ADR-0025; plan and contract: `doc/plans/2026-12-19_2000-browser-setup-plan.md`.
+
+- **The service cannot write `/etc/mcapp`**, so everything goes into the runtime overlay `/var/lib/mcapp/runtime.json`, which wins over `config.json`. Clearing is a tombstone (`null` for BOTH `LAT` and `LONG`, `""` for the texts), because a removed key would bring the file's value back. `save_runtime_state` is locked; three writers share the file.
+- **`XX0XXX`, `DK0XXX`, `DX0XXX` (any SSID) mean "no callsign"** everywhere: config, overlay, node `I` register, internet feed, and `realCall()` in the webapp. Without a callsign McApp receives normally, and every send is refused with `send_failed` on both transports. Never swallow it.
+- **One path for a callsign** (`StationService.apply_known_callsign`, under `station.lock`): boot, PUT and the BLE `I` register. The UDP target follows only while its kind is `config` and it is the placeholder or `<old call>.local`; it is derived, never persisted.
+- **The connected node wins**: a different `call_sign` or any position is a 409 while it supplies that value. `cached_gps` must be cleared on disconnect, or a typed position stays refused until a restart.
+- **A call seen in UDP node frames is only a suggestion in the webapp.** The backend learns the callsign from the BLE `I` register alone, so locking the field on `messages.node` made a UDP-only setup report "saved" without sending anything.
+- **`is_station_callsign` is wider than `CALLSIGN_STRICT_RE`** (firmware rule, `DL50ABC`); the strict one stays for command targets.
+- **Installer checks run before anything is written** (`check_install_requirements`, fresh install only). Test them under a live `set -e`: `f || rc=$?` switches errexit off and hid a silent abort.
+- Fresh-install test on a real Debian: `scripts/container-tests/fresh-install/run.sh` plus `screenshots.mjs`, which also makes the README pictures. Rerun it when the setup page changes.
+
 ## Coexisting with other software
 
 A McApp update must not break what else runs on the box (field report 2026-11-06: an operator saved `nft list ruleset` over `/etc/nftables.conf`, the dump lost our marker, and a bootstrap run replaced the file). Plan: `doc/archive/2026-11-06_2053-install-coexistence-plan.md`; operator guide: `doc/runbook/RB-005-other-software-on-the-box.md`.

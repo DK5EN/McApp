@@ -20,6 +20,7 @@ import json
 import os
 import stat
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,11 @@ DEFAULT_RUNTIME_PATH = Path("/var/lib/mcapp/runtime.json")
 # Env override name, matching the repo's existing `MCAPP_*` convention
 # (`MCAPP_ENV`, `MCAPP_BLE_MODE`, `MCAPP_BLE_API_KEY`).
 RUNTIME_STATE_ENV = "MCAPP_RUNTIME_STATE"
+
+# Callers (identity, GPS, UDP target, internet feed identity) run in worker
+# threads; the read-merge-replace below must not interleave or one writer's
+# key is lost.
+_SAVE_LOCK = threading.Lock()
 
 
 def resolve_runtime_path() -> Path:
@@ -84,7 +90,7 @@ def load_runtime_state(path: Path = RUNTIME_PATH) -> dict[str, Any]:
     return loaded
 
 
-def save_runtime_state(updates: dict[str, Any], path: Path = RUNTIME_PATH) -> None:
+def save_runtime_state(updates: dict[str, Any], path: Path = RUNTIME_PATH) -> bool:
     """Merge `updates` into the persisted overlay and write it atomically.
 
     Reads the existing state first (via `load_runtime_state`, itself
@@ -99,7 +105,15 @@ def save_runtime_state(updates: dict[str, Any], path: Path = RUNTIME_PATH) -> No
     storage hiccup here must never take the proxy down. Programming errors
     (e.g. `updates` containing something `json.dump` cannot serialize) are
     NOT swallowed — those are bugs, not environment failures.
+
+    The whole read-merge-replace runs under one module lock. Returns True on
+    success, False when the OSError was swallowed.
     """
+    with _SAVE_LOCK:
+        return _save_locked(updates, path)
+
+
+def _save_locked(updates: dict[str, Any], path: Path) -> bool:
     merged = {**load_runtime_state(path), **updates}
     tmp_path: Path | None = None
     try:
@@ -113,6 +127,7 @@ def save_runtime_state(updates: dict[str, Any], path: Path = RUNTIME_PATH) -> No
         tmp_path = None  # renamed into place — there is nothing left to clean up
     except OSError:
         logger.exception("Could not persist runtime state to %s", path)
+        return False
     finally:
         # Unconditional, NOT inside `except OSError`. An OSError is swallowed
         # above, but a non-OSError (e.g. `TypeError` from `json.dump` on an
@@ -124,3 +139,4 @@ def save_runtime_state(updates: dict[str, Any], path: Path = RUNTIME_PATH) -> No
         if tmp_path is not None:
             with contextlib.suppress(OSError):
                 tmp_path.unlink()
+    return True

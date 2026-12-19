@@ -44,6 +44,7 @@ from bootstrap_logdirs_tests import run_bootstrap_logdirs_tests
 from bootstrap_network_safety_tests import run_bootstrap_network_safety_tests
 from bootstrap_pinning_tests import run_bootstrap_pinning_tests
 from bootstrap_port_warning_tests import run_bootstrap_port_warning_tests
+from bootstrap_preflight_tests import run_bootstrap_preflight_tests
 from bootstrap_ramlog_tests import run_bootstrap_ramlog_tests
 from bootstrap_ssh_hardening_tests import run_bootstrap_ssh_hardening_tests
 from bootstrap_ssh_rootonly_tests import run_bootstrap_ssh_rootonly_tests
@@ -142,6 +143,8 @@ from mcapp.sse_routes.timezone_tests import run_timezone_tests
 from mcapp.stall_http_tests import run_stall_http_tests
 from mcapp.stall_tests import run_stall_tests
 from mcapp.startup_offloop_tests import run_startup_offloop_tests
+from mcapp.station_overlay_tests import run_station_overlay_tests
+from mcapp.station_tests import run_station_tests
 from mcapp.storage.ack_match_vectors_tests import run_ack_match_vector_tests
 from mcapp.storage.ack_status_tests import run_ack_status_tests
 from mcapp.storage.classifier_batch_tests import run_classifier_batch_tests
@@ -183,7 +186,7 @@ from mcapp.telemetry_cache_tests import run_telemetry_cache_tests
 from mcapp.telemetry_fill_service_tests import run_telemetry_fill_service_tests
 from mcapp.telemetry_read_tests import run_telemetry_read_tests
 from mcapp.template_override_tests import run_template_override_tests
-from mcapp.udp_handler import run_startup_tests as run_udp_handler_tests
+from mcapp.udp_handler_tests import run_startup_tests as run_udp_handler_tests
 from mcapp.udp_parsing_tests import run_udp_parsing_tests
 from mcapp.weblite_tests import run_weblite_tests
 from mcapp.wire_log_tests import run_wire_log_tests
@@ -553,7 +556,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         print(f"{name}: {'PASS' if w4[name] else 'FAIL'}")
     w5: dict[str, bool] = {
         "keyed_summary": await run_keyed_summary_tests(),
+        "station_overlay": run_station_overlay_tests(),
+        "station": await run_station_tests(),
         "bootstrap_arch": run_bootstrap_arch_tests(),
+        "bootstrap_preflight": run_bootstrap_preflight_tests(),
         "bootstrap_bloat": run_bootstrap_bloat_tests(),
         "bootstrap_ssh_rootonly": run_bootstrap_ssh_rootonly_tests(),
         "bootstrap_apt_conffile": run_bootstrap_apt_conffile_tests(),

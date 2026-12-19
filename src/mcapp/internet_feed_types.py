@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Literal, Protocol
 
+from .util import is_placeholder_callsign
+
 FeedState = Literal["off", "connecting", "connected", "error", "revoked"]
 
 MAX_GROUPS = 10
@@ -60,3 +62,9 @@ class InternetFeedApi(Protocol):
     def status(self) -> dict[str, Any]:
         """Current `internet:status` payload: {state, since_ms, last_batch_ms, error}."""
         ...
+
+
+def lacks_callsign(identity: dict[str, Any]) -> bool:
+    """No real callsign (none, or a factory-fresh node's placeholder): never register with it."""
+    call = str(identity.get("call") or "")
+    return not call or is_placeholder_callsign(call)

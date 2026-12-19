@@ -246,6 +246,7 @@ def build_stream_router(manager: SSEManager, version: str) -> APIRouter:  # noqa
                 for name, attr in (
                     ("node_admin", "node_admin_service"),
                     ("internet_feed", "internet_feed_service"),
+                    ("station", "station_service"),
                 )
                 if getattr(manager, attr, None)
             ],

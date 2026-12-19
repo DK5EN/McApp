@@ -330,6 +330,7 @@ class SSEManager:
         # Internet feed (meshmap). Set by build_app (main.py); None keeps
         # /api/internet-feed at a 503 and omits the "internet_feed" feature.
         self.internet_feed_service: InternetFeedApi | None = None
+        self.station_service: Any = None  # StationService (main.py); None = no /api/station
         # Telemetry gap fill from meshmap (main.py); None keeps
         # /api/telemetry/fill at its idle payload.
         self.telemetry_fill_service: TelemetryFillService | None = None
@@ -337,7 +338,6 @@ class SSEManager:
         self.internet_position_cache: InternetPositionCache | None = None
         # (sender, msg_id) -> broadcast time of www frames (_www_broadcast_handler).
         self._www_seen: dict[tuple[str, str], int] = {}
-
         # Subscribe to messages from the router
         if message_router:
             message_router.subscribe("mesh_message", self._broadcast_handler)

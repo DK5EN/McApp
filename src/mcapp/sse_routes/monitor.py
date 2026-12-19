@@ -80,7 +80,14 @@ def build_monitor_router(manager: SSEManager) -> APIRouter:
         node's debug console. Returns immediately with the session's
         current status; connect/handshake/flag-set progress arrives as
         `monitor:console` SSE broadcasts and `link="console"` notices."""
-        return await _require_node_console(manager).start()
+        console = _require_node_console(manager)
+        # The node address is learned or set in the browser after boot, so take the current
+        # one; a live session keeps the host it is connected to.
+        router_ = getattr(manager, "message_router", None)
+        udp = router_.get_protocol("udp") if router_ is not None else None
+        if udp is not None and console.state in ("idle", "error"):
+            console.host = udp.target_address[0]
+        return await console.start()
 
     @router.post("/api/monitor/console/stop")
     async def stop_console() -> dict[str, Any]:

@@ -165,6 +165,12 @@ COMMANDS: dict[str, CommandSpec] = {
 logger = get_logger(__name__)
 
 
+def default_user_info(callsign: str) -> str:
+    """The `!userinfo` text of a box nobody has written one for. Without a callsign
+    (browser setup not done yet) it carries no empty name: "Node | ..." and not " Node | ..."."""
+    return f"{callsign} Node | No additional info configured".strip()
+
+
 class CommandHandler(
     RoutingMixin,
     DedupMixin,
@@ -211,9 +217,7 @@ class CommandHandler(
         self.lat = lat
         self.lon = lon
         self.stat_name = stat_name
-        self.user_info_text = (
-            user_info_text or f"{my_callsign} Node | No additional info configured"
-        )
+        self.user_info_text = user_info_text or default_user_info(my_callsign)
         self.group_responses_enabled = False
 
         # Initialize subsystems
@@ -234,6 +238,13 @@ class CommandHandler(
         logger.debug("CommandHandler: Initialized with %d commands", len(COMMANDS))
         logger.debug("CommandHandler: Listening for commands to '%s'", self.my_callsign)
         logger.debug("CommandHandler: Weather service initialized for %s/%s", self.lat, self.lon)
+
+    def _should_execute_command(self, src: str, dst: str, msg: str) -> tuple[bool, str | None]:
+        """No callsign yet means no command runs: an empty `src`/`dst` would equal the
+        empty own call and read as "for us" (or "from us"), and there is nobody to answer as."""
+        if not self.my_callsign:
+            return False, None
+        return super()._should_execute_command(src, dst, msg)
 
     async def run_all_tests(self) -> bool:
         """Run complete test suite for CommandHandler"""

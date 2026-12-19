@@ -31,7 +31,7 @@ from typing import Any, Protocol
 import httpx
 
 from .inbound_clamp import bad_message_time, message_time_ms
-from .internet_feed_types import STATUS_EVENT, WWW_MESSAGE_TOPIC
+from .internet_feed_types import STATUS_EVENT, WWW_MESSAGE_TOPIC, lacks_callsign
 from .secret_box import SecretBoxError
 from .util import now_ms
 
@@ -415,7 +415,7 @@ class InternetFeedService:
                 rearm = self._rearm
                 self._rearm = self._reconnect = False
                 state = await self._storage.get_internet_feed_state()
-                if not state["enabled"]:
+                if not state["enabled"] or lacks_callsign(self._identity()):
                     self._halted = False
                     await self._set_state("off")
                     await self._clear_positions()
