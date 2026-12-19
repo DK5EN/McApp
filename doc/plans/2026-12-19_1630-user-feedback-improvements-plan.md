@@ -1,7 +1,7 @@
 # User feedback improvements: campaign plan
 
 Source: `~/Desktop/McApp-improvements-2026-12-19.md`. Base: MCProxy `c5c0ce7`, webapp `917040a`, both clean.
-Status: wave 1 done, two review rounds closed 2026-12-19; next: commit, push, dev pre-release, install and check on mcapp.local. Open items: backlog B32.
+Status: DONE 2026-12-19. Shipped as dev pre-release v2.2.3-dev.2, live on mcapp.local and checked there read-only at 390 and 1280 px. Open items: backlog B32. The installer check reaches new users with the next production release.
 
 ## Operator decisions (2026-12-19)
 
