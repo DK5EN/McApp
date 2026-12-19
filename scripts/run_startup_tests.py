@@ -109,6 +109,8 @@ from mcapp.lan_origin_more_tests import run_lan_origin_more_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
+from mcapp.mc5_link_tests import run_mc5_link_tests
+from mcapp.mc5_proof_tests import run_mc5_proof_tests
 from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
@@ -389,6 +391,10 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     hey_path_ok = run_hey_path_tests()
     print(f"hey_path: {'PASS' if hey_path_ok else 'FAIL'}")
+
+    mc5_link_ok = run_mc5_link_tests()
+    mc5_proof_ok = await run_mc5_proof_tests()
+    print(f"mc5_proof: {'PASS' if mc5_proof_ok else 'FAIL'}")
 
     connection_lifecycle_ok = await run_connection_lifecycle_tests()
     print(f"connection_lifecycle: {'PASS' if connection_lifecycle_ok else 'FAIL'}")
@@ -721,6 +727,8 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and relayed_signal_ok
         and mheard_attribution_ok
         and hey_path_ok
+        and mc5_link_ok
+        and mc5_proof_ok
         and connection_lifecycle_ok
         and uptime_ok
         and delivery_rank_pin_ok
