@@ -416,6 +416,23 @@ async def _sign_cases(tmp: Path) -> Cases:
     env.advance(120)
     await env.svc.tick()
     out.append(("unsigned text makes no proof", len(env.node.ops(8)) == 3))
+    covered = [i.msg_id for i in ten.items] if ten is not None else []
+    for _ in range(4):  # the node drops every one: no gap on the channel
+        ref = env.node.ops(8)[-1][3:5]
+        await env.svc.on_node_bytes(_nf(0x8A, b"\x08" + ref + b"\x06"))
+    again = _proof_items(env.node.ops(8)[-1])[0]
+    out.append(
+        (
+            "a proof the node dropped is sent again, three times at most",
+            len(env.node.ops(8)) == 5
+            and [i.msg_id for i in again.items] == covered
+            and proof.verify_proof("DK5EN-1", again, pub),
+        )
+    )
+    ref = env.node.ops(8)[-1][3:5]
+    await env.svc.on_node_bytes(_nf(0x8A, b"\x08" + ref + b"\x0c"))
+    await env.svc.on_node_bytes(_nf(0x8A, b"\x08\xff\xff\x06"))
+    out.append(("too often, or an unknown reference: not sent again", len(env.node.ops(8)) == 5))
     out.append(
         (
             "refused: bad destination, empty text, priority 3, too long",

@@ -183,6 +183,8 @@ class Mc5Service(ProofsMixin, KeysMixin):
         else:
             if isinstance(frame, link.State_):
                 await self._on_state(frame)
+            elif isinstance(frame, link.ErrorFrame):
+                await self._on_proof_error(frame)
             await self._apply(await self._tf_call(lambda: self._tf.on_frame(frame)))
             await self._emit_state()
 

@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 SHOWN_MAX = 500
 KEYS_MAX = 1000
 KEEP_S = 30 * 86_400
+SENT_PROOFS_MAX = 16
+PROOF_SENDS_MAX = 3  # one proof goes to the node at most so often
 _BY_NAME = {
     "not_signed": ProofState.NOT_SIGNED,
     "signed_unknown": ProofState.SIGNED_UNKNOWN,
@@ -64,10 +66,13 @@ class ProofsMixin:
 
     _shown: dict[tuple[str, int], tuple[ProofState, float]]
     _proof_keys: OrderedDict[tuple[str, int], bytes]
+    # reference -> what the proof covers and how often it was given to the node
+    _sent_proofs: OrderedDict[int, tuple[list[ProofItem], int]]
 
     def _init_proofs(self) -> None:
         self._shown = {}
         self._proof_keys = OrderedDict()
+        self._sent_proofs = OrderedDict()
 
     async def _publish(self, call: str, msg_id: int, state: ProofState) -> None:
         """Store the new state and tell the browser, one step."""
@@ -168,9 +173,25 @@ class ProofsMixin:
             await self._flush_proofs()
 
     async def _flush_proofs(self) -> None:
-        items = self._batch.take()
+        await self._send_proof(self._batch.take(), 1)
+
+    async def _send_proof(self, items: list[ProofItem], sends: int) -> None:
         if not items or self._own is None or self._node is None:
             return
         body = proof.build_proof_body(self._own[0], self._node.callsign, int(self._clock()), items)
-        if not await self._send(link.build_proof_tx(self._next_ref(), body)):
+        ref = self._next_ref()
+        self._sent_proofs[ref] = (items, sends)
+        while len(self._sent_proofs) > SENT_PROOFS_MAX:
+            self._sent_proofs.popitem(last=False)
+        if not await self._send(link.build_proof_tx(ref, body)):
             logger.warning("MeshCom 5 proof not sent")
+
+    async def _on_proof_error(self, f: link.ErrorFrame) -> None:
+        """No gap on the channel for 5 minutes, the node dropped the proof: send it again."""
+        if f.operation != link.Op.PROOF_TX:
+            return
+        items, sends = self._sent_proofs.pop(f.reference, ([], 0))
+        if f.reason == link.Reason.TIMEOUT and items and sends < PROOF_SENDS_MAX:
+            await self._send_proof(items, sends + 1)
+        else:
+            logger.warning("MeshCom 5 proof refused by the node, reason %d", int(f.reason))
