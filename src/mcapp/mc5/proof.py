@@ -332,9 +332,23 @@ def parse_key_body(body: bytes) -> KeyBody:
     return KeyBody(data[0], created, data[5:37], data[37:])
 
 
+_P = 2**255 - 19
+_Y8 = int.from_bytes(
+    bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"), "little"
+)
+# y of the 8 points of small order, whatever the sign bit and whether or not the number is reduced
+_SMALL_ORDER_Y = frozenset({0, 1, _P - 1, _Y8, _P - _Y8})
+
+
+def is_weak_key(public_key: bytes) -> bool:
+    """A point of small order. Anyone can write a signature such a key accepts for any message."""
+    y = int.from_bytes(public_key, "little") & (2**255 - 1)
+    return y % _P in _SMALL_ORDER_Y
+
+
 def verify_key_body(call: str, key: KeyBody) -> bool:
     """True iff the key signed its own flags, creation time and public key as `call`."""
-    return _check(
+    return not is_weak_key(key.public_key) and _check(
         key.public_key,
         key.signature,
         key_signed_bytes(call, key.flags, key.created, key.public_key),

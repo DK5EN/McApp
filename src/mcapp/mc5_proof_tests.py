@@ -124,6 +124,28 @@ def _vector_cases() -> list[Case]:
     return out
 
 
+def _weak_key_cases() -> list[Case]:
+    """The 8 points of small order and their unreduced spellings: none may become a key."""
+    y8 = "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc"
+    z8 = "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03"
+    ff = "ff" * 30
+    weak = ["00" * 32, "00" * 31 + "80", "01" + "00" * 31, "01" + "00" * 30 + "80"]
+    weak += [f"ec{ff}7f", f"ec{ff}ff", f"ed{ff}7f", f"ed{ff}ff", f"ee{ff}7f", f"ee{ff}ff"]
+    weak += [y8 + "05", y8 + "85", z8 + "7a", z8 + "fa"]
+    book = _book(Clock())
+    zero = bytes(pf.KEY_BODY_BYTES)
+    taken = False
+    try:
+        taken = bool(book.add_key(CALL, zero))
+    except pf.ProofError:
+        pass
+    return [
+        ("W every key of small order is weak", all(pf.is_weak_key(bytes.fromhex(w)) for w in weak)),
+        ("W normal keys are not", not any(pf.is_weak_key(_pair(n).public_key) for n in range(50))),
+        ("W a key body of zeros is refused", not taken),
+    ]
+
+
 def _codec_cases() -> list[Case]:
     pair = _pair(1)
     again = pf.import_private_key(pf.export_private_key(pair))
@@ -556,6 +578,7 @@ async def run_mc5_proof_tests() -> bool:
     results = (
         _vector_cases()
         + _codec_cases()
+        + _weak_key_cases()
         + _state_basic()
         + _state_keys()
         + _state_time()
