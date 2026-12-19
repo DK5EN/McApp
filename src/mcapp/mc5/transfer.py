@@ -26,6 +26,9 @@ OUT_RETRIES = 3
 OUT_FIRST_TIMEOUT = 10.0  # s without any reaction of the node to TX_START
 OUT_IDLE_TIMEOUT = 120.0  # s of silence in a running transfer: the node may have forgotten it
 IN_IDLE_TIMEOUT = 600.0
+BUSY_RETRY_S = 10.0  # same TX_START again while the node answers ERROR 2
+BUSY_MAX_S = 600.0
+REFUSED_KEEP = 64
 XID_REUSE_S = 600.0
 XID_TRIES = 16
 MAX_BLOCKS = link.INDEX_MAX + 1
@@ -141,6 +144,8 @@ class _Out:
     tries: int = 0
     lost: bool = False
     announced_lost: bool = False
+    accepted: bool = False  # the node ran it (TX_NEED / TX_STATE): ERROR 2 is late then
+    busy_since: float | None = None  # first ERROR 2 for TX_START
     state: str = "waiting"
     done: int = 0
 
@@ -158,9 +163,15 @@ class _In:
 
 class Transfers:
     def __init__(
-        self, store: BlockStore, clock: Callable[[], float], new_xid: Callable[[], int]
+        self,
+        store: BlockStore,
+        clock: Callable[[], float],
+        new_xid: Callable[[], int],
+        *,
+        is_blocked: Callable[[str], bool] = lambda _call: False,
     ) -> None:
         self._store = store
+        self._is_blocked = is_blocked
         self._clock = clock
         self._new_xid = new_xid
         self._out: _Out | None = None
@@ -168,6 +179,7 @@ class Transfers:
         self._block_length = link.MAX_BLOCK
         self._used_xids: dict[int, float] = {}
         self._finished: set[ObjectKey] = set()
+        self._refused: dict[ObjectKey, None] = {}  # refused offers already shown
 
     # ------------------------------------------------------------ helpers
     def _idle(self, item: _Out | _In) -> float:
@@ -234,10 +246,13 @@ class Transfers:
         out, inc = self._out, self._in
         if direction == Direction.OUTGOING and out is not None and out.xid == xid:
             self._out = None
-            return [
-                Send(link.build_cancel(xid, Direction.OUTGOING)),
-                self._out_progress(out, "cancelled", Reason.STOPPED_BY_USER),
-            ]
+            # a node that answered ERROR 2 never took the transfer: no CANCEL for it
+            cancel = (
+                []
+                if out.busy_since is not None
+                else [Send(link.build_cancel(xid, Direction.OUTGOING))]
+            )
+            return [*cancel, self._out_progress(out, "cancelled", Reason.STOPPED_BY_USER)]
         if direction == Direction.INCOMING and inc is not None and inc.xid == xid:
             self._in = None
             self._store.drop(inc.key)
@@ -255,6 +270,7 @@ class Transfers:
             return [Send(link.build_cancel(f.xid, Direction.OUTGOING))]
         out.lost = False
         out.since = self._clock()
+        out.accepted, out.busy_since, out.tries = True, None, 0
         effects: list[Effect] = []
         if not out.reacted or out.state in ("waiting", "accepted"):
             out.reacted = True
@@ -272,7 +288,8 @@ class Transfers:
         if out is None or out.xid != f.xid:
             return []
         out.lost = False
-        out.reacted = True
+        out.reacted = out.accepted = True
+        out.busy_since, out.tries = None, 0
         out.since = self._clock()
         out.done = min(f.done, out.total)
         text = _STATE_TEXT[f.state]
@@ -287,10 +304,17 @@ class Transfers:
         return [self._out_progress(out, "failed", reason)]
 
     # ------------------------------------------------------------ incoming
-    def _refuse_in(self, xid: int, reason: int, peer: str, meta: ObjectMeta | None) -> list[Effect]:
-        out: list[Effect] = []
-        if xid >= 1:
-            out.append(Send(link.build_cancel(xid, Direction.INCOMING)))
+    def _refuse_in(
+        self, xid: int, reason: int, peer: str, meta: ObjectMeta | None, digest: bytes = b""
+    ) -> list[Effect]:
+        if xid < 1:
+            return []
+        out: list[Effect] = [Send(link.build_cancel(xid, Direction.INCOMING))]
+        key: ObjectKey = (peer, xid, bytes(digest))
+        if key not in self._refused:  # the same offer again: CANCEL, but no new row
+            self._refused[key] = None
+            while len(self._refused) > REFUSED_KEEP:
+                del self._refused[next(iter(self._refused))]
             out.append(Progress(Direction.INCOMING, xid, peer, "refused", reason, 0, 0, meta))
         return out
 
@@ -299,6 +323,8 @@ class Transfers:
             return []
         name = clean_name(f.name)
         sender = "".join(c for c in f.sender if c.isprintable() and c not in "/\\").strip()
+        if sender and self._is_blocked(sender):  # no ledger entry, nothing shown
+            return [Send(link.build_cancel(f.xid, Direction.INCOMING))]
         limit = _LIMITS.get(f.kind, 0)
         bl = f.block_length
         ok = (
@@ -310,7 +336,7 @@ class Transfers:
         )
         meta = ObjectMeta(int(f.kind), f.format, f.size, bl, name)
         if not ok:
-            return self._refuse_in(f.xid, Reason.BAD_FRAME, sender, None)
+            return self._refuse_in(f.xid, Reason.BAD_FRAME, sender, None, f.digest)
         effects: list[Effect] = []
         old = self._in
         if old is not None and old.xid != f.xid:  # the node moved on; parts stay on disk
@@ -323,8 +349,9 @@ class Transfers:
             have = None
         total = block_count(f.size, bl)
         if have is None or len(have) != link.HAVE_MAP_BYTES:
-            return effects + self._refuse_in(f.xid, Reason.SENDER_BLOCKED, sender, meta)
+            return effects + self._refuse_in(f.xid, Reason.SENDER_BLOCKED, sender, meta, f.digest)
         have = _mask(have, total)
+        self._refused.pop(key, None)
         inc = _In(f.xid, key, meta, total, have, self._clock())
         self._in = inc
         effects.append(Send(link.build_rx_have(f.xid, have)))
@@ -414,9 +441,10 @@ class Transfers:
             out.announced_lost = False
             out.since = now
             if f.tx_xid == out.xid:
+                out.accepted, out.busy_since = True, None
                 effects.append(self._out_progress(out, "in_progress" if out.reacted else "waiting"))
             else:  # the node forgot it: start again from TX_START
-                out.reacted, out.tries = False, 0
+                out.reacted, out.tries, out.busy_since = False, 0, None
                 effects += [Send(self._tx_start_frame(out)), self._out_progress(out, "waiting")]
         if inc is not None and inc.lost:
             inc.lost = False
@@ -439,12 +467,33 @@ class Transfers:
         ):
             if f.operation == link.Op.TX_DATA and f.reason == Reason.BAD_FRAME:
                 return []  # asked twice, answered twice: the transfer goes on, TX_STATE ends it
+            if f.operation == link.Op.TX_START and f.reason == Reason.OTHER_TRANSFER_RUNNING:
+                return self._on_busy(out)
             return self._fail_out(out, f.reason)
         rx_ops = (link.Op.RX_ACK, link.Op.RX_DONE, link.Op.RX_HAVE)
         if inc is not None and f.reference == inc.xid and f.operation in rx_ops:
             self._in = None
             return [self._in_progress(inc, "failed", f.reason)]
         return []
+
+    def _on_busy(self, out: _Out) -> list[Effect]:
+        """ERROR 2 for TX_START: the node is busy, the same frame goes again (see `tick`)."""
+        if out.accepted or out.busy_since is not None:
+            return []  # late (after our resent TX_START) or a repeat: nothing new
+        out.busy_since = out.since = self._clock()
+        out.tries = 0
+        return [self._out_progress(out, "waiting", Reason.OTHER_TRANSFER_RUNNING)]
+
+    def _drop_blocked(self) -> list[Effect]:
+        inc = self._in
+        if inc is None or not self._is_blocked(inc.key[0]):
+            return []
+        self._in = None
+        self._store.drop(inc.key)
+        return [
+            Send(link.build_cancel(inc.xid, Direction.INCOMING)),
+            self._in_progress(inc, "cancelled", Reason.STOPPED_BY_USER),
+        ]
 
     def on_frame(self, frame: link.NodeFrame) -> list[Effect]:
         handler = {
@@ -456,7 +505,10 @@ class Transfers:
             link.State_: self._on_state,
             link.ErrorFrame: self._on_error,
         }.get(type(frame))
-        return handler(frame) if handler is not None else []  # type: ignore[operator]  # keyed by type
+        effects = self._drop_blocked()
+        if handler is not None:
+            effects += handler(frame)  # type: ignore[operator]  # keyed by type
+        return effects
 
     def node_lost(self) -> None:
         """The link is down: keep everything, stop the timers until the node says STATE."""
@@ -466,10 +518,12 @@ class Transfers:
             self._in.lost = True
 
     def tick(self) -> list[Effect]:
-        effects: list[Effect] = []
+        effects: list[Effect] = self._drop_blocked()
         out, inc = self._out, self._in
         if out is not None:
-            if out.lost:
+            if out.busy_since is not None and not out.lost:
+                effects += self._retry_busy(out)
+            elif out.lost:
                 if not out.announced_lost:
                     out.announced_lost = True
                     effects.append(self._out_progress(out, "waiting"))
@@ -481,6 +535,17 @@ class Transfers:
             self._in = None
             effects.append(self._in_progress(inc, "failed", Reason.TIMEOUT))
         return effects
+
+    def _retry_busy(self, out: _Out) -> list[Effect]:
+        now = self._clock()
+        out.busy_since = min(out.busy_since or now, now)
+        if now - out.busy_since >= BUSY_MAX_S:
+            self._out = None
+            return [self._out_progress(out, "failed", Reason.OTHER_TRANSFER_RUNNING)]
+        if self._idle(out) >= BUSY_RETRY_S:
+            out.since = now
+            return [Send(self._tx_start_frame(out))]
+        return []
 
     def _retry_out(self, out: _Out) -> list[Effect]:
         if out.tries >= OUT_RETRIES:

@@ -42,7 +42,7 @@
   "src/mcapp/qrz_service.py": 762,
   "src/mcapp/qrz_tests.py": 1878,
   "src/mcapp/sqlite_storage.py": 1762,
-  "src/mcapp/sse_handler.py": 1977,
+  "src/mcapp/sse_handler.py": 1975,
   "src/mcapp/stalls.py": 926,
   "src/mcapp/storage/ack_status_tests.py": 1995,
   "src/mcapp/storage/ingest.py": 3325,

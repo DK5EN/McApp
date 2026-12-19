@@ -707,6 +707,222 @@ def _random_frame(rng: random.Random, data: bytes) -> link.NodeFrame:  # noqa: P
     return link.ErrorFrame(rng.choice([3, 4, 6, 7, 10]), xid, rng.randrange(0, 256))
 
 
+def _busy(tr: Transfers, xid: int) -> list[Effect]:
+    return tr.on_frame(link.ErrorFrame(int(link.Op.TX_START), xid, Reason.OTHER_TRANSFER_RUNNING))
+
+
+def _outgoing_busy_more() -> list[Case]:
+    data = bytes(500)
+    with tempfile.TemporaryDirectory() as d:
+        # node lost / STATE while waiting for a busy node
+        e4 = Env(Path(d) / "e4")
+        t4, c4 = e4.tr, e4.clock
+        x4, _ = t4.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        _busy(t4, x4)
+        t4.node_lost()
+        c4.now += 5000
+        lost_tick = t4.tick()
+        back = t4.on_frame(NODE)  # node forgot it
+        c4.now += 10
+        again4 = _busy(t4, x4)
+        mc4 = t4.on_frame(
+            link.State_(
+                1, link.ListenMode.MC4, link.Feature(0), 100, 2400, 0, 0, 0, 0, 0, "DK5EN-1"
+            )
+        )
+        # ERROR 2 in a transfer the node runs does not restart or fail it
+        e5 = Env(Path(d) / "e5")
+        t5, c5 = e5.tr, e5.clock
+        x5, _ = t5.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        t5.on_frame(link.TxNeed(x5, 0, 1))
+        c5.now += 121
+        retry = t5.tick()  # TX_START again
+        in_run = _busy(t5, x5)
+        c5.now += 1
+        after = t5.tick()
+        goes = t5.on_frame(link.TxNeed(x5, 1, 1))
+        return [
+            (
+                "busy: link down while waiting announces once, STATE restarts the busy count",
+                [p.state for p in progress(lost_tick)] == ["waiting"]
+                and ops(back) == [link.Op.TX_START]
+                and [(p.state, p.reason) for p in progress(again4)] == [("waiting", 2)],
+            ),
+            (
+                "busy: STATE in mode 4 fails a waiting transfer",
+                [p.state for p in progress(mc4)] == ["failed"],
+            ),
+            ("busy: resent TX_START for a running transfer", ops(retry) == [link.Op.TX_START]),
+            (
+                "busy: late ERROR 2 in a running transfer changes nothing",
+                in_run == [] and after == [] and ops(goes) == [link.Op.TX_DATA],
+            ),
+        ]
+
+
+def _outgoing_busy() -> list[Case]:
+    data = bytes(500)
+    with tempfile.TemporaryDirectory() as d:
+        env = Env(Path(d))
+        tr, clk = env.tr, env.clock
+        xid, eff = tr.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        start = sends(eff)[0]
+        clk.now += 1
+        first = _busy(tr, xid)
+        resent: list[list[Effect]] = []
+        for _ in range(5):  # silent-node counter must not run: 50 s > 3 x 10 s
+            clk.now += 10
+            resent.append(tr.tick())
+            again = _busy(tr, xid)
+        early = tr.tick()
+        clk.now += 10
+        accepted = tr.on_frame(link.TxNeed(xid, 0, 1))
+        clk.now += 11  # the normal first timer, fresh after the accept
+        quiet = tr.tick()
+        # ten minutes in all, then failed with reason 2
+        e2 = Env(Path(d) / "b")
+        t2, c2 = e2.tr, e2.clock
+        x2, _ = t2.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        _busy(t2, x2)
+        n = 0
+        last: list[Progress] = []
+        while not last and n < 100:
+            c2.now += 10
+            _busy(t2, x2)
+            last = progress(t2.tick())
+            n += 1
+        later = t2.tick()
+        # cancel while waiting: no CANCEL, number stays reserved
+        e3 = Env(Path(d) / "c")
+        t3 = e3.tr
+        x3, _ = t3.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        _busy(t3, x3)
+        cx = t3.cancel(Direction.OUTGOING, x3)
+        again3 = t3.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)[0]
+        # other reasons end it at once, also while waiting
+        reasons = []
+        for op, why in ((link.Op.TX_START, 3), (link.Op.TX_START, 9), (link.Op.TX_START, 1)):
+            e = Env(Path(d) / f"r{int(op)}{why}")
+            x, _ = e.tr.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+            _busy(e.tr, x)
+            r = e.tr.on_frame(link.ErrorFrame(int(op), x, why))
+            reasons.append([(p.state, p.reason) for p in progress(r)])
+        return [
+            (
+                "busy: first ERROR 2 shows waiting with reason 2",
+                [(p.state, p.reason) for p in progress(first)] == [("waiting", 2)]
+                and sends(first) == [],
+            ),
+            (
+                "busy: the same TX_START again every 10 s, past the silent-node limit",
+                all(sends(r) == [start] and progress(r) == [] for r in resent) and early == [],
+            ),
+            ("busy: repeated ERROR 2 shows nothing new", again == []),
+            (
+                "busy: accepted by the node, normal timers start fresh",
+                [p.state for p in progress(accepted)] == ["in_progress"] and quiet == [],
+            ),
+            (
+                "busy: 10 minutes at most, then failed with reason 2",
+                [(p.state, p.reason) for p in last] == [("failed", 2)] and n <= 61 and later == [],
+            ),
+            (
+                "busy: cancel while waiting sends no CANCEL, the number stays reserved",
+                [(p.state, p.reason) for p in progress(cx)] == [("cancelled", 7)]
+                and sends(cx) == []
+                and again3 != x3,
+            ),
+            (
+                "busy: other TX_START reasons still end it",
+                reasons == [[("failed", 3)], [("failed", 9)], [("failed", 1)]],
+            ),
+        ]
+
+
+def _blocked() -> list[Case]:
+    data = bytes(300)
+    blocked: set[str] = set()
+
+    def is_blocked(call: str) -> bool:
+        return call in blocked
+
+    with tempfile.TemporaryDirectory() as d:
+        env = Env(Path(d))
+        tr = Transfers(env.store, env.clock, env.xids, is_blocked=is_blocked)
+        tr.on_frame(NODE)
+        blocked.add("DL1ABC-1")
+        offered = tr.on_frame(offer(data, 5, sender="DL1ABC-1"))
+        same = tr.on_frame(offer(data, 5, sender=" DL1ABC-1 "))
+        other = tr.on_frame(offer(data, 6, sender="DL2XYZ-1"))
+        # blocked while it runs: next frame ends it
+        blocked.add("DL2XYZ-1")
+        ended = tr.on_frame(link.RxData(6, 0, bytes(100)))
+        nothing = tr.on_frame(link.RxData(6, 1, bytes(100)))
+        # the same by tick
+        blocked.discard("DL2XYZ-1")
+        tr.on_frame(offer(data, 7, sender="DL2XYZ-1"))
+        blocked.add("DL2XYZ-1")
+        by_tick = tr.tick()
+        # outgoing is not affected
+        blocked.add("DL9ZZZ-1")
+        xid, _ = tr.start("DL9ZZZ-1", Kind.FILE, 0, "f", data)
+        need = tr.on_frame(link.TxNeed(xid, 0, 1))
+        # a blocked offer left no ledger entry: the store accepts it later
+        blocked.clear()
+        later = tr.on_frame(offer(data, 5, sender="DL1ABC-1"))
+        return [
+            (
+                "blocked: offer answered with CANCEL incoming only, no Progress",
+                sends(offered) == [link.build_cancel(5, 1)] and progress(offered) == [],
+            ),
+            (
+                "blocked: the sender name is cleaned before the check",
+                sends(same) == [link.build_cancel(5, 1)] and progress(same) == [],
+            ),
+            ("blocked: another sender is accepted", ops(other) == [link.Op.RX_HAVE]),
+            (
+                "blocked: running transfer ends on the next frame",
+                sends(ended) == [link.build_cancel(6, 1)]
+                and [(p.state, p.reason) for p in progress(ended)] == [("cancelled", 7)]
+                and nothing == [],
+            ),
+            (
+                "blocked: running transfer ends on the tick",
+                sends(by_tick) == [link.build_cancel(7, 1)]
+                and [p.state for p in progress(by_tick)] == ["cancelled"],
+            ),
+            ("blocked: outgoing transfers are not affected", ops(need) == [link.Op.TX_DATA]),
+            (
+                "blocked: no ledger entry, a later offer is accepted",
+                ops(later) == [link.Op.RX_HAVE],
+            ),
+        ]
+
+
+def _repeated_refusal() -> list[Case]:
+    data = bytes(300)
+    with tempfile.TemporaryDirectory() as d:
+        env = Env(Path(d), limits=(1, 250_000, 50_000_000))
+        env.tr.on_frame(offer(data, 5))
+        first = env.tr.on_frame(offer(bytes(301), 6))
+        second = env.tr.on_frame(offer(bytes(301), 6))
+        third = env.tr.on_frame(offer(bytes(302), 7))
+        return [
+            (
+                "refused: the first refusal shows a row",
+                [p.state for p in progress(first)][-1:] == ["refused"],
+            ),
+            (
+                "refused: the same offer again gets CANCEL but no new row",
+                sends(second) == [link.build_cancel(6, 1)] and progress(second) == [],
+            ),
+            (
+                "refused: another object still shows",
+                [p.state for p in progress(third)][-1:] == ["refused"],
+            ),
+        ]
+
+
 def run_mc5_transfer_tests() -> bool:
     """Run the transfer suite; return True iff every case passed."""
     results: list[Case] = []
@@ -714,6 +930,7 @@ def run_mc5_transfer_tests() -> bool:
         _outgoing_basic, _outgoing_loss, _outgoing_retry, _outgoing_node_lost,
         _incoming_full, _incoming_restart, _incoming_wrong_digest, _store_refuses,
         _incoming_state_and_hostile, _clock_jumps, _fuzz,
+        _outgoing_busy, _outgoing_busy_more, _blocked, _repeated_refusal,
     ):  # fmt: skip
         results.extend(part())
     for label, passed in results:

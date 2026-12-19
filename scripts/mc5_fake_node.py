@@ -55,6 +55,8 @@ LISTEN_MC5 = 5
 LISTEN_MC4 = 4
 KEYS_PER_HOUR = 3
 KEY_WINDOW_S = 3600.0
+TEXTS_KEPT = 4  # repeats of these get the same SENT
+TEXT_WINDOW_S = 60.0
 # ---------------------------------------------------------------- frames and objects
 
 
@@ -135,7 +137,9 @@ class FakeNode:
         self.key_times: list[float] = []
         self._counter = 0
         self._xid = 0x0100
-        self._parts: dict[int, bytes] = {}
+        # the one text being collected: (reference, priority, destination), next piece, bytes
+        self._collect: tuple[tuple[int, int, str], int, bytes] | None = None
+        self._sent_texts: list[tuple[tuple[int, int, str], bytes, float, bytes]] = []
 
     # ------------------------------------------------------------ to the app
 
@@ -279,10 +283,25 @@ class FakeNode:
     def _on_text(self, body: bytes) -> None:
         ref, prio, dlen = struct.unpack_from("<HBB", body)
         dest = body[4 : 4 + dlen].decode()
-        self._parts[ref] = self._parts.get(ref, b"") + body[5 + dlen :]
-        if body[4 + dlen]:
+        piece, data = body[4 + dlen], body[5 + dlen :]
+        key = (ref, prio, dest)
+        if piece >> 1 == 0:  # number 0 starts a new text, only one is collected
+            self._collect = (key, 0, b"")
+        if self._collect is None or self._collect[:2] != (key, piece >> 1):
+            if self._collect is not None:
+                self.push(_error(link.Op.SEND_TEXT, ref, link.Reason.BAD_FRAME))
+            self._collect = None
             return
-        text = self._parts.pop(ref).decode()
+        raw = self._collect[2] + data
+        self._collect = (key, (piece >> 1) + 1, raw) if piece & 1 else None
+        if piece & 1:
+            return
+        now = time.monotonic()
+        for k, t, at, sent in self._sent_texts[-TEXTS_KEPT:]:
+            if (k, t) == (key, raw) and now - at < TEXT_WINDOW_S:
+                self.push(sent)  # already on its way: the same answer, no second message
+                return
+        text = raw.decode()
         chunks = [text[i : i + PART_CHARS] for i in range(0, len(text), PART_CHARS)]
         n, first = len(chunks), self.next_id()
         ack = "" if dest.isdigit() else "{" + f"{self._counter % 1000:03d}"
@@ -290,6 +309,7 @@ class FakeNode:
             part = f"({k + 1}/{n}) " if n > 1 else ""
             self.chat(OWN, dest, MARKERS[prio] + part + chunk + ack, first + k)
         self.texts.append({"id": first, "prio": prio, "dest": dest, "text": text, "parts": n})
+        self._sent_texts.append((key, raw, now, f_sent(ref, n, first)))
         self.push(f_sent(ref, n, first))
 
     # --- app sends an object

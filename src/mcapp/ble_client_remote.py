@@ -849,7 +849,7 @@ class BLEClientRemote(
                     self._arm_ble_register_reconciler(reason="CONFFIN received")
                     return
 
-            # Publish through message router if available
+            await self._handle_mc5_text(notification)  # MeshCom 5: raw text, own way
             if self.message_router:
                 # Transform to match expected format
                 output = self._transform_notification(notification)

@@ -48,7 +48,7 @@ def include_all_routers(app: "FastAPI", manager: "SSEManager", version: str) -> 
     if manager.applink_service is not None:
         app.include_router(build_applink_router(manager.applink_service, _ble(manager), origins))
     if manager.mc5_service is not None:
-        app.include_router(build_mc5_router(manager.mc5_service, origins))
+        app.include_router(build_mc5_router(manager.mc5_service))
 
 
 def _ble(manager: "SSEManager") -> Any:

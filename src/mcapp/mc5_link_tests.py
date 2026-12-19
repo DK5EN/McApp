@@ -21,9 +21,9 @@ from .mc5.link import NodeFrameError
 
 _Results = list[tuple[str, bool]]
 _VECTORS = Path(__file__).resolve().parent / "mc5" / "link_vectors.txt"
-_IN_LINES = 15
+_IN_LINES = 16
 _OUT_LINES = 10
-_BAD_LINES = 24
+_BAD_LINES = 23
 
 # vector field name -> attribute of the parsed frame
 _ATTR = {
@@ -81,7 +81,9 @@ def _build(v: _Vec) -> bytes | None:
         prio = f["prio"]
         assert isinstance(prio, int)
         if f["more"] == 1:
-            part = link.SendTextPart(ref, link.Priority(prio), dest, True, data)
+            part = link.SendTextPart(
+                ref, link.Priority(prio), dest, True, data, number=int(f.get("piece", 0))
+            )
             return part.encode()
         frames = link.build_send_text(ref, prio, dest.decode(), data)
         return frames[0] if len(frames) == 1 else None
@@ -112,7 +114,7 @@ def _build(v: _Vec) -> bytes | None:
 def _test_in_lines(vecs: list[_Vec]) -> _Results:
     res: _Results = []
     ins = [v for v in vecs if v.kind == "in"]
-    res.append(("vectors: 15 in lines", len(ins) == _IN_LINES))
+    res.append(("vectors: 16 in lines", len(ins) == _IN_LINES))
     built = 0
     skipped = 0
     for i, v in enumerate(ins):
@@ -273,7 +275,8 @@ def _test_long_text() -> _Results:
             ok &= joined == text
             ok &= all(len(f) <= link.MAX_FRAME and f[0] == len(f) and f[1] == 0x4D for f in frames)
             ok &= all(p[0] == 77 and p[1] == 1 and p[2] == dest.encode() for p in parts)
-            ok &= [p[3] for p in parts] == [1] * (len(parts) - 1) + [0]
+            last = len(parts) - 1  # bit 0 = goes on, bits 1 to 7 = number of the piece
+            ok &= [p[3] for p in parts] == [2 * k + (k < last) for k in range(len(parts))]
             start = text.index("\U0001f600".encode())
             cuts = [sum(len(p[4]) for p in parts[: k + 1]) for k in range(len(parts) - 1)]
             inside += sum(1 for c in cuts if start < c < start + 4)
@@ -313,7 +316,7 @@ def _test_refusals() -> _Results:
         ("SEND_TEXT too long", _refuses(link.build_send_text, 1, 0, "*", "x" * 2401)),
         (
             "SEND_TEXT more with no text",
-            _refuses(link.SendTextPart(1, link.Priority.NORMAL, b"*", True, b"").encode),
+            _refuses(link.SendTextPart(1, link.Priority.NORMAL, b"*", True, b"", number=0).encode),
         ),
         ("TX_START kind 4", _refuses(start, 1, **{**ok_kw, "kind": 4})),
         ("TX_START size 0", _refuses(start, 1, **{**ok_kw, "size": 0})),
@@ -333,7 +336,7 @@ def _test_refusals() -> _Results:
 
 def _test_bad_vectors(vecs: list[_Vec]) -> _Results:
     # `bad` lines are app frames for the node's parser; this side only counts them
-    return [("vectors: 24 bad lines", sum(v.kind == "bad" for v in vecs) == _BAD_LINES)]
+    return [("vectors: 23 bad lines", sum(v.kind == "bad" for v in vecs) == _BAD_LINES)]
 
 
 def run_mc5_link_tests() -> bool:

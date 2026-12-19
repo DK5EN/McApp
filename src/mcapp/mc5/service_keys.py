@@ -7,6 +7,7 @@ The own private key is SecretBox-encrypted like the App Link password and never 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -191,15 +192,19 @@ class KeysMixin:
         _known: dict[tuple[str, bytes], KeyRecord]
         _own: tuple[proof.KeyPair, int] | None
         _last_key_send: float | None
+        _key_lock: asyncio.Lock
         _key_answer: tuple[int, asyncio.Future[int]] | None
         _key_answer_s: float
+        _unrevoked: bytes | None  # revocation of a replaced key that may not be on air
+        _revocation: tuple[int, bytes] | None  # the last one sent, with its reference
         _node: link.State_ | None
         _clock: Callable[[], float]
         _emit: Callable[[str, dict[str, Any]], Awaitable[None]]
 
-        async def _send(self, frame: bytes) -> bool: ...
+        async def _deliver(self, frame: bytes) -> bool | None: ...
         async def _refresh_proofs(self) -> None: ...
         async def _reclassify(self, call: str) -> None: ...
+        async def _notice(self, what: str, reason: int) -> None: ...
         def _next_ref(self) -> int: ...
         def _require(self, feature: Feature | None = None) -> link.State_: ...
 
@@ -248,64 +253,131 @@ class KeysMixin:
         return {"own": self._own_json(), "known": [self._known_json(r) for r in known]}
 
     async def own_key(self, *, replace: bool) -> dict[str, Any]:
-        replaced = False
-        if self._own is not None and replace:
-            node = self._require(Feature.EMCOM_PROOF_KEY)
-            old_pair, old_created = self._own
-            revoked = proof.build_key_body(old_pair, node.callsign, old_created, revoked=True)
-            if not await self._send_key_body(revoked):
-                raise Mc5Error(409, "the node is not connected")
-            self._own, replaced = None, True
-        if self._own is None:
-            pair, created = proof.make_key_pair(), int(self._clock())
-            await self._keys.save_own(pair, created)
-            self._own = (pair, created)
-            if replaced and self._node is not None:
-                await self._send_own_key(self._node.callsign)
-        return self._own_json() or {}
+        """The own key; `replace=True` makes a new one.
+
+        Order: (1) the new pair is stored and becomes the own key. (2) The old key is revoked by
+        radio, from the old pair held in memory. If the node refuses that, the old pair comes
+        back and the error is raised; a crash in between leaves the new key stored, never a
+        key that is revoked on air but still used as own. (3) The new key goes out; if the node
+        refuses it or the link is gone, the answer is the normal key plus `"sent": false` and
+        the page offers `send_own_key` again, at once. An unknown outcome of the revocation
+        counts as sent (it cannot be taken back), but it is kept in memory and goes out again in
+        front of the next `send_own_key`, also when the node drops it later.
+        One call at a time: a second replace that waited behind the first finds the key already
+        new and changes nothing.
+        """
+        before = self._own
+        async with self._key_lock:
+            if self._own is not None and replace and self._own is before:
+                return await self._replace_key(self._own)
+            if self._own is None:
+                await self._store_new_key()
+            own = self._own_json() or {}
+            if replace and before is not None and self._last_key_send is None:
+                return {**own, "sent": False}  # the replace just before did not send it
+            return own
+
+    async def _replace_key(self, old: tuple[KeyPair, int]) -> dict[str, Any]:
+        node = self._require(Feature.EMCOM_PROOF_KEY)
+        revoked = proof.build_key_body(old[0], node.callsign, old[1], revoked=True)
+        await self._store_new_key()
+        try:
+            delivered = await self._send_key_body(revoked, stamp=False)
+        except Mc5Error:
+            await self._restore_key(old)
+            raise
+        if delivered is False:  # surely not out: nothing changed on air
+            await self._restore_key(old)
+            raise Mc5Error(409, "the node is not connected")
+        self._last_key_send = None  # the revocation is no send of the new key
+        if delivered is None:
+            self._unrevoked = revoked
+        sent = False
+        with contextlib.suppress(Mc5Error):
+            sent = await self._send_own_key(node.callsign)
+        own = self._own_json() or {}
+        return own if sent and self._unrevoked is None else {**own, "sent": False}
+
+    async def _restore_key(self, old: tuple[KeyPair, int]) -> None:
+        self._own = old
+        try:
+            await self._keys.save_own(*old)
+        except Exception:
+            logger.warning("MeshCom 5 old own key could not be put back in the database")
+
+    async def _store_new_key(self) -> None:
+        pair, created = proof.make_key_pair(), int(self._clock())
+        await self._keys.save_own(pair, created)
+        self._own = (pair, created)
 
     async def _send_own_key(self, call: str) -> bool:
+        """True when the key went out; unknown counts as not sent (a second frame is harmless)."""
         if self._own is None:
             return False
         body = proof.build_key_body(self._own[0], call, self._own[1])
-        return await self._send_key_body(body)
+        return await self._send_key_body(body) is True
 
-    async def _send_key_body(self, body: bytes) -> bool:
-        """KEY_TX, then a short wait: the node answers only when it refuses."""
+    async def _send_key_body(self, body: bytes, *, stamp: bool = True) -> bool | None:
+        """KEY_TX, then a short wait: the node answers only when it refuses.
+
+        False: surely not sent; None: unknown; True: taken. `stamp=False` (the revocation) leaves
+        the hourly guard alone."""
         ref = self._next_ref()
         answer: asyncio.Future[int] = asyncio.get_running_loop().create_future()
         self._key_answer = (ref, answer)
-        if not await self._send(link.build_key_tx(ref, body)):
-            return False
-        before, self._last_key_send = self._last_key_send, self._clock()
+        if not stamp:
+            self._revocation = (ref, body)
+        before = self._last_key_send
+        sent = await self._deliver(link.build_key_tx(ref, body))
+        if sent is not True:
+            self._key_answer = None
+            return sent
+        if stamp:
+            self._last_key_send = self._clock()
         try:
             reason = await asyncio.wait_for(asyncio.shield(answer), self._key_answer_s)
         except TimeoutError:
+            self._key_answer = None  # a later ERROR is a notice, not an answer
             return True  # the node took it; it may still give up later (`_on_key_error`)
         self._last_key_send = before
+        if not stamp:
+            self._revocation = None  # the caller knows
         if reason == link.Reason.TOO_OFTEN:
             raise Mc5Error(429, "the node refused: too many keys in this hour")
         raise Mc5Error(409, f"the node refused the key, reason {reason}")
 
-    def _on_key_error(self, f: link.ErrorFrame) -> None:
+    async def _on_key_error(self, f: link.ErrorFrame) -> None:
         if f.operation != link.Op.KEY_TX:
             return
         logger.warning("MeshCom 5 key not sent by the node, reason %d", int(f.reason))
-        if self._key_answer is None or self._key_answer[0] != f.reference:
-            return
-        if not self._key_answer[1].done():
-            self._key_answer[1].set_result(int(f.reason))
         self._last_key_send = None  # it did not go out: the user may try again
+        waiting = self._key_answer
+        if waiting is not None and waiting[0] == f.reference and not waiting[1].done():
+            waiting[1].set_result(int(f.reason))
+        else:
+            if self._revocation is not None and self._revocation[0] == f.reference:
+                self._unrevoked = self._revocation[1]  # the old key is not revoked on air yet
+            await self._notice("key", int(f.reason))  # too late for the caller: tell the page
 
     async def send_own_key(self) -> None:
         node = self._require(Feature.EMCOM_PROOF_KEY)
-        if self._own is None:
-            raise Mc5Error(409, "there is no own key")
-        last = self._last_key_send
-        if last is not None and 0 <= self._clock() - last < KEY_SEND_EVERY_S:
-            raise Mc5Error(429, "the key was sent less than an hour ago")
-        if not await self._send_own_key(node.callsign):
-            raise Mc5Error(409, "the node is not connected")
+        async with self._key_lock:
+            if self._own is None:
+                raise Mc5Error(409, "there is no own key")
+            last = self._last_key_send
+            if (
+                self._unrevoked is None
+                and last is not None
+                and 0 <= self._clock() - last < KEY_SEND_EVERY_S
+            ):
+                raise Mc5Error(429, "the key was sent less than an hour ago")
+            if self._unrevoked is not None:
+                body = self._unrevoked
+                if await self._send_key_body(body, stamp=False) is not True:
+                    raise Mc5Error(409, "the node did not take the key, try again")
+                self._unrevoked = None
+            if not await self._send_own_key(node.callsign):
+                raise Mc5Error(409, "the node did not take the key, try again")
 
     async def confirm_key(self, call: str, fingerprint: str) -> dict[str, Any]:
         wanted = _SPACES.sub("", fingerprint).lower()

@@ -1,8 +1,9 @@
 """Routes, isolation and wiring of the MeshCom 5 service (`sse_routes/mc5.py`, doc/mc5.md).
 
 Second suite of the pair, apart from `mc5_service_tests` (which holds the service cases; the fake
-node is in `mc5_service_fake`): every route with its success and error cases, a foreign host and
-origin on every route, and the checks that a 0x4D frame never becomes a chat message.
+node is in `mc5_service_fake`): every route with its success and error cases, a proxy name on
+every route and the JSON content type rule (ADR-0026), and the checks that a 0x4D frame never
+becomes a chat message.
 """
 
 from __future__ import annotations
@@ -12,10 +13,13 @@ import importlib
 import json
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+
+import httpx
 
 from .ble_client import ConnectionState
 from .ble_client_remote import BLEClientRemote
+from .lan_origin import TrustedOriginCORSMiddleware
 from .mc5 import proof
 from .mc5.service_keys import prune_proof_states
 from .mc5_service_fake import (
@@ -33,12 +37,14 @@ from .mc5_service_fake import (
     msg_dict,
 )
 from .sse_handler import SSEManager
+from .sse_routes.mc5 import build_mc5_router
+from .weblite import FastAPI
 
 
 async def _route_cases(tmp: Path) -> Cases:
     env = await Env(tmp, "routes.db").open()
     out: Cases = []
-    c = env.client()
+    c = env.client({"content-type": "application/json"})
     out.append(
         (
             "GET state before any answer: not available",
@@ -63,9 +69,20 @@ async def _route_cases(tmp: Path) -> Cases:
     out.append(
         (
             "text: 422 on bad json, bad type, 413 on a huge body",
-            (await c.post("/api/mc5/text", content=b"{")).status_code == 422
+            (
+                await c.post(
+                    "/api/mc5/text", content=b"{", headers={"content-type": "application/json"}
+                )
+            ).status_code
+            == 422
             and (await c.post("/api/mc5/text", json={"dst": 1, "text": "x"})).status_code == 422
-            and (await c.post("/api/mc5/text", content=b"{" + b" " * 20000 + b"}")).status_code
+            and (
+                await c.post(
+                    "/api/mc5/text",
+                    content=b"{" + b" " * 20000 + b"}",
+                    headers={"content-type": "application/json"},
+                )
+            ).status_code
             == 413,
         )
     )
@@ -227,31 +244,123 @@ async def _route_cases(tmp: Path) -> Cases:
             r.status_code == 200 and r.json()["confirmed"],
         )
     )
-    # foreign origin and host on every route
-    routes = [
-        ("GET", "/api/mc5/state"),
-        ("POST", "/api/mc5/listen"),
-        ("POST", "/api/mc5/text"),
-        ("POST", "/api/mc5/transfers"),
-        ("DELETE", "/api/mc5/transfers/out/7"),
-        ("GET", "/api/mc5/objects"),
-        ("GET", "/api/mc5/objects/1/content"),
-        ("DELETE", "/api/mc5/objects/1"),
-        ("GET", "/api/mc5/keys"),
-        ("POST", "/api/mc5/keys/own"),
-        ("POST", "/api/mc5/keys/own/send"),
-        ("POST", f"/api/mc5/keys/{PEER}/x/confirm"),
-    ]
-    evil, foreign = (
-        env.client({"host": "evil.example.com"}),
-        env.client({"origin": "https://evil.example.com"}),
+    # a proxy name works on every route, also when the proxy rewrites Host (ADR-0026)
+    routes = [*_ROUTES, ("POST", f"/api/mc5/keys/{PEER}/x/confirm")]
+    proxies = (
+        env.client({"host": "mc.example.org", "origin": "https://mc.example.org"}),
+        env.client({"host": "mcapp.local", "origin": "https://mc.example.org"}),
     )
     codes = [
-        (await cl.request(m, p, json={})).status_code for cl in (evil, foreign) for m, p in routes
+        (await cl.request(m, p, json={})).status_code not in (403, 415)
+        for cl in proxies
+        for m, p in routes
+    ]
+    out.append(("every route works behind a proxy name (Host kept or rewritten)", all(codes)))
+    return out
+
+
+_ROUTES = [
+    ("GET", "/api/mc5/state"),
+    ("POST", "/api/mc5/listen"),
+    ("POST", "/api/mc5/text"),
+    ("DELETE", "/api/mc5/texts/t3"),
+    ("POST", "/api/mc5/transfers"),
+    ("DELETE", "/api/mc5/transfers/out/7"),
+    ("GET", "/api/mc5/objects"),
+    ("GET", "/api/mc5/objects/1/content"),
+    ("DELETE", "/api/mc5/objects/1"),
+    ("GET", "/api/mc5/keys"),
+    ("POST", "/api/mc5/keys/own"),
+    ("POST", "/api/mc5/keys/own/send"),
+]
+
+
+class _Stub:
+    """Service stand-in: counts every call, answers the two text routes."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.client: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        async def call(*args: Any, **kw: Any) -> Any:
+            self.calls.append(name)
+            if name == "send_text_tracked":
+                self.client = kw.get("client")
+                return {"ref": 7, "id": "t9"}
+            return {}
+
+        return call
+
+
+async def _content_type_cases() -> Cases:
+    out: Cases = []
+    stub = _Stub()
+    app = FastAPI()
+    app.include_router(build_mc5_router(cast(Any, stub)))
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+    posts = [(m, p) for m, p in _ROUTES if m == "POST"] + [
+        ("POST", f"/api/mc5/keys/{PEER}/x/confirm")
+    ]
+    bad: list[dict[str, str]] = [
+        {"content-type": "text/plain"},
+        {"content-type": "application/x-www-form-urlencoded"},
+        {"content-type": "multipart/form-data; boundary=x"},
+        {},
+    ]
+    codes = []
+    for h in bad:
+        for m, p in posts:
+            r = await http.request(m, p, content=b'{"mode": 4}', headers=h)
+            codes.append(r.status_code == 415 and "detail" in r.json())
+    out.append(("every POST without a JSON content type: 415 with detail", all(codes)))
+    out.append(("... and the service is never called", stub.calls == []))
+    ok = [
+        (await http.post("/api/mc5/listen", content=b'{"mode": 4}', headers={"content-type": t}))
+        for t in ("application/json", "Application/JSON; charset=utf-8", "APPLICATION/JSON ;x=y")
     ]
     out.append(
-        ("every route refuses a foreign host and a foreign origin (403)", codes == [403] * 24)
+        ("JSON content type, parameters and case allowed", [r.status_code for r in ok] == [200] * 3)
     )
+    r = await http.post("/api/mc5/keys/own/send", headers={"content-type": "application/json"})
+    out.append(("body-less POST with JSON type passes", r.status_code == 200))
+    r = await http.post(
+        "/api/mc5/text",
+        json={"dst": "9999", "text": "hi", "priority": 1, "sign": True},
+    )
+    out.append(("text returns ref and id of send_text_tracked", r.json() == {"ref": 7, "id": "t9"}))
+    out.append(("text without a client id passes None", stub.client is None))
+    body = {"dst": "9999", "text": "hi", "client": "abc-1"}
+    r = await http.post("/api/mc5/text", json=body)
+    out.append(("text passes the client id on", r.status_code == 200 and stub.client == "abc-1"))
+    r = await http.post("/api/mc5/text", json={**body, "client": 5})
+    out.append(("a client id that is no string is 422", r.status_code == 422))
+    r = await http.delete("/api/mc5/texts/t9")
+    out.append(
+        (
+            "DELETE texts/{id} needs no content type, calls dismiss_text",
+            r.status_code == 200
+            and r.json() == {"dismissed": True}
+            and "dismiss_text" in stub.calls,
+        )
+    )
+    # a foreign origin's preflight is not approved
+    wrapped = TrustedOriginCORSMiddleware(app, public_name="mc.example.org")
+    cors = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=wrapped), base_url="http://mcapp.local"
+    )
+    pre = []
+    for method, path in (("POST", "/api/mc5/text"), ("DELETE", "/api/mc5/texts/t9")):
+        r = await cors.options(
+            path,
+            headers={
+                "origin": "https://evil.example.com",
+                "access-control-request-method": method,
+                "access-control-request-headers": "content-type",
+            },
+        )
+        pre.append("access-control-allow-origin" not in r.headers and r.status_code != 200)
+    out.append(("preflight of a foreign origin is not approved", all(pre)))
     return out
 
 
@@ -313,7 +422,7 @@ async def _isolation_cases(tmp: Path) -> Cases:
     out.append(
         (
             "send_mc5_frame: one POST /api/ble/send with data_base64 only",
-            ok
+            ok is True
             and sent
             == [("POST", "/api/ble/send", {"data_base64": base64.b64encode(b"\x02\x4d").decode()})],
         )
@@ -356,7 +465,7 @@ async def _proof_store_cases(tmp: Path) -> Cases:
 
     await signed(k1, 0x0D000001)
     await signed(k2, 0x0D000002)
-    c = env.client()
+    c = env.client({"content-type": "application/json"})
     rows = (await c.get("/api/mc5/proofs?since=0")).json()
     out.append(
         (
@@ -422,6 +531,7 @@ async def run_mc5_routes_tests() -> bool:
                 results += await case(sub)
     finally:
         BLEClientRemote._request = original_request  # type: ignore[method-assign]
+    results += await _content_type_cases()
     for label, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {label}")
     passed = sum(1 for _, ok in results if ok)

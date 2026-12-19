@@ -18,6 +18,18 @@ _PROOF_STATES = {
     ProofState.WRONG_KEY: "wrong_key",
     ProofState.OLD: "signed_unknown",
 }
+# Every event the service may send to the browser (doc/mc5.md).
+MC5_EVENTS = frozenset(
+    {
+        "mc5:state",
+        "mc5:transfer",
+        "mc5:object",
+        "mc5:proof",
+        "mc5:key",
+        "mc5:text",
+        "mc5:notice",
+    }
+)
 
 
 class Mc5Error(Exception):
@@ -97,7 +109,11 @@ def proof_json(call: str, msg_id: int, state: ProofState, at: int) -> dict[str, 
 
 
 def state_json(
-    node: State_ | None, *, available: bool, transfers: list[dict[str, Any]]
+    node: State_ | None,
+    *,
+    available: bool,
+    transfers: list[dict[str, Any]],
+    texts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """`State` of doc/mc5.md; features and limits are 0 while the node did not answer."""
     on = node is not None and available
@@ -120,4 +136,5 @@ def state_json(
         },
         "call": node.callsign if node is not None else "",
         "transfers": transfers,
+        "texts": texts or [],
     }

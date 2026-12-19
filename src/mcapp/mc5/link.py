@@ -191,6 +191,7 @@ class SendTextPart:
     dest: bytes
     more: bool
     data: bytes
+    number: int  # of the piece, from 0
 
     def encode(self) -> bytes:
         if not self.dest:
@@ -201,7 +202,7 @@ class SendTextPart:
             _u16(self.reference, "reference")
             + bytes([int(Priority(self.priority))])
             + _str8(self.dest, "destination")
-            + bytes([1 if self.more else 0])
+            + bytes([self.number << 1 | self.more])
             + self.data
         )
         return _frame(Op.SEND_TEXT, body)
@@ -260,7 +261,8 @@ def build_send_text(
     chunks = [raw[i : i + room] for i in range(0, len(raw), room)] or [b""]
     last = len(chunks) - 1
     return [
-        SendTextPart(reference, prio, dest_raw, i < last, c).encode() for i, c in enumerate(chunks)
+        SendTextPart(reference, prio, dest_raw, i < last, c, i).encode()
+        for i, c in enumerate(chunks)
     ]
 
 

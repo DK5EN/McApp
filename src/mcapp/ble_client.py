@@ -94,6 +94,12 @@ class BLEStatus:
     stop_reason: str | None = None
     stop_detail: str | None = None
     awaiting_credentials: bool = False
+    links: int = 0  # grows with every new connection: a short drop between two looks is seen
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "state" and value == ConnectionState.CONNECTED != getattr(self, "state", None):
+            object.__setattr__(self, "links", getattr(self, "links", 0) + 1)
+        object.__setattr__(self, name, value)
 
     def transport_fields(self) -> dict[str, Any]:
         """The five additive transport keys of every outgoing status frame."""

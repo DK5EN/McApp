@@ -58,6 +58,7 @@ clarifications go in an `Amendment (date)` section at the end.
 | [ADR-0023](ADR-0023-applink-second-node-transport.md)     | App Link as a second node transport                          | Accepted                      | 2026-12-11 |
 | [ADR-0024](ADR-0024-no-origin-write-guard.md)             | No Origin guard on API writes                                | Accepted (security exception) | 2026-12-18 |
 | [ADR-0025](ADR-0025-station-setup-in-the-browser.md)      | Station setup in the browser, installer asks nothing         | Accepted                      | 2026-12-19 |
+| [ADR-0026](ADR-0026-meshcom5-everywhere.md)               | MeshCom 5 functions work wherever McApp is reachable         | Accepted (security exception) | 2026-12-19 |
 
 All 22 ADRs were approved by the owner on 2026-11-10. The five ADRs 0001-0005 were written before this format. Their original text is in
 `../archive/` and linked from each file.

@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from .proof import MAX_MESSAGES_PER_PROOF, WINDOW_SECONDS, ProofItem
 
 COUNTER_MASK = 0x3FF
+COUNTER_MODULUS = 1000  # the firmware counts 0 to 999 (long_text.h ltGroupKey)
 MAX_PARTS = 16
 MAX_GROUPS = 200
 PROOF_DELAY_S = 60.0
 PENDING_TTL_S = 600.0
-HELD_ECHOES = 20
-HELD_ECHO_TTL_S = 120.0
+HELD_ECHOES = 50
+HELD_ECHO_TTL_S = 120.0  # longer than the repeats (50 s) that fetch a lost SENT
 MIN_PARTS = 2
 
 _MARKERS = (("[EMCOM!] ", 2), ("[EMCOM] ", 1))
@@ -98,7 +99,7 @@ class Assembler:
             call,
             dest,
             parsed.total,
-            ((msg_id & COUNTER_MASK) - (parsed.part - 1)) & COUNTER_MASK,
+            ((msg_id & COUNTER_MASK) - (parsed.part - 1)) % COUNTER_MODULUS,
         )
         group = self._groups.get(key)
         if group is None:
@@ -122,7 +123,9 @@ class _Pending:
 
 
 class OwnTexts:
-    """Texts sent with a signature: SENT and the echo of every part come in any order."""
+    """Texts sent with a signature: SENT and the echo of every part come in any order.
+
+    Matched by the message id from SENT only, never by words."""
 
     def __init__(self, clock: Callable[[], float]) -> None:
         self._clock = clock
@@ -135,11 +138,19 @@ class OwnTexts:
     def forget(self, ref: int) -> None:
         self._pending.pop(ref, None)
 
-    def expire(self) -> None:
+    def knows(self, ref: int) -> bool:
+        return ref in self._pending
+
+    def expire(self) -> list[int]:
+        """Message ids of texts that went out but whose echo never came: they get no signature."""
         now = self._clock()
+        lost: list[int] = []
         for ref in [r for r, p in self._pending.items() if now - p.created > PENDING_TTL_S]:
-            del self._pending[ref]
+            sent_id = self._pending.pop(ref).sent_id
+            if sent_id is not None:
+                lost.append(sent_id)
         self._echoes = [(t, m) for t, m in self._echoes if now - t <= HELD_ECHO_TTL_S]
+        return lost
 
     def on_sent(self, ref: int, parts: int, msg_id: int) -> Message | None:
         pend = self._pending.get(ref)

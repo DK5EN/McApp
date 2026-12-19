@@ -36,6 +36,7 @@ from .config_loader import StorageConfig
 from .internet_feed_types import POSITIONS_EVENT, STATUS_EVENT, WWW_MESSAGE_TOPIC
 from .linkcheck import is_link_check_payload
 from .logging_setup import get_logger
+from .mc5.service_view import MC5_EVENTS
 from .rm1_shape import is_rm1_frame
 from .schemas import DeleteMessagesRequest, ReadCursorRequest
 from .slot_guard import slot_blocked_reason
@@ -255,9 +256,6 @@ class SSEClient:
     def disconnect(self) -> None:
         """Mark client as disconnected."""
         self.connected = False
-
-
-MC5_EVENTS = frozenset({"mc5:state", "mc5:transfer", "mc5:object", "mc5:proof", "mc5:key"})
 
 
 class SSEManager:

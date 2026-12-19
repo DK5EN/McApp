@@ -55,6 +55,10 @@ def f_sent(ref: int, parts: int, msg_id: int, result: int = 0) -> bytes:
     return _nf(0x82, struct.pack("<HBBI", ref, result, parts, msg_id))
 
 
+def f_error(op: int, ref: int, reason: int) -> bytes:
+    return _nf(0x8A, bytes([op]) + struct.pack("<HB", ref, reason))
+
+
 def f_tx_state(xid: int, state: int, done: int = 0, total: int = 0) -> bytes:
     return _nf(0x84, struct.pack("<HBBBB", xid, state, 0, done, total))
 
@@ -90,21 +94,39 @@ def oracle_hash(call: str, msg_id: int, prio: int, dst: str, text: str) -> bytes
     return hashlib.sha256(raw + bytes([prio]) + dst.encode() + b"\x00" + text.encode()).digest()[:8]
 
 
+def _zero() -> float:
+    return 0.0
+
+
+SENT_MEMORY = 4
+SENT_MEMORY_S = 60.0
+
+
 @dataclass
 class Node:
-    """Records what the app sends and, on `pump`, answers like the firmware would."""
+    """Records what the app sends and, on `pump`, answers like the firmware would.
+
+    SEND_TEXT follows `opSendText`: one collect buffer, piece 0 always starts a new text, a missing
+    or doubled piece puts nothing on air and answers one ERROR 10 (the rest is swallowed), and the
+    last 4 texts are remembered for 60 s: the same reference and text again gets the same SENT and
+    no second message. `texts` is what went on air.
+    """
 
     up: bool = True
     part_len: int = 100
     echo_order: list[int] | None = None
     sent_last: bool = False
+    now: Callable[[], float] = _zero
+    lose_sent: int = 0  # the next n SENT answers get lost
     sent: list[bytes] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
     texts: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[tuple[int, int]] = field(default_factory=list)  # (reference, reason) sent
     got: dict[int, dict[int, bytes]] = field(default_factory=dict)
     counter: int = 100
     _cursor: int = 0
-    _buf: dict[int, bytes] = field(default_factory=dict)
+    _col: dict[str, Any] | None = None
+    _mem: list[tuple[int, int, int, float, int]] = field(default_factory=list)
 
     async def send_frame(self, frame: bytes) -> bool:
         if self.up:
@@ -134,13 +156,45 @@ class Node:
             self.got[xid][idx] = body[3:]
         return []
 
+    def _bad(self, ref: int, more: int) -> list[bytes | dict[str, Any]]:
+        self._col = {"ref": ref, "dead": True} if more else None
+        self.errors.append((ref, 10))
+        return [f_error(link.Op.SEND_TEXT, ref, 10)]
+
     def _on_text(self, body: bytes) -> list[bytes | dict[str, Any]]:
         ref, prio, dlen = struct.unpack_from("<HBB", body)
-        dest = body[4 : 4 + dlen].decode()
-        self._buf[ref] = self._buf.get(ref, b"") + body[5 + dlen :]
-        if body[4 + dlen]:
+        dest = body[4 : 4 + dlen].decode().upper()
+        more, piece, data = body[4 + dlen] & 1, body[4 + dlen] >> 1, body[5 + dlen :]
+        col = self._col
+        if piece == 0:
+            col = self._col = {"ref": ref, "prio": prio, "dest": dest, "data": b"", "next": 0}
+        elif col is not None and col.get("dead") and col["ref"] == ref:
+            if not more:
+                self._col = None
             return []
-        text = self._buf.pop(ref).decode()
+        elif (
+            col is None
+            or col["ref"] != ref
+            or col.get("dead")
+            or piece != col["next"]
+            or (prio, dest) != (col["prio"], col["dest"])
+        ):
+            return self._bad(ref, more)
+        if col is None:
+            raise AssertionError("the collect buffer is set here")
+        col["data"] += data
+        col["next"] += 1
+        if more:
+            return []
+        self._col = None
+        return self._finish(ref, col)
+
+    def _finish(self, ref: int, col: dict[str, Any]) -> list[bytes | dict[str, Any]]:
+        text, dest, prio = col["data"].decode(), col["dest"], col["prio"]
+        key = hash((dest, prio, text))
+        for m_ref, m_key, m_id, m_at, m_parts in self._mem:
+            if m_ref == ref and m_key == key and self.now() - m_at < SENT_MEMORY_S:
+                return self._answer(ref, m_parts, m_id)  # the same message: no second one
         chunks = [text[i : i + self.part_len] for i in range(0, len(text), self.part_len)]
         n, base = len(chunks), self.counter
         self.counter += n
@@ -153,10 +207,17 @@ class Node:
                 msg_dict("DK5EN-1", dest, marker + part + chunk + ack, 0x0A000000 + base + k)
             )
         self.texts.append({"id": 0x0A000000 + base, "prio": prio, "dest": dest, "text": text})
+        self._mem = [*self._mem, (ref, key, 0x0A000000 + base, self.now(), n)][-SENT_MEMORY:]
         if self.echo_order is not None:
             echoes = [echoes[i] for i in self.echo_order]
-        sent = f_sent(ref, n, 0x0A000000 + base)
-        return [*echoes, sent] if self.sent_last else [sent, *echoes]
+        sent = self._answer(ref, n, 0x0A000000 + base)
+        return [*echoes, *sent] if self.sent_last else [*sent, *echoes]
+
+    def _answer(self, ref: int, parts: int, msg_id: int) -> list[bytes | dict[str, Any]]:
+        if self.lose_sent > 0:
+            self.lose_sent -= 1
+            return []
+        return [f_sent(ref, parts, msg_id)]
 
     async def pump(self, svc: Mc5Service) -> None:
         while self._cursor < len(self.sent):
@@ -173,9 +234,10 @@ class Env:
     def __init__(self, tmp: Path, db: str = "m.db", clock_start: float = T0) -> None:
         self.tmp, self.db = tmp, db
         self.t = [clock_start]
-        self.node = Node()
+        self.node = Node(now=lambda: self.t[0])
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.connected = True
+        self.links = 1
         self.box = SecretBox(key_path=tmp / "secret.key", binding=b"board:TEST")
         self.svc: Mc5Service = None  # type: ignore[assignment]  # set by open()
 
@@ -196,6 +258,8 @@ class Env:
             connected=lambda: self.connected,
             emit=emit,
             clock=clock,
+            mono=clock,
+            link_id=lambda: self.links,
             new_xid=lambda: 7,
             key_answer_s=0.02,  # the fake node answers at once or not at all
         )
@@ -223,7 +287,7 @@ class Env:
 
     def client(self, headers: dict[str, str] | None = None) -> httpx.AsyncClient:
         app = FastAPI()
-        app.include_router(build_mc5_router(self.svc, lambda: ()))
+        app.include_router(build_mc5_router(self.svc))
         return httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=_BASE, headers=headers or {}
         )

@@ -1,9 +1,11 @@
 """MeshCom 5 routes: text with priority and signature, images, voice, files, keys (doc/mc5.md).
 
-LAN-only like App Link: every route refuses a foreign Host or Origin. Bodies are read with a size
-limit and parsed by hand, so a bad field gives 422 and a long body 413 without echoing the input.
-Errors are `{"detail": text}`: 404 no such object, key or transfer, 409 the node does not listen
-for MeshCom 5 (or a transfer is running), 413 too big, 422 bad field, 429 key sent too often.
+Reachable wherever McApp is (ADR-0026): no Host or Origin check. Every POST needs a JSON content
+type, checked before the body is read, so a foreign page cannot post text/plain without a preflight.
+Bodies are read with a size limit and parsed by hand, so a bad field gives 422 and a long body 413
+without echoing the input. Errors are `{"detail": text}`: 404 no such object, key, text or
+transfer, 409 the node does not listen for MeshCom 5 (or a transfer is running), 413 too big, 415
+no JSON content type, 422 bad field, 429 key sent too often.
 """
 
 from __future__ import annotations
@@ -12,13 +14,12 @@ import base64
 import binascii
 import json
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable
 from typing import Any, TypeVar
 
 from ..mc5.service import Mc5Service
 from ..mc5.service_view import Mc5Error
 from ..weblite import APIRouter, Depends, HTTPException, Query, Request, Response
-from .node_admin import check_lan_request
 
 T = TypeVar("T")
 BODY_SMALL = 1024
@@ -72,14 +73,17 @@ def _filename(name: str) -> str:
     return _NAME_SAFE.sub("_", name)[:_FILENAME_MAX] or "object"
 
 
-def build_mc5_router(
-    service: Mc5Service,
-    allowed_origins: Callable[[], Sequence[str]] = lambda: (),
-) -> APIRouter:
-    async def _guard(request: Request) -> None:
-        check_lan_request(request, allowed_origins(), "MeshCom 5")
+async def _require_json(request: Request) -> None:
+    """415 unless a POST carries a JSON content type (parameters and case allowed)."""
+    if request.method != "POST":
+        return
+    media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media != "application/json":
+        raise HTTPException(status_code=415, detail="content type must be application/json")
 
-    router = APIRouter(dependencies=[Depends(_guard)])
+
+def build_mc5_router(service: Mc5Service) -> APIRouter:
+    router = APIRouter(dependencies=[Depends(_require_json)])
 
     @router.get("/api/mc5/state")
     async def get_state() -> dict[str, Any]:
@@ -92,17 +96,22 @@ def build_mc5_router(
         return {"mode": mode}
 
     @router.post("/api/mc5/text")
-    async def post_text(request: Request) -> dict[str, int]:
+    async def post_text(request: Request) -> dict[str, Any]:
         data = await _json_body(request, BODY_TEXT)
-        ref = await _run(
-            service.send_text(
+        return await _run(
+            service.send_text_tracked(
                 _field(data, "dst", str),
                 _field(data, "text", str),
                 _field(data, "priority", int, 0),
                 sign=_field(data, "sign", bool, False),
+                client=None if data.get("client") is None else _field(data, "client", str),
             )
         )
-        return {"ref": ref}
+
+    @router.delete("/api/mc5/texts/{text_id}")
+    async def delete_text(text_id: str) -> dict[str, bool]:
+        await _run(service.dismiss_text(text_id))
+        return {"dismissed": True}
 
     @router.post("/api/mc5/transfers")
     async def post_transfer(request: Request) -> dict[str, int]:

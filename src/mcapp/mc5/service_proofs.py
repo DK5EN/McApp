@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from . import link, proof
@@ -27,6 +28,8 @@ KEYS_MAX = 1000
 KEEP_S = 30 * 86_400
 SENT_PROOFS_MAX = 16
 PROOF_SENDS_MAX = 3  # one proof goes to the node at most so often
+PROOF_RETRY_S = 10.0  # a proof that did not reach the node is tried again
+PROOF_GIVE_UP_S = 600.0
 _BY_NAME = {
     "not_signed": ProofState.NOT_SIGNED,
     "signed_unknown": ProofState.SIGNED_UNKNOWN,
@@ -48,6 +51,16 @@ def reclassify(
     return ProofState.CONFIRMED if confirmed == number else ProofState.SIGNED_UNKNOWN
 
 
+@dataclass(slots=True)
+class ProofJob:
+    """One proof on its way to the node."""
+
+    items: list[ProofItem]
+    since: float
+    sends: int = 1  # how often the node took it
+    next_at: float = 0.0
+
+
 class ProofsMixin:
     if TYPE_CHECKING:
         _keys: KeyStore
@@ -56,23 +69,27 @@ class ProofsMixin:
         _own: tuple[proof.KeyPair, int] | None
         _node: link.State_ | None
         _clock: Callable[[], float]
+        _mono: Callable[[], float]
+        _connected: Callable[[], bool]
         _emit: Callable[[str, dict[str, Any]], Awaitable[None]]
         _asm: Assembler
         _texts: OwnTexts
         _batch: ProofBatch
 
         async def _send(self, frame: bytes) -> bool: ...
+        async def _notice(self, what: str, reason: int) -> None: ...
         def _next_ref(self) -> int: ...
 
     _shown: dict[tuple[str, int], tuple[ProofState, float]]
     _proof_keys: OrderedDict[tuple[str, int], bytes]
-    # reference -> what the proof covers and how often it was given to the node
-    _sent_proofs: OrderedDict[int, tuple[list[ProofItem], int]]
+    _sent_proofs: OrderedDict[int, ProofJob]  # by reference
+    _unsent_proofs: list[ProofJob]
 
     def _init_proofs(self) -> None:
         self._shown = {}
         self._proof_keys = OrderedDict()
         self._sent_proofs = OrderedDict()
+        self._unsent_proofs = []
 
     async def _publish(self, call: str, msg_id: int, state: ProofState) -> None:
         """Store the new state and tell the browser, one step."""
@@ -167,45 +184,81 @@ class ProofsMixin:
         try:
             digest = proof.message_hash(msg.call, msg.msg_id, msg.priority, msg.dest, msg.text)
         except ProofError:
+            await self._unsigned(msg.msg_id)
             return
         item = ProofItem(proof.mask_id(msg.msg_id), digest)
         if self._batch.add(item, urgent=msg.priority == link.Priority.EMCOM_URGENT):
             await self._flush_proofs()
 
     async def _flush_proofs(self) -> None:
-        await self._send_proof(self._batch.take(), 1)
+        items = self._batch.take()
+        if items:
+            await self._send_proof(ProofJob(items, self._mono()))
 
-    async def _send_proof(self, items: list[ProofItem], sends: int) -> None:
-        if not items or self._own is None or self._node is None:
+    async def _send_proof(self, job: ProofJob) -> None:
+        """A proof that did not surely reach the node stays and is tried again: the same proof
+        twice does no harm, a message without its signature does."""
+        if self._own is None or self._node is None or not self._connected():
+            self._keep_proof(job)
             return
-        body = proof.build_proof_body(self._own[0], self._node.callsign, int(self._clock()), items)
+        call, now = self._node.callsign, int(self._clock())
+        body = proof.build_proof_body(self._own[0], call, now, job.items)
         ref = self._next_ref()
-        self._sent_proofs[ref] = (items, sends)
+        self._sent_proofs[ref] = job
         while len(self._sent_proofs) > SENT_PROOFS_MAX:
             self._sent_proofs.popitem(last=False)
         if not await self._send(link.build_proof_tx(ref, body)):
-            logger.warning("MeshCom 5 proof not sent")
+            if self._sent_proofs.pop(ref, None) is not None:  # no ERROR took it meanwhile
+                self._keep_proof(job)
             return
-        if sends == 1:
-            await self._mark_own(items, ProofState.CONFIRMED)
+        if ref in self._sent_proofs:
+            await self._mark_own([i.msg_id for i in job.items], ProofState.CONFIRMED)
 
-    async def _mark_own(self, items: list[ProofItem], state: ProofState) -> None:
+    def _keep_proof(self, job: ProofJob) -> None:
+        logger.warning("MeshCom 5 proof not sent yet")
+        job.next_at = self._mono() + PROOF_RETRY_S
+        self._unsent_proofs.append(job)
+
+    async def _tick_proofs(self) -> None:
+        for msg_id in self._texts.expire():
+            await self._unsigned(msg_id)
+        if self._batch.due():
+            await self._flush_proofs()
+        now = self._mono()
+        jobs, self._unsent_proofs = self._unsent_proofs, []
+        for job in jobs:
+            if now - job.since > PROOF_GIVE_UP_S:
+                await self._unsigned(*(i.msg_id for i in job.items))
+            elif now < job.next_at:
+                self._unsent_proofs.append(job)
+            else:
+                await self._send_proof(job)
+
+    async def _unsigned(self, *msg_ids: int, reason: int = link.Reason.TIMEOUT) -> None:
+        """Texts chosen to be signed went out, their signature will not: the user is told."""
+        await self._mark_own(list(msg_ids), ProofState.NOT_SIGNED)
+        await self._notice("proof", reason)
+
+    async def _mark_own(self, msg_ids: list[int], state: ProofState) -> None:
         """What the own messages show: nobody sends our proof back to us, so it is set here."""
         if self._own is None or self._node is None:
             return
         call = self._node.callsign.upper()
         number = proof.key_number(self._own[0].public_key)
-        for item in items:
-            self._proof_keys[(call, item.msg_id)] = number
-            await self._publish(call, item.msg_id, state)
+        for msg_id in map(proof.mask_id, msg_ids):
+            self._proof_keys[(call, msg_id)] = number
+            await self._publish(call, msg_id, state)
 
     async def _on_proof_error(self, f: link.ErrorFrame) -> None:
         """No gap on the channel for 5 minutes, the node dropped the proof: send it again."""
         if f.operation != link.Op.PROOF_TX:
             return
-        items, sends = self._sent_proofs.pop(f.reference, ([], 0))
-        if f.reason == link.Reason.TIMEOUT and items and sends < PROOF_SENDS_MAX:
-            await self._send_proof(items, sends + 1)
+        job = self._sent_proofs.pop(f.reference, None)
+        if job is None:
+            return  # an error for a proof we no longer know is no news
+        if f.reason == link.Reason.TIMEOUT and job.sends < PROOF_SENDS_MAX:
+            job.sends += 1
+            await self._send_proof(job)
         else:
             logger.warning("MeshCom 5 proof refused by the node, reason %d", int(f.reason))
-            await self._mark_own(items, ProofState.NOT_SIGNED)
+            await self._unsigned(*(i.msg_id for i in job.items), reason=int(f.reason))

@@ -113,7 +113,12 @@ from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
 from mcapp.mc5_link_tests import run_mc5_link_tests
 from mcapp.mc5_proof_tests import run_mc5_proof_tests
+from mcapp.mc5_raw_text_tests import run_mc5_raw_text_tests
 from mcapp.mc5_routes_tests import run_mc5_routes_tests
+from mcapp.mc5_send_guard_tests import run_mc5_send_guard_tests
+from mcapp.mc5_send_loss_tests import run_mc5_send_loss_tests
+from mcapp.mc5_send_order_tests import run_mc5_send_order_tests
+from mcapp.mc5_send_tests import run_mc5_send_tests
 from mcapp.mc5_service_tests import run_mc5_service_tests
 from mcapp.mc5_store_tests import run_mc5_store_tests
 from mcapp.mc5_transfer_tests import run_mc5_transfer_tests
@@ -407,6 +412,16 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     print(f"mc5_proof: {'PASS' if mc5_proof_ok else 'FAIL'}")
     mc5_service_ok = await run_mc5_service_tests()
     print(f"mc5_service: {'PASS' if mc5_service_ok else 'FAIL'}")
+    mc5_send_ok = await run_mc5_send_tests()
+    print(f"mc5_send: {'PASS' if mc5_send_ok else 'FAIL'}")
+    mc5_send_order_ok = await run_mc5_send_order_tests()
+    print(f"mc5_send_order: {'PASS' if mc5_send_order_ok else 'FAIL'}")
+    mc5_send_loss_ok = await run_mc5_send_loss_tests()
+    print(f"mc5_send_loss: {'PASS' if mc5_send_loss_ok else 'FAIL'}")
+    mc5_send_guard_ok = await run_mc5_send_guard_tests()
+    print(f"mc5_send_guard: {'PASS' if mc5_send_guard_ok else 'FAIL'}")
+    mc5_raw_text_ok = await run_mc5_raw_text_tests()
+    print(f"mc5_raw_text: {'PASS' if mc5_raw_text_ok else 'FAIL'}")
     mc5_routes_ok = await run_mc5_routes_tests()
     print(f"mc5_routes: {'PASS' if mc5_routes_ok else 'FAIL'}")
 
@@ -749,6 +764,11 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and mc5_proof_ok
         and mc5_service_ok
         and mc5_routes_ok
+        and mc5_send_ok
+        and mc5_send_order_ok
+        and mc5_send_loss_ok
+        and mc5_send_guard_ok
+        and mc5_raw_text_ok
         and mc5_store_ok
         and mc5_transfer_ok
         and connection_lifecycle_ok
