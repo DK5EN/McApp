@@ -8,13 +8,13 @@ independent critic (2026-12-19), approved by the operator 2026-12-19.
 
 Trees: `../MCProxy-mc5`, `../webapp-mc5` (both `mc5-app`), `../mc-chat` (`development`). Nothing is pushed.
 
-| Wave    | State                                                                                                                                                                |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0       | Done: MCProxy `9d4001a`, webapp `48444d7`                                                                                                                            |
-| 5       | Done: mc-chat `86b4aae`, MCProxy `886783f` + `c885f82`, webapp `6db8921`. The webapp parity test against `../MCProxy` is red until wave 6 merges                     |
-| 1, 2, 4 | Built, production build checked, uncommitted in `../webapp-mc5`; end review of the web app running                                                                   |
-| 3       | Built, uncommitted in `../MCProxy-mc5`; first review: 6 must-fix items on the send path and key replacement, rework running; then a second review, full gate, commit |
-| 6, 7    | Open                                                                                                                                                                 |
+| Wave    | State                                                                                                                                                                                                                                                                         |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0, 5    | Done: MCProxy `9d4001a`, `886783f`, `c885f82`; webapp `48444d7`, `6db8921`; mc-chat `86b4aae`                                                                                                                                                                                 |
+| 3       | Done: MCProxy `a48b365`, `9810aa3`, merged into local `development` (`7621a64`). Full suite green, 68 of 68 end to end                                                                                                                                                        |
+| 1, 2, 4 | Done and reviewed in `../webapp-mc5`, 8,541 tests green, production build fine; NOT committed yet                                                                                                                                                                             |
+| 6       | Open: commit and merge the web app, full gate of both repos, push three repos, dev release, deploy, check on mcapp.local, recording on a phone                                                                                                                                |
+| 7       | Radio test passed 2026-12-19 (firmware session, McApp `a48b365`, firmware `92b2b13b`): texts, signatures, image, voice, also with 20 % deaf time. Not on air: lost piece between McApp and node, short link drop. `9810aa3` came after it. Switch for production: backlog B34 |
 
 Decided on the way:
 
@@ -23,7 +23,7 @@ Decided on the way:
 - `SEND_TEXT` pieces carry a number (1, 3, 4 for three pieces). A McApp before wave 3 must not send long texts to a node with the new firmware. Tell the firmware session the commit.
 - The web app repository is private, so the Codec2 source and licences ship with the app under `licences/codec2/`.
 - Deferred to the backlog: an EMCOM text that contains `:ack<digit>` or `:sto<digit>` stays hidden by the acknowledgement filter.
-- Open check: recording in a real browser. A reviewer's run with a simulated microphone was refused by the permission check; needs the operator.
+- Recording checked in a test browser with a simulated microphone (6.0 s, 900 bytes, decoded and compared). Open: a real phone.
 
 ## Operator decisions (2026-12-19)
 
