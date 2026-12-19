@@ -5,7 +5,7 @@ Speaks the HTTP and event interface `src/mcapp/ble_client_remote.py` uses (`/api
 `registers`, `notifications`, `send`, `connect`, `disconnect`) and, behind it, a small node: own
 call DK5EN-97, partners DK5EN-98 and DK5EN-99. Frames: `docs/mc5-app-api.md`. All bytes of the link
 come from `mcapp.mc5.link` and `mcapp.mc5.proof` (app to node frames are only read here, by field
-offsets); node to app frames reuse the builders of `mcapp.mc5_service_tests`.
+offsets); node to app frames reuse the builders of `mcapp.mc5_service_fake`.
 
     uv run python scripts/mc5_fake_node.py [--port 18081] [--listen 5] [--speed 1000] \
         [--autoplay chat,emcom,objects]
@@ -44,7 +44,7 @@ from mc5_fake_scenarios import (
 from mc5_fake_service import serve
 
 from mcapp.mc5 import link
-from mcapp.mc5_service_tests import _nf, f_rx_data, f_sent, f_state
+from mcapp.mc5_service_fake import _nf, f_rx_data, f_sent, f_state
 from mcapp.register_types import COMMAND_REGISTERS
 
 WINDOW = 16  # blocks per TX_NEED
@@ -53,6 +53,8 @@ WAIT_S = 5.0
 FEATURES_MC5 = 0x1F
 LISTEN_MC5 = 5
 LISTEN_MC4 = 4
+KEYS_PER_HOUR = 3
+KEY_WINDOW_S = 3600.0
 # ---------------------------------------------------------------- frames and objects
 
 
@@ -130,6 +132,7 @@ class FakeNode:
         self.mc4_after: int | None = None
         self.blocks_moved = 0
         self.last_out: tuple[int, int, str, bytes] | None = None
+        self.key_times: list[float] = []
         self._counter = 0
         self._xid = 0x0100
         self._parts: dict[int, bytes] = {}
@@ -250,9 +253,20 @@ class FakeNode:
             link.Op.RX_HAVE: self._on_rx_have,
             link.Op.RX_ACK: self._on_rx_ack,
             link.Op.RX_DONE: self._on_rx_done,
+            link.Op.KEY_TX: self._on_key_tx,
         }.get(op)
         if handler is not None:
             handler(body)
+
+    def _on_key_tx(self, body: bytes) -> None:
+        """Three per hour, as the firmware (MC5_KEYS_PER_HOUR); silence means taken."""
+        now = time.monotonic()
+        self.key_times = [t for t in self.key_times if now - t < KEY_WINDOW_S]
+        if len(self.key_times) >= KEYS_PER_HOUR:
+            ref = struct.unpack_from("<H", body)[0]
+            self.push(_error(link.Op.KEY_TX, ref, link.Reason.TOO_OFTEN))
+            return
+        self.key_times.append(now)
 
     def _on_query(self, _body: bytes) -> None:
         self.push(self.state_frame())

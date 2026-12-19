@@ -1,8 +1,8 @@
 """Routes, isolation and wiring of the MeshCom 5 service (`sse_routes/mc5.py`, doc/mc5.md).
 
-Second suite of the pair, apart from `mc5_service_tests` (which holds the fake node and the
-service cases): every route with its success and error cases, a foreign host and origin on every
-route, and the checks that a 0x4D frame never becomes a chat message.
+Second suite of the pair, apart from `mc5_service_tests` (which holds the service cases; the fake
+node is in `mc5_service_fake`): every route with its success and error cases, a foreign host and
+origin on every route, and the checks that a 0x4D frame never becomes a chat message.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .ble_client import ConnectionState
 from .ble_client_remote import BLEClientRemote
 from .mc5 import proof
 from .mc5.service_keys import prune_proof_states
-from .mc5_service_tests import (
+from .mc5_service_fake import (
     JPEG,
     PEER,
     T0,

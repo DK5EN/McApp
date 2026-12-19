@@ -20,7 +20,7 @@ from ..secret_box import SecretBox
 from . import link, proof
 from .link import Direction, Feature, Kind
 from .proof import ProofBook, ProofError
-from .service_keys import KeyRecord, KeysMixin, KeyStore
+from .service_keys import KEY_ANSWER_S, KeyRecord, KeysMixin, KeyStore
 from .service_proofs import ProofsMixin
 from .service_text import Assembler, OwnTexts, ProofBatch
 from .service_view import (
@@ -65,6 +65,7 @@ class Mc5Service(ProofsMixin, KeysMixin):
         emit: Emit,
         clock: Callable[[], float] = time.time,
         new_xid: Callable[[], int] = _random_xid,
+        key_answer_s: float = KEY_ANSWER_S,
     ) -> None:
         self._clock = clock
         self._send_frame = send_frame
@@ -82,6 +83,8 @@ class Mc5Service(ProofsMixin, KeysMixin):
         self._known: dict[tuple[str, bytes], KeyRecord] = {}
         self._own: tuple[proof.KeyPair, int] | None = None
         self._last_key_send: float | None = None
+        self._key_answer: tuple[int, asyncio.Future[int]] | None = None
+        self._key_answer_s = key_answer_s
         self._init_proofs()
         self._view: dict[tuple[str, int], tuple[dict[str, Any], float]] = {}
         self._out_data: dict[int, tuple[str, bytes]] = {}
@@ -185,6 +188,7 @@ class Mc5Service(ProofsMixin, KeysMixin):
                 await self._on_state(frame)
             elif isinstance(frame, link.ErrorFrame):
                 await self._on_proof_error(frame)
+                self._on_key_error(frame)
             await self._apply(await self._tf_call(lambda: self._tf.on_frame(frame)))
             await self._emit_state()
 

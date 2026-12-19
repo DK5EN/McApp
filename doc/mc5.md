@@ -87,7 +87,7 @@ class DiskStore(BlockStore):
 
 Errors: `{"detail": text}`, 404 = no such object, key or transfer, 409 = node does not listen for MeshCom 5, a transfer is running, there is no own key to sign with, or the key to confirm is revoked, 413 too big, 422 bad field, 429 own key sent less than an hour ago.
 
-- `replace` needs a node in mode 5 (409 otherwise): it sends the revoked old key and then the new one, and that counts as the send of the hour.
+- `replace` needs a node in mode 5 (409 otherwise): it sends the revoked old key and then the new one, and that counts as the send of the hour. The node takes three `KEY_TX` per hour. When it refuses one, the route answers 429 (too many) or 409, and the key counts as not sent.
 - Every received text enters the proof book, not only EMCOM ones; `mc5:proof` comes only when a state changes from `not_signed`. A proof older than 30 minutes is `signed_unknown` with `old: true`.
 - A key heard by radio is stored with its signed body (`mc5_keys.body`), so the book can check it again after a restart. At most 4 keys per callsign and 500 in all are kept.
 - `mc5_proof_state` keeps the shown state per (call, masked id) with `at` and the key number of the proof. A confirmation or revocation re-works the rows of that callsign by key number; the nightly prune removes rows older than 30 days.

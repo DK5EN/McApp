@@ -26,6 +26,7 @@ AAD = "mc5.own_key"
 MAX_KEYS_PER_CALL = 4
 MAX_KEYS = 500
 KEY_SEND_EVERY_S = 3600.0
+KEY_ANSWER_S = 1.5  # a node that refuses a key says so at once
 _SPACES = re.compile(r"\s+")
 
 
@@ -190,6 +191,8 @@ class KeysMixin:
         _known: dict[tuple[str, bytes], KeyRecord]
         _own: tuple[proof.KeyPair, int] | None
         _last_key_send: float | None
+        _key_answer: tuple[int, asyncio.Future[int]] | None
+        _key_answer_s: float
         _node: link.State_ | None
         _clock: Callable[[], float]
         _emit: Callable[[str, dict[str, Any]], Awaitable[None]]
@@ -250,7 +253,7 @@ class KeysMixin:
             node = self._require(Feature.EMCOM_PROOF_KEY)
             old_pair, old_created = self._own
             revoked = proof.build_key_body(old_pair, node.callsign, old_created, revoked=True)
-            if not await self._send(link.build_key_tx(self._next_ref(), revoked)):
+            if not await self._send_key_body(revoked):
                 raise Mc5Error(409, "the node is not connected")
             self._own, replaced = None, True
         if self._own is None:
@@ -265,10 +268,34 @@ class KeysMixin:
         if self._own is None:
             return False
         body = proof.build_key_body(self._own[0], call, self._own[1])
-        sent = await self._send(link.build_key_tx(self._next_ref(), body))
-        if sent:
-            self._last_key_send = self._clock()
-        return sent
+        return await self._send_key_body(body)
+
+    async def _send_key_body(self, body: bytes) -> bool:
+        """KEY_TX, then a short wait: the node answers only when it refuses."""
+        ref = self._next_ref()
+        answer: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+        self._key_answer = (ref, answer)
+        if not await self._send(link.build_key_tx(ref, body)):
+            return False
+        before, self._last_key_send = self._last_key_send, self._clock()
+        try:
+            reason = await asyncio.wait_for(asyncio.shield(answer), self._key_answer_s)
+        except TimeoutError:
+            return True  # the node took it; it may still give up later (`_on_key_error`)
+        self._last_key_send = before
+        if reason == link.Reason.TOO_OFTEN:
+            raise Mc5Error(429, "the node refused: too many keys in this hour")
+        raise Mc5Error(409, f"the node refused the key, reason {reason}")
+
+    def _on_key_error(self, f: link.ErrorFrame) -> None:
+        if f.operation != link.Op.KEY_TX:
+            return
+        logger.warning("MeshCom 5 key not sent by the node, reason %d", int(f.reason))
+        if self._key_answer is None or self._key_answer[0] != f.reference:
+            return
+        if not self._key_answer[1].done():
+            self._key_answer[1].set_result(int(f.reason))
+        self._last_key_send = None  # it did not go out: the user may try again
 
     async def send_own_key(self) -> None:
         node = self._require(Feature.EMCOM_PROOF_KEY)

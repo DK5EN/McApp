@@ -13,7 +13,7 @@ from mc5_e2e_rig import Checks, Rig
 from mc5_fake_scenarios import OWN, PEERS, key_pair, sample_object
 
 from mcapp.mc5 import link, proof
-from mcapp.mc5_service_tests import f_key, f_proof
+from mcapp.mc5_service_fake import f_key, f_proof
 
 
 async def section_limits(r: Rig, check: Checks) -> None:

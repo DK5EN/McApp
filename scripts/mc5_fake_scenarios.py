@@ -1,7 +1,7 @@
 """Scenarios, sample data and constants of the fake MeshCom 5 node (`scripts/mc5_fake_node.py`).
 
 Every scenario drives a `Stage`: the few methods of the node it needs. Bytes come from
-`mcapp.mc5.link` and `mcapp.mc5.proof`; the node to app frames from `mcapp.mc5_service_tests`.
+`mcapp.mc5.link` and `mcapp.mc5.proof`; the node to app frames from `mcapp.mc5_service_fake`.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from mcapp.ble_protocol_tests import MSG_TYPE_BYTE, _build_data_frame
 from mcapp.mc5 import link, proof
-from mcapp.mc5_service_tests import f_key, f_proof
+from mcapp.mc5_service_fake import f_key, f_proof
 
 OWN = "DK5EN-97"
 PEERS = ("DK5EN-98", "DK5EN-99")

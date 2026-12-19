@@ -7,244 +7,32 @@ store, a manual clock. Every case drives the service through `on_node_bytes`, `o
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import struct
 import tempfile
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-
-import httpx
 
 from .mc5 import link, proof
-from .mc5.service import Mc5Service
-from .mc5.service_view import Mc5Error
-from .mc5.store import DiskStore
-from .secret_box import SecretBox
-from .sqlite_storage import create_sqlite_storage
-from .sse_routes.mc5 import _filename, build_mc5_router
-from .weblite import FastAPI
-
-Cases = list[tuple[str, bool]]
-_BASE = "http://localhost"
-T0 = 1_800_000_000.0
-PEER = "DL1ABC-5"
-SECRET_TEXT = "SECRETTEXT-4711"
-JPEG = b"\xff\xd8\xff\xe0" + bytes(range(246))
-
-
-# ---------------------------------------------------------------- frames of the node
-
-
-def _s(text: str) -> bytes:
-    raw = text.encode()
-    return bytes([len(raw)]) + raw
-
-
-def _nf(op: int, body: bytes) -> bytes:
-    return bytes([0x4D, 3 + len(body), op]) + body
-
-
-def f_state(
-    listen: int = 5, feats: int = 0x1F, tx: int = 0, rx: int = 0, call: str = "DK5EN-1"
-) -> bytes:
-    head = bytes([1, listen]) + struct.pack(
-        "<IBHIIIHH", feats, 100, 2400, 25000, 9000, 25000, tx, rx
-    )
-    return _nf(0x81, head + _s(call))
-
-
-def f_sent(ref: int, parts: int, msg_id: int, result: int = 0) -> bytes:
-    return _nf(0x82, struct.pack("<HBBI", ref, result, parts, msg_id))
-
-
-def f_tx_state(xid: int, state: int, done: int = 0, total: int = 0) -> bytes:
-    return _nf(0x84, struct.pack("<HBBBB", xid, state, 0, done, total))
-
-
-def f_rx_offer(xid: int, size: int, digest: bytes, name: str = "pic.jpg") -> bytes:
-    body = struct.pack("<H", xid) + _s(PEER) + bytes([1, 1]) + struct.pack("<IB", size, 100)
-    return _nf(0x85, body + digest + _s(name))
-
-
-def f_rx_data(xid: int, index: int, data: bytes) -> bytes:
-    return _nf(0x86, struct.pack("<HB", xid, index) + data)
-
-
-def f_proof(sender: str, body: bytes) -> bytes:
-    return _nf(0x88, _s(sender) + body)
-
-
-def f_key(sender: str, body: bytes) -> bytes:
-    return _nf(0x89, _s(sender) + body)
-
-
-def msg_dict(src: str, dst: str, text: str, msg_id: int) -> dict[str, Any]:
-    return {"type": "msg", "src": src, "dst": dst, "msg": text, "msg_id": f"{msg_id:08X}"}
-
-
-def digest8(data: bytes) -> bytes:
-    return hashlib.sha256(data).digest()[:8]
-
-
-def oracle_hash(call: str, msg_id: int, prio: int, dst: str, text: str) -> bytes:
-    """The message hash written out from docs/mc5-app-api.md, not through proof.py."""
-    raw = b"MC5E1\x00" + call.encode() + b"\x00" + struct.pack(">I", msg_id & 0xFFFFF3FF)
-    return hashlib.sha256(raw + bytes([prio]) + dst.encode() + b"\x00" + text.encode()).digest()[:8]
-
-
-@dataclass
-class Node:
-    """Records what the app sends and, on `pump`, answers like the firmware would."""
-
-    up: bool = True
-    part_len: int = 100
-    echo_order: list[int] | None = None
-    sent_last: bool = False
-    sent: list[bytes] = field(default_factory=list)
-    commands: list[str] = field(default_factory=list)
-    texts: list[dict[str, Any]] = field(default_factory=list)
-    got: dict[int, dict[int, bytes]] = field(default_factory=dict)
-    counter: int = 100
-    _cursor: int = 0
-    _buf: dict[int, bytes] = field(default_factory=dict)
-
-    async def send_frame(self, frame: bytes) -> bool:
-        if self.up:
-            self.sent.append(frame)
-        return self.up
-
-    async def send_command(self, cmd: str) -> bool:
-        if self.up:
-            self.commands.append(cmd)
-        return self.up
-
-    def ops(self, op: int) -> list[bytes]:
-        return [f for f in self.sent if f[2] == op]
-
-    def react(self, f: bytes) -> list[bytes | dict[str, Any]]:
-        op, body = f[2], f[3:]
-        if op == link.Op.QUERY:
-            return [f_state()]
-        if op == link.Op.SEND_TEXT:
-            return self._on_text(body)
-        if op == link.Op.TX_START:
-            xid, _, _, size = struct.unpack_from("<HBBI", body)
-            self.got[xid] = {}
-            return [f_tx_state(xid, 1), _nf(0x83, struct.pack("<HBB", xid, 0, -(-size // 100)))]
-        if op == link.Op.TX_DATA:
-            xid, idx = struct.unpack_from("<HB", body)
-            self.got[xid][idx] = body[3:]
-        return []
-
-    def _on_text(self, body: bytes) -> list[bytes | dict[str, Any]]:
-        ref, prio, dlen = struct.unpack_from("<HBB", body)
-        dest = body[4 : 4 + dlen].decode()
-        self._buf[ref] = self._buf.get(ref, b"") + body[5 + dlen :]
-        if body[4 + dlen]:
-            return []
-        text = self._buf.pop(ref).decode()
-        chunks = [text[i : i + self.part_len] for i in range(0, len(text), self.part_len)]
-        n, base = len(chunks), self.counter
-        self.counter += n
-        marker = {0: "", 1: "[EMCOM] ", 2: "[EMCOM!] "}[prio]
-        ack = "" if dest == "9999" else "{123"
-        echoes: list[bytes | dict[str, Any]] = []
-        for k, chunk in enumerate(chunks):
-            part = f"({k + 1}/{n}) " if n > 1 else ""
-            echoes.append(
-                msg_dict("DK5EN-1", dest, marker + part + chunk + ack, 0x0A000000 + base + k)
-            )
-        self.texts.append({"id": 0x0A000000 + base, "prio": prio, "dest": dest, "text": text})
-        if self.echo_order is not None:
-            echoes = [echoes[i] for i in self.echo_order]
-        sent = f_sent(ref, n, 0x0A000000 + base)
-        return [*echoes, sent] if self.sent_last else [sent, *echoes]
-
-    async def pump(self, svc: Mc5Service) -> None:
-        while self._cursor < len(self.sent):
-            frame = self.sent[self._cursor]
-            self._cursor += 1
-            for item in self.react(frame):
-                if isinstance(item, dict):
-                    await svc.on_mesh_message({"data": item})
-                else:
-                    await svc.on_node_bytes(item)
-
-
-class Env:
-    def __init__(self, tmp: Path, db: str = "m.db", clock_start: float = T0) -> None:
-        self.tmp, self.db = tmp, db
-        self.t = [clock_start]
-        self.node = Node()
-        self.events: list[tuple[str, dict[str, Any]]] = []
-        self.connected = True
-        self.box = SecretBox(key_path=tmp / "secret.key", binding=b"board:TEST")
-        self.svc: Mc5Service = None  # type: ignore[assignment]  # set by open()
-
-    async def open(self) -> Env:
-        storage = await create_sqlite_storage(self.tmp / self.db)
-        self.storage = storage
-
-        async def emit(name: str, payload: dict[str, Any]) -> None:
-            self.events.append((name, payload))
-
-        clock: Callable[[], float] = lambda: self.t[0]  # noqa: E731
-        self.svc = Mc5Service(
-            storage=storage,
-            secret_box=self.box,
-            store=DiskStore(self.tmp / "mc5", clock=clock),
-            send_frame=self.node.send_frame,
-            send_command=self.node.send_command,
-            connected=lambda: self.connected,
-            emit=emit,
-            clock=clock,
-            new_xid=lambda: 7,
-        )
-        await self.svc.load()
-        return self
-
-    async def online(self) -> None:
-        await self.svc.tick()
-        await self.node.pump(self.svc)
-
-    def advance(self, seconds: float) -> None:
-        self.t[0] += seconds
-
-    def names(self, name: str) -> list[dict[str, Any]]:
-        return [p for n, p in self.events if n == name]
-
-    def last_proof_state(self, call: str, msg_id: int) -> str | None:
-        hex_id = proof.mask_id(msg_id)
-        found = [
-            p["state"]
-            for p in self.names("mc5:proof")
-            if p["call"] == call and p["msg_id"] == hex_id
-        ]
-        return found[-1] if found else None
-
-    def client(self, headers: dict[str, str] | None = None) -> httpx.AsyncClient:
-        app = FastAPI()
-        app.include_router(build_mc5_router(self.svc, lambda: ()))
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url=_BASE, headers=headers or {}
-        )
-
-
-async def _refused(call: Any, status: int) -> bool:
-    try:
-        await call
-    except Mc5Error as exc:
-        return exc.status == status
-    return False
-
-
-def _proof_items(frame: bytes) -> tuple[proof.Proof, bytes]:
-    body = frame[5:]
-    return proof.parse_proof_body(body), body
-
+from .mc5_service_fake import (
+    JPEG,
+    MARKER_TEXT,
+    PEER,
+    T0,
+    Cases,
+    Env,
+    _nf,
+    _proof_items,
+    _refused,
+    digest8,
+    f_key,
+    f_proof,
+    f_rx_data,
+    f_rx_offer,
+    f_state,
+    f_tx_state,
+    msg_dict,
+    oracle_hash,
+)
+from .sse_routes.mc5 import _filename
 
 # ---------------------------------------------------------------- cases
 
@@ -361,7 +149,7 @@ async def _sign_cases(tmp: Path) -> Cases:
             own["call"] == "DK5EN-1" and own["fingerprint"] == proof.fingerprint(pub),
         )
     )
-    await env.svc.send_text("9999", SECRET_TEXT, 1, sign=True)
+    await env.svc.send_text("9999", MARKER_TEXT, 1, sign=True)
     await env.node.pump(env.svc)
     out.append(
         (
@@ -380,7 +168,7 @@ async def _sign_cases(tmp: Path) -> Cases:
     ok = (
         p is not None
         and len(p.items) == 1
-        and p.items[0].message_hash == oracle_hash("DK5EN-1", sent["id"], 1, "9999", SECRET_TEXT)
+        and p.items[0].message_hash == oracle_hash("DK5EN-1", sent["id"], 1, "9999", MARKER_TEXT)
     )
     out.append(("proof after 60 s carries the independent message hash", ok))
     out.append(
@@ -932,6 +720,45 @@ async def _key_send_cases(tmp: Path) -> Cases:
     return out
 
 
+async def _key_refused_cases(tmp: Path) -> Cases:
+    """The node answers KEY_TX only when it refuses; nobody may then believe the key went out."""
+    env = await Env(tmp, "refused.db").open()
+    out: Cases = []
+    await env.online()
+    await env.svc.own_key(replace=False)
+    reasons: list[int] = [link.Reason.TOO_OFTEN, link.Reason.BAD_FRAME]
+
+    async def refusing(frame: bytes) -> bool:
+        env.node.sent.append(frame)
+        if frame[2] == link.Op.KEY_TX and reasons:
+            body = bytes([link.Op.KEY_TX]) + frame[3:5] + bytes([reasons.pop(0)])
+            await env.svc.on_node_bytes(_nf(link.Op.ERROR, body))
+        return True
+
+    env.svc._send_frame = refusing
+    out.append(
+        ("node refuses the key, too often: 429", await _refused(env.svc.send_own_key(), 429))
+    )
+    out.append(("another refusal is 409, not 'sent'", await _refused(env.svc.send_own_key(), 409)))
+    await env.svc.send_own_key()
+    out.append(("a refusal does not start the hour: sent now", len(env.node.ops(9)) == 3))
+    out.append(("after a good one the hour counts", await _refused(env.svc.send_own_key(), 429)))
+    late = bytes([link.Op.KEY_TX]) + env.node.ops(9)[-1][3:5] + bytes([link.Reason.TIMEOUT])
+    await env.svc.on_node_bytes(_nf(link.Op.ERROR, late))
+    await env.svc.send_own_key()
+    out.append(("given up by the node after minutes: may go again", len(env.node.ops(9)) == 4))
+    reasons.append(link.Reason.TOO_OFTEN)
+    old = env.svc.keys()["own"]["fingerprint"]
+    out.append(
+        (
+            "revocation refused: the old key stays the own key",
+            await _refused(env.svc.own_key(replace=True), 429)
+            and env.svc.keys()["own"]["fingerprint"] == old,
+        )
+    )
+    return out
+
+
 async def run_mc5_service_tests() -> bool:
     """Return True iff every MeshCom 5 service guard passes."""
     results: Cases = []
@@ -958,6 +785,7 @@ async def run_mc5_service_tests() -> bool:
                     _transfer_cases,
                     _lost_cases,
                     _key_send_cases,
+                    _key_refused_cases,
                 )
             ):
                 sub = tmp / f"s{i}"
@@ -973,7 +801,7 @@ async def run_mc5_service_tests() -> bool:
     results.append(
         (
             "nothing from the radio or the keys is in any log line",
-            not any(SECRET_TEXT in line or "ü" in line for line in log),
+            not any(MARKER_TEXT in line or "ü" in line for line in log),
         )
     )
     for label, ok in results:

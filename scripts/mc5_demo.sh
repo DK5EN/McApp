@@ -48,7 +48,7 @@ for sub in ("home", "state", "wire", "data"):
     (root / sub).mkdir(parents=True, exist_ok=True)
 config = root / "config.json"
 config.write_text(json.dumps({
-    "CALL_SIGN": "DK5EN-97",
+    "CALL_SIGN": os.environ.get("MC5_CALL", "DK5EN-97"),
     "MESHCOM_IOT_TARGET": "127.0.0.1",
     "DB_PATH": str(root / "data" / "messages.db"),
     "WIRE_LOG_ENABLED": False,
@@ -115,6 +115,7 @@ async def _no_blocklist_fetch(self: object, url: str = "", stop_event: asyncio.E
 config_loader.Config._get_default_path = staticmethod(lambda: config)  # type: ignore[method-assign]
 udp_handler.UDPHandler.start_listening = _no_udp  # type: ignore[method-assign]
 CommandHandler.load_sperrliste = _no_blocklist_fetch  # type: ignore[method-assign]
+main.SSE_PORT = int(os.environ.get("MC5_API_PORT", "2981"))  # mc5_two_nodes.py runs two backends
 main.run()
 PYEOF
 }
