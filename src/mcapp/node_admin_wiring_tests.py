@@ -747,6 +747,11 @@ async def case_w9_drain_yields(record: Record) -> None:
     record("W9 drain finishes when a done task's callback is still queued", b"drained" in out)
 
 
+async def _features(manager: Any) -> list[str]:
+    features: list[str] = (await _status(manager)).get("features", [])
+    return features
+
+
 async def case_w6_features(record: Record) -> None:
     router = MessageRouter(None)
     router.set_callsign(ATTACHED)
@@ -781,6 +786,12 @@ async def case_w6_features(record: Record) -> None:
     record(
         "W6 real SSEManager with a service advertises 'node_admin'",
         (await _status(real)).get("features") == ["node_admin"],
+    )
+    record("W6 no station service: no 'station' feature", "station" not in await _features(real))
+    real.station_service = SimpleNamespace(name="station")
+    record(
+        "W6 station service wired: features lists node_admin and station",
+        await _features(real) == ["node_admin", "station"],
     )
     record(
         "W6 the other /api/status fields are untouched by the flag",

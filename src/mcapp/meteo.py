@@ -6,7 +6,6 @@ Intelligente Daten-Fusion für optimale Genauigkeit
 """
 
 import math
-import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -324,6 +323,13 @@ class WeatherService:
         # invalidates the cache in O(1) and never blocks; the writer is always the
         # single event-loop thread, the reader is the worker thread.
         self._cache_generation += 1
+
+    def set_station(self, lat: float | None, lon: float | None, stat_name: str) -> None:
+        """Set position and name from the station setup; None/None clears the
+        position. Lock-free generation bump, like `update_location`."""
+        if (lat, lon, stat_name) != (self.lat, self.lon, self.stat_name):
+            self._cache_generation += 1
+        self.lat, self.lon, self.stat_name = lat, lon, stat_name
 
     def get_weather_data(self, *, bypass_cache: bool = False) -> dict[str, Any]:
         """Cached hybrid weather fetch (SSE-06, stale-while-revalidate since F2).
@@ -1138,43 +1144,3 @@ class WeatherService:
 📻 LoRa Format: {self.format_for_lora(weather_data)}
         """
         return report.strip()
-
-
-def main() -> None:
-    """Produktions-Version"""
-    # Freising
-    stat_name = "Freising"
-    lat = 48.4031
-    lon = 11.7497
-
-    # Alternative Station: Leonding, OÖ — 48.279331 N, 14.248746 E
-
-    print("🚀 Ham Radio Wetter-Service - HYBRID VERSION")
-    print("🔗 DWD BrightSky primär + OpenMeteo Ergänzung")
-    print(f"📍 Standort: {lat}/{lon}")
-    print("-" * 70)
-
-    weather_service = WeatherService(lat, lon, stat_name, max_age_minutes=30)
-
-    try:
-        weather_data = weather_service.get_weather_data()
-        print(weather_service.get_verbose_report(weather_data))
-
-        if "error" not in weather_data:
-            lora_packet = weather_service.format_for_lora(weather_data)
-            print("\n📦 LoRa Ham Radio Nachricht:")
-            print(f"   {lora_packet}")
-            print(f"📏 Länge: {len(lora_packet)} Zeichen")
-
-    except KeyboardInterrupt:
-        print("\n🛑 Test durch Benutzer abgebrochen")
-    except Exception:
-        logger.exception("Unerwarteter Fehler")
-        sys.exit(1)
-
-
-if __name__ == "__main__":
-    from .logging_setup import setup_logging
-
-    setup_logging()
-    main()

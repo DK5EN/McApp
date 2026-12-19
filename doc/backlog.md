@@ -275,3 +275,17 @@ The review campaign (verdict `doc/archive/2026-12-13_2030-three-repo-review-verd
 - **Webapp:** host switch leaves pendingSends bubbles queued and the legacy queue sends via the new host; outbox rows parked for another host are never reclaimed; an unknown `delivery_status` is written as-is; a store-owned `resetBackendScopedState()` in `stores/messages.ts`; `currentBackendHost()` falls back to `location.host` before Pinia is active; `type: 'command'` sends still retry on 5xx; 4xx toast carries no HTTP status; `sendQueueStore.outbox.spec.ts` does not reset the flush timer in `beforeEach`.
 - **mc-chat:** origin guard skips any path starting with `/health`; stores the ETag before `_merge` runs; `get_messages_to_classify` / `get_coverage_gaps` keep unclamped internal limits.
 - **Tests:** unpinned branches the end-review mutants found: `inbound_clamp` bool/negative/non-finite, `_read_bounded` failure branch, mc-chat `BoundedSession` `stream=True` and `escape_like`, `.tmp` secret file permissions, webapp `applyNextBefore` default and finite guard, `snapshotStatus` held->failed, outbox `bulkPut` host stamping, status 499, `fillsFixGap` incoming half; `telemetry_cache_tests` case label for `hours=99999` is stale; fill-service warm-up has no test; T-09, T-10 (`node_console` no-loss timing flake under load), T-24.
+
+## B32 — user feedback campaign follow-ups (2026-12-19)
+
+The campaign (plan `doc/plans/2026-12-19_1630-user-feedback-improvements-plan.md`) left two of its seven items open:
+
+- **"Radio" or "internet" on each message:** blocked by the firmware (`INET-FLAG-01`). "Via server" must not be used for it, because a gateway sets that mark on pure radio frames too. Later: one field with the states radio, internet and unknown through MCProxy, mc-chat and the webapp at once; a missing flag means unknown.
+- **Load a map region in advance (EMCOMM):** needs a map source that permits bulk download. The OpenStreetMap tile server does not; the CARTO and Esri terms are unchecked. An own regional map file is the likely way. The offline half is done: stations, distance and direction work without map images.
+
+## B33 — browser setup follow-ups (2026-12-19)
+
+Plan: `doc/plans/2026-12-19_2000-browser-setup-plan.md`, ADR-0025.
+
+- **Not proven on real hardware:** flashing a card and installing on a Pi, and a real node supplying the callsign during FIRST setup (BLE, App Link, UDP). Proven on mcapp.local 2026-12-19: on an installed box the node supplies callsign and GPS over BLE.
+- The history of the "No Filter" view cannot be scrolled back: no backend serves a page for all conversations together. The webapp no longer asks for one.

@@ -11,7 +11,8 @@ Unified installer and updater for McApp - the MeshCom message proxy for ham radi
 
 | Component                 | Purpose                                                            |
 | ------------------------- | ------------------------------------------------------------------ |
-| lighttpd                  | Static file server + reverse proxy for Vue.js webapp and FastAPI   |
+| Caddy                     | Web front door on :80/:443: serves the webapp, proxies the API     |
+| lighttpd                  | Only on 127.0.0.1:8082, for public-TLS boxes and older versions    |
 | uv                        | Python package manager (creates venv via `uv sync --all-packages`) |
 | mcapp.service             | systemd service for the message proxy                              |
 | mcapp-ble.service         | systemd service for BLE communication (optional)                   |
@@ -28,7 +29,7 @@ Unified installer and updater for McApp - the MeshCom message proxy for ham radi
 
   --check       Dry-run: show what would be updated
   --force       Skip version checks, reinstall everything
-  --reconfigure Re-prompt for configuration values
+  --reconfigure Show where to change the station settings (in the browser)
   --fix         Repair mode: reinstall broken components
   --skip        Skip system setup & packages, deploy only
   --converge    Converge system-level state (packages, firewall, web front
@@ -101,6 +102,12 @@ IPv6 is disabled system-wide to eliminate connection timeouts caused by the Happ
 ### Unattended Upgrades
 
 Automatic Debian security patches are applied daily. No automatic reboot.
+
+### No Questions, Early Stops
+
+The installer reads nothing from the terminal. A fresh install writes `config.json` without station data; callsign, position, city and info text come from the node or from the setup page in the browser.
+
+A fresh install stops before it changes anything on a 32-bit system, on Debian older than 12, and with less than 2 GB of free space. An existing install is never stopped by these checks.
 
 ### Desktop Image Rejection
 
@@ -177,8 +184,8 @@ jq '.' /etc/mcapp/config.json
 ### Cannot access web UI
 
 ```bash
-# Check lighttpd
-sudo systemctl status lighttpd
+# Check Caddy
+sudo systemctl status caddy
 
 # Check firewall
 sudo nft list ruleset    # Trixie

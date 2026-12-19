@@ -577,6 +577,22 @@ print_success_summary() {
     echo "    Note: avahi-daemon is not running (mDNS/.local disabled)"
   fi
 
+  # What next: the setup happens in the browser, nothing is asked here. The
+  # LAN names above are plain http (Caddy :80); https on the same name works
+  # too and warns once, because Caddy signs LAN certificates with its own CA.
+  local first_url="${NETWORK_URLS[0]:-http://$(hostname -s).local/webapp}"
+  echo ""
+  echo "  ═════════════════════════════════════════════════════════"
+  echo "  WHAT NEXT"
+  echo "  ═════════════════════════════════════════════════════════"
+  echo "    1. On a device in the same network, open in a browser:"
+  echo ""
+  echo "         ${first_url}"
+  echo ""
+  [[ "$first_url" == http://* ]] && echo "       (https://${first_url#*://} also works; the browser warns about the" \
+    && echo "        certificate once, accept it.)"
+  echo "    2. Connect your node. The callsign is taken from the node;"
+  echo "       if you have none yet, type it on the setup page."
   echo ""
   echo "  Service Management:"
   echo "  ─────────────────────────────────────────────────────────"
@@ -588,15 +604,17 @@ print_success_summary() {
   echo "  Configuration:"
   echo "  ─────────────────────────────────────────────────────────"
   echo "    Config:     ${CONFIG_FILE}"
-  echo "    Reconfig:   sudo ~/bootstrap/mcapp.sh --reconfigure"
-  echo "    Upgrade:    sudo ~/bootstrap/mcapp.sh"
+  echo "    Upgrade:    Update page in McApp, or sudo ~/mcapp-slots/current/bootstrap/mcapp.sh"
   echo ""
 
-  # Show callsign if configured
-  if [[ -f "$CONFIG_FILE" ]] && command -v jq &>/dev/null; then
-    local callsign
-    callsign=$(jq -r '.CALL_SIGN // "not set"' "$CONFIG_FILE" 2>/dev/null)
-    echo "  Station: ${callsign}"
+  # Show callsign if configured (it is set in the browser, not here)
+  if command -v jq &>/dev/null; then
+    local call="" f
+    # What the browser or the node set (runtime.json) wins over the config file.
+    for f in "${MCAPP_RUNTIME_STATE:-/var/lib/mcapp/runtime.json}" "$CONFIG_FILE"; do
+      [[ -n "$call" || ! -f "$f" ]] || call=$(jq -r '.CALL_SIGN // empty' "$f" 2>/dev/null) || true
+    done
+    echo "  Station: ${call:-set it in the browser}"
     echo ""
   fi
 
@@ -614,64 +632,4 @@ print_success_summary() {
     echo ""
   fi
 
-}
-
-#──────────────────────────────────────────────────────────────────
-# DIAGNOSTIC COMMANDS (for troubleshooting)
-#──────────────────────────────────────────────────────────────────
-
-print_diagnostic_info() {
-  echo ""
-  echo "═══════════════════════════════════════════════════════════"
-  echo "  DIAGNOSTIC INFORMATION"
-  echo "═══════════════════════════════════════════════════════════"
-  echo ""
-
-  echo "System:"
-  echo "  Debian:     $(get_debian_codename)"
-  echo "  Kernel:     $(uname -r)"
-  echo "  Memory:     $(free -h | awk '/^Mem:/ {print $2 " total, " $3 " used"}')"
-  echo "  Disk:       $(df -h / | awk 'NR==2 {print $2 " total, " $3 " used (" $5 ")"}')"
-  echo ""
-
-  echo "Python Environment:"
-  echo "  System:     $(python3 --version 2>&1)"
-  local venv_path="${INSTALL_DIR}/.venv"
-  if [[ -f "${venv_path}/bin/python" ]]; then
-    echo "  Venv:       $(${venv_path}/bin/python --version 2>&1)"
-    echo "  Install:    ${INSTALL_DIR}"
-    echo "  Packages:"
-    "${venv_path}/bin/pip" list 2>/dev/null | grep -E "uvicorn|httptools|uvloop|dbus-next|timezonefinder|httpx|zstandard" | sed 's/^/    /'
-  fi
-  echo ""
-
-  echo "Services:"
-  for svc in mcapp lighttpd bluetooth avahi-daemon; do
-    local status
-    if systemctl is-active --quiet "$svc" 2>/dev/null; then
-      status="running"
-    elif systemctl is-enabled --quiet "$svc" 2>/dev/null; then
-      status="stopped (enabled)"
-    else
-      status="disabled"
-    fi
-    printf "  %-16s %s\n" "${svc}:" "$status"
-  done
-  echo ""
-
-  echo "Network Ports:"
-  echo "  TCP:"
-  ss -tln 2>/dev/null | grep -E ':(80|2980|2981)\b' | awk '{print "    " $4}'
-  echo "  UDP:"
-  ss -uln 2>/dev/null | grep -E ':1799\b' | awk '{print "    " $4}'
-  echo ""
-
-  echo "Configuration:"
-  if [[ -f "$CONFIG_FILE" ]]; then
-    echo "  File: ${CONFIG_FILE}"
-    jq '.' "$CONFIG_FILE" 2>/dev/null | head -20 | sed 's/^/  /'
-  else
-    echo "  Config file not found"
-  fi
-  echo ""
 }
