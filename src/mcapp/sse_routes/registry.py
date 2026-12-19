@@ -9,6 +9,7 @@ from .deploy import build_deploy_router
 from .internet_feed import build_internet_feed_router
 from .labels import build_labels_router
 from .linkcheck import build_linkcheck_router
+from .mc5 import build_mc5_router
 from .monitor import build_monitor_router
 from .node_admin import build_node_admin_router
 from .prefs import build_prefs_router
@@ -44,6 +45,8 @@ def include_all_routers(app: "FastAPI", manager: "SSEManager", version: str) -> 
     app.include_router(build_stalls_router(manager))
     if manager.applink_service is not None:
         app.include_router(build_applink_router(manager.applink_service, _ble(manager), origins))
+    if manager.mc5_service is not None:
+        app.include_router(build_mc5_router(manager.mc5_service, origins))
 
 
 def _ble(manager: "SSEManager") -> Any:

@@ -43,7 +43,9 @@ class Transfers:
         self, dest: str, kind: Kind, fmt: int, name: str, data: bytes
     ) -> tuple[int, list[Effect]]: ...
     def cancel(self, direction: Direction, xid: int) -> list[Effect]: ...
-    def on_frame(self, frame: NodeFrame) -> list[Effect]: ...  # also STATE and ERROR: block length, resume, mode 4
+    def on_frame(
+        self, frame: NodeFrame
+    ) -> list[Effect]: ...  # also STATE and ERROR: block length, resume, mode 4
     def node_lost(self) -> None: ...  # link down: keep everything
     def tick(self) -> list[Effect]: ...  # once per second: transfers the node has forgotten
 
@@ -77,17 +79,24 @@ class DiskStore(BlockStore):
 | `GET /api/mc5/objects`                            | list of `Object`                                                                                                 |
 | `GET /api/mc5/objects/{id}/content`               | the bytes, always `Content-Disposition: attachment`, `nosniff`; an image only after its magic bytes were checked |
 | `DELETE /api/mc5/objects/{id}`                    |                                                                                                                  |
+| `GET /api/mc5/proofs?since=<unix>`                | list of `Proof`, newest first, at most 1000, at most 30 days old                                                 |
 | `GET /api/mc5/keys`                               | `{"own": Key or null, "known": [Key]}`                                                                           |
 | `POST /api/mc5/keys/own`                          | creates the own key if there is none -> `Key`. `{"replace": true}` revokes the old one and makes a new one       |
 | `POST /api/mc5/keys/own/send`                     | sends the key by radio, at most once per hour (429)                                                              |
 | `POST /api/mc5/keys/{call}/{fingerprint}/confirm` | the user has compared the fingerprint                                                                            |
 
-Errors: `{"detail": text}`, 409 = node does not listen for MeshCom 5 or a transfer is running, 413 too big, 422 bad field.
+Errors: `{"detail": text}`, 404 = no such object, key or transfer, 409 = node does not listen for MeshCom 5, a transfer is running, there is no own key to sign with, or the key to confirm is revoked, 413 too big, 422 bad field, 429 own key sent less than an hour ago.
+
+- `replace` needs a node in mode 5 (409 otherwise): it sends the revoked old key and then the new one, and that counts as the send of the hour.
+- Every received text enters the proof book, not only EMCOM ones; `mc5:proof` comes only when a state changes from `not_signed`. A proof older than 30 minutes is `signed_unknown` with `old: true`.
+- A key heard by radio is stored with its signed body (`mc5_keys.body`), so the book can check it again after a restart. At most 4 keys per callsign and 500 in all are kept.
+- `mc5_proof_state` keeps the shown state per (call, masked id) with `at` and the key number of the proof. A confirmation or revocation re-works the rows of that callsign by key number; the nightly prune removes rows older than 30 days.
+- The key number of a row is that of the last accepted proof for the message.
 
 - `State`: `{"available": bool, "listen": 4, "features": {"prio", "proof", "image", "voice", "file"}, "limits": {"text", "image", "voice", "file"}, "call", "transfers": [Transfer]}`
 - `Transfer`: `{"direction": "out", "xid", "peer", "kind", "name", "size", "state": "accepted" or "in_progress" or "done" or "refused" or "cancelled" or "failed" or "waiting", "reason": text or null, "done", "total"}`
 - `Object`: `{"id", "direction", "peer", "kind", "format", "name", "size", "received_at", "mime": text or null}`
 - `Key`: `{"call", "fingerprint", "created", "confirmed": bool, "revoked": bool}`
-- `Proof`: `{"call", "msg_id": id with bits 10 and 11 cleared, "state": "not_signed" or "signed_unknown" or "confirmed" or "wrong_key", "old": bool}`
+- `Proof`: `{"call", "msg_id": number, the message id with bits 10 and 11 cleared, "at": unix time, "state": "not_signed" or "signed_unknown" or "confirmed" or "wrong_key", "old": bool}`
 
 Events: `mc5:state` (State), `mc5:transfer` (Transfer), `mc5:object` (Object), `mc5:proof` (Proof), `mc5:key` (Key).

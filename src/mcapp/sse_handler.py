@@ -42,6 +42,7 @@ from .slot_guard import slot_blocked_reason
 from .slot_meta_io import read_slot_meta
 from .sqlite_storage import SQLiteStorage, create_sqlite_storage
 from .sse_ble_status import build_ble_connect_status, is_ble_status_frame
+from .sse_runner_host import reachable_runner_host  # re-exported: tests use it here
 from .storage.constants import db_write
 from .storage.www import is_www_duplicate
 from .system_converge import (
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from .applink_service import ApplinkService
     from .internet_feed_types import InternetFeedApi
     from .internet_positions import InternetPositionCache
+    from .mc5.service import Mc5Service
     from .node_admin_types import NodeAdminService
     from .node_console import NodeConsoleSession
     from .qrz_service import QrzLookupService
@@ -77,27 +79,6 @@ SERVER_SHUTDOWN_TIMEOUT = 5.0
 DEFAULT_SSE_PORT = 2981
 
 VERSION = f"v{__version__}"  # emitted in the app metadata and GET /api/status
-
-# Hosts that are only reachable from the Pi itself — never hand these to a
-# remote browser as an update-runner stream URL (it would connect to its own
-# machine). See reachable_runner_host / launch_update_runner.
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "0.0.0.0", "::1"})  # noqa: S104 - string literals compared against, not a bind address
-
-
-def reachable_runner_host(request_host: str | None, bind_host: str) -> str:
-    """Pick the hostname a remote client can reach the update-runner on.
-
-    Prefer the Host the client used to reach the API (forwarded by lighttpd),
-    stripped of any port. Ignore loopback/wildcard values — those are only
-    reachable from the Pi itself and are exactly what made the browser connect
-    to its own localhost:2985. Fall back to the bind address, mapping the
-    0.0.0.0 wildcard to localhost as a last resort.
-    """
-    if request_host:
-        candidate = request_host.split(":", 1)[0].strip()
-        if candidate and candidate.lower() not in _LOOPBACK_HOSTS:
-            return candidate
-    return bind_host if bind_host != "0.0.0.0" else "localhost"  # noqa: S104 - comparing bind host string, not binding
 
 
 def activate_slot_error(slot_info: dict[str, Any], slot: int) -> str | None:
@@ -276,6 +257,9 @@ class SSEClient:
         self.connected = False
 
 
+MC5_EVENTS = frozenset({"mc5:state", "mc5:transfer", "mc5:object", "mc5:proof", "mc5:key"})
+
+
 class SSEManager:
     """
     Manages SSE connections and message broadcasting.
@@ -324,6 +308,7 @@ class SSEManager:
         # 503, which the webapp treats as "feature absent".
         self.node_admin_service: NodeAdminService | None = None
         self.applink_service: ApplinkService | None = None  # App Link password (main.py)
+        self.mc5_service: Mc5Service | None = None  # MeshCom 5 (main.py)
         # Extra Origin values the node-admin guard accepts (webapp cross-origin proxy
         # mode, Vite dev server); set from `node_admin.allowed_origins`.
         self.node_admin_allowed_origins: list[str] = []
@@ -932,6 +917,8 @@ class SSEManager:
         message are unaffected.
         """
         message_data = routed_message["data"]
+        if isinstance(message_data, dict) and message_data.get("format") == "mc5":
+            return  # a MeshCom 5 link frame is never a chat message; it has its own mc5:* events
         router = self.message_router
         _verdict, _reason, data_to_broadcast = broadcast_verdict(router, message_data)
         if data_to_broadcast is None:
@@ -998,6 +985,12 @@ class SSEManager:
             logger.warning("SSE send_to: client %s queue full, disconnected", client_id)
             return False
         return True
+
+    async def emit_mc5(self, event_type: str, payload: dict[str, Any]) -> None:
+        """The only way the MeshCom 5 service reaches the browser: a typed `mc5:*` event."""
+        if event_type not in MC5_EVENTS:
+            raise ValueError(f"not a MeshCom 5 event: {event_type}")
+        await self.broadcast_event(event_type, payload)
 
     async def broadcast_event(
         self, event_type: str, payload: dict[str, Any], *, offload_json: bool = False
