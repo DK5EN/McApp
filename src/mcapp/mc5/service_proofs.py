@@ -185,6 +185,19 @@ class ProofsMixin:
             self._sent_proofs.popitem(last=False)
         if not await self._send(link.build_proof_tx(ref, body)):
             logger.warning("MeshCom 5 proof not sent")
+            return
+        if sends == 1:
+            await self._mark_own(items, ProofState.CONFIRMED)
+
+    async def _mark_own(self, items: list[ProofItem], state: ProofState) -> None:
+        """What the own messages show: nobody sends our proof back to us, so it is set here."""
+        if self._own is None or self._node is None:
+            return
+        call = self._node.callsign.upper()
+        number = proof.key_number(self._own[0].public_key)
+        for item in items:
+            self._proof_keys[(call, item.msg_id)] = number
+            await self._publish(call, item.msg_id, state)
 
     async def _on_proof_error(self, f: link.ErrorFrame) -> None:
         """No gap on the channel for 5 minutes, the node dropped the proof: send it again."""
@@ -195,3 +208,4 @@ class ProofsMixin:
             await self._send_proof(items, sends + 1)
         else:
             logger.warning("MeshCom 5 proof refused by the node, reason %d", int(f.reason))
+            await self._mark_own(items, ProofState.NOT_SIGNED)

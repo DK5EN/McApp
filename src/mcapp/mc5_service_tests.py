@@ -389,6 +389,12 @@ async def _sign_cases(tmp: Path) -> Cases:
             p is not None and proof.verify_proof("DK5EN-1", p, pub) and len(body) == 73 + 12,
         )
     )
+    out.append(
+        (
+            "own signed message: shown as confirmed once the proof is out",
+            env.last_proof_state("DK5EN-1", sent["id"]) == "confirmed",
+        )
+    )
     await env.svc.send_text("9999", "now", 2, sign=True)
     await env.node.pump(env.svc)
     last = _proof_items(env.node.ops(8)[-1])[0] if len(env.node.ops(8)) == 2 else None
@@ -427,6 +433,12 @@ async def _sign_cases(tmp: Path) -> Cases:
             len(env.node.ops(8)) == 5
             and [i.msg_id for i in again.items] == covered
             and proof.verify_proof("DK5EN-1", again, pub),
+        )
+    )
+    out.append(
+        (
+            "own message whose proof never got out: not signed",
+            env.last_proof_state("DK5EN-1", covered[0]) == "not_signed",
         )
     )
     ref = env.node.ops(8)[-1][3:5]
