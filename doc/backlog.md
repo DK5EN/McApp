@@ -287,6 +287,5 @@ The campaign (plan `doc/plans/2026-12-19_1630-user-feedback-improvements-plan.md
 
 Plan: `doc/plans/2026-12-19_2000-browser-setup-plan.md`, ADR-0025.
 
-- **With the next production release: remove the "this describes every release after v2.2.2" note** from README.md, section Installation.
-- **Not proven on real hardware:** flashing a card and installing on a Pi, and a real node supplying callsign and GPS over BLE, App Link or UDP during first setup. OrbStack has no Bluetooth and no node.
+- **Not proven on real hardware:** flashing a card and installing on a Pi, and a real node supplying the callsign during FIRST setup (BLE, App Link, UDP). Proven on mcapp.local 2026-12-19: on an installed box the node supplies callsign and GPS over BLE.
 - The history of the "No Filter" view cannot be scrolled back: no backend serves a page for all conversations together. The webapp no longer asks for one.

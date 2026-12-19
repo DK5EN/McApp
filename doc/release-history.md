@@ -1,55 +1,59 @@
 # Release History
 
-## v2.2.2 (2026-12-18)
+## v2.2.3 (2026-12-19)
 
-**McApp works behind a reverse proxy again.** Since v2.2.0, a McApp opened through a reverse proxy with
-a public name showed messages but refused to send them: "Send failed: the server refused the message".
+**Installing McApp no longer asks questions in the terminal; you set up your station in the browser.** Existing installations keep their settings and need no action.
 
-> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract
-> v13, classifier 11.
+> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
 
 ### Highlights
 
-- **Sending and all other changes work through a reverse proxy**, whether the proxy keeps or rewrites
-  the `Host` header. No setting is needed.
-  - Cause: v2.2.0 introduced a check that accepted changes only from LAN addresses and from the name
-    set up by McApp's own TLS setup. The name of your own proxy was neither.
-  - Now: the check is removed.
-
-### Security: please read if McApp is reachable from the internet
-
-- **McApp has no login.** Anyone who can open your McApp address can send under your callsign and
-  change settings. Put a login on the reverse proxy or use a VPN.
-- **The removed check also protected against foreign web pages.** A page open in your browser can now
-  start an update, a rollback or the node console on a McApp that browser can reach. This is a known
-  and accepted risk (ADR-0024).
+- **Setup in the browser.** A new McApp opens a setup page by itself.
+  - Connect your node by Bluetooth or App Link, and McApp takes the callsign from it.
+  - With a network (UDP) node only, type your callsign.
+  - Position, city and info text are optional.
+- **Station settings without a text file.** Callsign, position, city and info text are now under Settings > General > Station. What a connected node reports itself is shown there and wins.
+- **The installer checks your system first.** It refuses a 32-bit system, Debian 11 or older and a card with less than 2 GB free before it changes anything, and names the next step. This applies to a first installation only.
+- **Hidden messages are no longer a mystery.** A bar shows how many messages your filters hide, with Show all and Hide again.
+- **Reply, quote, send again.** Reply now works in direct messages too, a reply can quote the message, and your own message can be sent again.
+- **The map works without map images.** Stations, distance and direction stay visible when the device is offline.
+- **Help has a getting-started section** and a search.
 
 ### Backend (MCProxy)
 
-- Origin check on API writes removed. The cross-origin rules for reading (CORS) are unchanged.
-- `MCAPP_TRUSTED_ORIGINS` is no longer needed behind a proxy. If you set it as a workaround, you can
-  remove it.
-- Dependencies: uvicorn 0.58.0, sse-starlette 4.0.1, http-ece 1.2.3.
+- McApp runs without a callsign. It then receives normally and refuses to send, with a visible reason.
+- New `GET` and `PUT /api/station`. Changes are stored in `/var/lib/mcapp/runtime.json`, which wins over `/etc/mcapp/config.json`.
+- `--reconfigure` no longer asks anything; it points to the browser.
+- DL0XYZ is on the global blocklist (fake callsign).
+- Dependencies: starlette 1.11.2, regex 2026.12.19.
 
 ### Frontend (webapp)
 
-- Dependency updates only.
+- "All Messages" no longer shows a loading spinner again and again while the list is empty.
+  - Cause: the app asked for a history page that no server offers.
+  - Now: it does not ask.
+- The Station card replaces the Callsign field in Settings.
+- Dependency updates.
 
 ### Known gaps
 
-- **Node Admin, App Link settings and the internet feed stay LAN-only.** They have their own checks and
-  do not work properly through a public proxy name.
-- **No soak on the box.** This release was promoted without a dev pre-release (operator decision
-  2026-12-18). The proxy cases are covered by automated tests, not by a check with a real proxy.
+- **Short time on the box.** The dev version of this release ran on one Raspberry Pi Zero 2 W for 31 minutes without warnings (2026-12-19, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
+- **First installation on a real Raspberry Pi not tested.** It was tested on a virtual Debian 13 machine, including the setup page and a reboot.
+- **First setup with a real node not tested.** An already installed box does take callsign and GPS position from its node over Bluetooth.
 
 ### Upgrade notes
 
-- Nothing to do after the update. Messages that failed to send can be sent with Retry.
+- Nothing to do after the update. Your callsign, position and node address stay as they are.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.2 (2026-12-18)
+
+- Sending and other changes work through a reverse proxy again: the origin check of v2.2.0 is removed.
+- McApp has no login; protect a McApp reachable from the internet at the proxy or with a VPN (ADR-0024).
 
 ### v2.2.1 (2026-12-15)
 

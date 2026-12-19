@@ -14,8 +14,6 @@ Rendering on the client, the Raspberry Pi is only a lightweight proxy database s
 
 From an empty SD card to a running McApp: six steps. The installer asks no questions; you set up your station in the browser afterwards.
 
-> **Note:** this describes every release after v2.2.2. The installer of v2.2.2 and older still asks for callsign and position in the terminal; answer there, and the setup page in step 6 does not appear.
-
 #### 1. Check your Raspberry Pi
 
 | Model                                              | Operating system                                  | Runs McApp?                                 |

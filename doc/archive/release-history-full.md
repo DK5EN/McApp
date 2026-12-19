@@ -5,6 +5,52 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.2 (2026-12-18)
+
+**McApp works behind a reverse proxy again.** Since v2.2.0, a McApp opened through a reverse proxy with
+a public name showed messages but refused to send them: "Send failed: the server refused the message".
+
+> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract
+> v13, classifier 11.
+
+### Highlights
+
+- **Sending and all other changes work through a reverse proxy**, whether the proxy keeps or rewrites
+  the `Host` header. No setting is needed.
+  - Cause: v2.2.0 introduced a check that accepted changes only from LAN addresses and from the name
+    set up by McApp's own TLS setup. The name of your own proxy was neither.
+  - Now: the check is removed.
+
+### Security: please read if McApp is reachable from the internet
+
+- **McApp has no login.** Anyone who can open your McApp address can send under your callsign and
+  change settings. Put a login on the reverse proxy or use a VPN.
+- **The removed check also protected against foreign web pages.** A page open in your browser can now
+  start an update, a rollback or the node console on a McApp that browser can reach. This is a known
+  and accepted risk (ADR-0024).
+
+### Backend (MCProxy)
+
+- Origin check on API writes removed. The cross-origin rules for reading (CORS) are unchanged.
+- `MCAPP_TRUSTED_ORIGINS` is no longer needed behind a proxy. If you set it as a workaround, you can
+  remove it.
+- Dependencies: uvicorn 0.58.0, sse-starlette 4.0.1, http-ece 1.2.3.
+
+### Frontend (webapp)
+
+- Dependency updates only.
+
+### Known gaps
+
+- **Node Admin, App Link settings and the internet feed stay LAN-only.** They have their own checks and
+  do not work properly through a public proxy name.
+- **No soak on the box.** This release was promoted without a dev pre-release (operator decision
+  2026-12-18). The proxy cases are covered by automated tests, not by a check with a real proxy.
+
+### Upgrade notes
+
+- Nothing to do after the update. Messages that failed to send can be sent with Retry.
+
 ## v2.2.1 (2026-12-15)
 
 **McApp no longer gives up on its node after a network outage.** Until now a lost link to the node
