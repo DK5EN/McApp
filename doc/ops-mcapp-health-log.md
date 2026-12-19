@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §82, 2026-12-19 19:29 CET, pre-release sweep before production v2.2.3 (v2.2.3-dev.3, 31 min up), green, zero findings; W35 open until the next real outage.
+**Newest run:** §83, 2026-12-19 19:36 CET, post-release sweep of production v2.2.3 (4 min after the deploy), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4105,5 +4105,26 @@ Measured values over 30 min: 60 messages (4 `msg`, 56 `pos`), 122 signal rows, n
 - **Slow requests:** all five critical stall rows are from 18:57:30, one minute after the start: the two classifier routes of the settings page, up to 3.3 s. None afterwards.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the 30 min, no restarts.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured.
+
+## 83. 2026-12-19 19:36 CET — post-release sweep of production v2.2.3 (4 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp's Update page.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.3", "slot": 1, "converge": "ok", "duration_s": 124}` |
+| Running  | `webapp/version.html` v2.2.3, slot-1 (= `current`), `mcapp` up since 19:31:59 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 49 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10                                                              |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot                                                                |
+| Deps     | starlette 1.11.2, regex 2026.12.19 in the slot venv                                                                    |
+
+Measured values: last 5 min 9 `pos` and 12 signal rows; 23 143 messages (startup retention prune, oldest row 2026-11-19), 172 stations. First `{CET}` beacon after the update at 19:36:31. `udp_target_kind` `first_seen`, no untrusted sources. Disk 12 %, MemAvailable 191 MB, swap 35 MB used, load 1.15 one minute after the start, 44.0 °C.
+
+- **Station settings survived both updates:** `runtime.json` and `config.json` are byte-identical in content to the state before v2.2.3-dev.3; Settings shows callsign and position from the node over https and http.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no restarts, no untrusted UDP sources.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured.

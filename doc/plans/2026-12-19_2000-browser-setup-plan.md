@@ -1,6 +1,6 @@
 # Browser setup: install without questions
 
-Status: built, reviewed and tested 2026-12-19; unreleased. Open points: backlog B33.
+Status: built, reviewed and tested 2026-12-19; released as v2.2.3. Open points: backlog B33.
 Start state: MCProxy `d1602be`, webapp `1f56ae1`, both trees clean.
 
 ## Goal and decisions (operator, 2026-12-19)
