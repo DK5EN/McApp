@@ -4,6 +4,27 @@ Finishes the McApp part of MC5-APP-01. Contract: `MeshCom-mc5fmt/docs/mc5-app-ap
 branches `mc5-app` in `MCProxy-mc5` and `webapp-mc5`. Status: plan, reviewed by an
 independent critic (2026-12-19), approved by the operator 2026-12-19.
 
+## Status (resume here)
+
+Trees: `../MCProxy-mc5`, `../webapp-mc5` (both `mc5-app`), `../mc-chat` (`development`). Nothing is pushed.
+
+| Wave    | State                                                                                                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0       | Done: MCProxy `9d4001a`, webapp `48444d7`                                                                                                                            |
+| 5       | Done: mc-chat `86b4aae`, MCProxy `886783f` + `c885f82`, webapp `6db8921`. The webapp parity test against `../MCProxy` is red until wave 6 merges                     |
+| 1, 2, 4 | Built, production build checked, uncommitted in `../webapp-mc5`; end review of the web app running                                                                   |
+| 3       | Built, uncommitted in `../MCProxy-mc5`; first review: 6 must-fix items on the send path and key replacement, rework running; then a second review, full gate, commit |
+| 6, 7    | Open                                                                                                                                                                 |
+
+Decided on the way:
+
+- Only `SENT` proves that a text went out. The echo never does, because a node can replay old own texts after a reconnect.
+- One unanswered text at a time, higher priority first, no repeat after 50 s.
+- `SEND_TEXT` pieces carry a number (1, 3, 4 for three pieces). A McApp before wave 3 must not send long texts to a node with the new firmware. Tell the firmware session the commit.
+- The web app repository is private, so the Codec2 source and licences ship with the app under `licences/codec2/`.
+- Deferred to the backlog: an EMCOM text that contains `:ack<digit>` or `:sto<digit>` stays hidden by the acknowledgement filter.
+- Open check: recording in a real browser. A reviewer's run with a simulated microphone was refused by the permission check; needs the operator.
+
 ## Operator decisions (2026-12-19)
 
 1. This session takes over the McApp backend and web app. "Campaign-impl-1217" keeps firmware and bench.
