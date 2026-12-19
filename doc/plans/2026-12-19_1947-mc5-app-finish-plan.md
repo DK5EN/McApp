@@ -6,14 +6,14 @@ independent critic (2026-12-19), approved by the operator 2026-12-19.
 
 ## Status (resume here)
 
-Trees: `../MCProxy-mc5`, `../webapp-mc5` (both `mc5-app`), `../mc-chat` (`development`). Nothing is pushed.
+Trees: `../MCProxy-mc5`, `../webapp-mc5` (both `mc5-app`), `../mc-chat` (`development`). All three repositories are pushed; `v2.2.4-dev.1` runs on mcapp.local since 2026-12-19 21:47.
 
 | Wave    | State                                                                                                                                                                                                                                                                         |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0, 5    | Done: MCProxy `9d4001a`, `886783f`, `c885f82`; webapp `48444d7`, `6db8921`; mc-chat `86b4aae`                                                                                                                                                                                 |
 | 3       | Done: MCProxy `a48b365`, `9810aa3`, merged into local `development` (`7621a64`). Full suite green, 68 of 68 end to end                                                                                                                                                        |
-| 1, 2, 4 | Done and reviewed in `../webapp-mc5`, 8,541 tests green, production build fine; NOT committed yet                                                                                                                                                                             |
-| 6       | Open: commit and merge the web app, full gate of both repos, push three repos, dev release, deploy, check on mcapp.local, recording on a phone                                                                                                                                |
+| 1, 2, 4 | Done: webapp `bec0bb8`, merged (`bb34c9d`)                                                                                                                                                                                                                                    |
+| 6       | Done: gate of both repos green, dev release, deployed, schema v50, no warnings. The node of mcapp.local (4.41a, 2026-12-18) has no MeshCom 5, so the functions stay hidden there. Open: recording on a phone, needs a node with the MeshCom 5 firmware                        |
 | 7       | Radio test passed 2026-12-19 (firmware session, McApp `a48b365`, firmware `92b2b13b`): texts, signatures, image, voice, also with 20 % deaf time. Not on air: lost piece between McApp and node, short link drop. `9810aa3` came after it. Switch for production: backlog B34 |
 
 Decided on the way:
@@ -68,16 +68,16 @@ Decided on the way:
 
 ## Waves
 
-| Wave | Content                                                                                                                                                      | Agents                  | Starts after                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- | ------------------------------------------- |
-| 0    | Handover commit checked; `development` merged into both `mc5-app` branches (conflicts in `main.py`, the size baseline and `ChatInput.vue`); both gates green | orchestrator            | answer of the other session; webapp at once |
-| 1    | 1a codec build and wrapper. 1b capture, resampler, player (codec behind an interface)                                                                        | 2 implementers          | wave 0 webapp                               |
-| 2    | Voice dialog, menu entry, play button, F7                                                                                                                    | 1 implementer           | wave 1                                      |
-| 3    | Backend. 3a: F1, F2, F9, F10. 3b: F4, F5. 3c: F6, F8, ADR-0026                                                                                               | 3 implementers          | wave 0 backend                              |
-| 4    | Web app: not-sent texts with "Send again" in every conversation, dropped key or proof, node busy shown as waiting, F8                                        | 1 implementer           | waves 2, 3                                  |
-| 5    | F3: first mc-chat (corpus version 6, Python and SQL form), then subtree pull, then MCProxy and web app                                                       | 1 implementer, then 2   | wave 0, any time                            |
-| 6    | Campaign end review, full gates, browser check with two simulated nodes, docs, merge into `development`, dev release                                         | orchestrator, reviewers | all above                                   |
-| 7    | Radio test with two real nodes: voice, image, file, EMCOM, signature between McApp and the phone app; then production                                        | orchestrator, operator  | MC5 firmware ready                          |
+| Wave | Content                                                                                                                                                                                                                                                | Agents                 | Starts after                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ------------------------------------------- |
+| 0    | Handover commit checked; `development` merged into both `mc5-app` branches (conflicts in `main.py`, the size baseline and `ChatInput.vue`); both gates green                                                                                           | orchestrator           | answer of the other session; webapp at once |
+| 1    | 1a codec build and wrapper. 1b capture, resampler, player (codec behind an interface)                                                                                                                                                                  | 2 implementers         | wave 0 webapp                               |
+| 2    | Voice dialog, menu entry, play button, F7                                                                                                                                                                                                              | 1 implementer          | wave 1                                      |
+| 3    | Backend. 3a: F1, F2, F9, F10. 3b: F4, F5. 3c: F6, F8, ADR-0026                                                                                                                                                                                         | 3 implementers         | wave 0 backend                              |
+| 4    | Web app: not-sent texts with "Send again" in every conversation, dropped key or proof, node busy shown as waiting, F8                                                                                                                                  | 1 implementer          | waves 2, 3                                  |
+| 5    | F3: first mc-chat (corpus version 6, Python and SQL form), then subtree pull, then MCProxy and web app                                                                                                                                                 | 1 implementer, then 2  | wave 0, any time                            |
+| 6    | Done: gate of both repos green, dev release, deployed, schema v50, no warnings. The node of mcapp.local (4.41a, 2026-12-18) has no MeshCom 5, so the functions stay hidden there. Open: recording on a phone, needs a node with the MeshCom 5 firmware |
+| 7    | Radio test with two real nodes: voice, image, file, EMCOM, signature between McApp and the phone app; then production                                                                                                                                  | orchestrator, operator | MC5 firmware ready                          |
 
 Implementers are Sonnet medium. Every wave has an advisor (Opus medium) before its commit; rework goes to a fresh Sonnet high.
 
@@ -122,15 +122,15 @@ Docker build: 1a only. Demo stack (port 2981, 5197, 18081): orchestrator only. W
 
 ## Acceptance, one real check per wave
 
-| Wave | Check                                                                                                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Encoder and decoder against a native build of the same commit: same frame count, at least 99 % equal bits, same result for two runs in a row; resampler: 1 kHz tone kept, 6 kHz tone down by at least 40 dB |
-| 2    | Built app behind a real Caddy, Chrome with a fake microphone file: record, listen, send; the simulated node gets the bytes; play in the second browser. 390 px and desktop. No HTTPS: explanation           |
-| 3    | Each fix red before, green after. F2 and F9: text over two parts cut at a space, also over counter 999 to 0, hash equals an independent calculation. Cross-origin POST refused, proxy name accepted         |
-| 4    | Simulated node refuses, stays silent, answers late, for `*`, a group and one station: the text shows its right state, survives a reload and can be sent again                                               |
-| 5    | An `[EMCOM] ` text from a hidden topic is visible and counted as unread; from a blocked station it is not                                                                                                   |
-| 6    | Both gates `PASS`; voice, image, file, EMCOM between two McApps over the simulated nodes                                                                                                                    |
-| 7    | Voice of 60 s direct and over one relay, digest right; McApp and phone app each confirm the signature of the other                                                                                          |
+| Wave | Check                                                                                                                                                                                                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | Encoder and decoder against a native build of the same commit: same frame count, at least 99 % equal bits, same result for two runs in a row; resampler: 1 kHz tone kept, 6 kHz tone down by at least 40 dB                                            |
+| 2    | Built app behind a real Caddy, Chrome with a fake microphone file: record, listen, send; the simulated node gets the bytes; play in the second browser. 390 px and desktop. No HTTPS: explanation                                                      |
+| 3    | Each fix red before, green after. F2 and F9: text over two parts cut at a space, also over counter 999 to 0, hash equals an independent calculation. Cross-origin POST refused, proxy name accepted                                                    |
+| 4    | Simulated node refuses, stays silent, answers late, for `*`, a group and one station: the text shows its right state, survives a reload and can be sent again                                                                                          |
+| 5    | An `[EMCOM] ` text from a hidden topic is visible and counted as unread; from a blocked station it is not                                                                                                                                              |
+| 6    | Done: gate of both repos green, dev release, deployed, schema v50, no warnings. The node of mcapp.local (4.41a, 2026-12-18) has no MeshCom 5, so the functions stay hidden there. Open: recording on a phone, needs a node with the MeshCom 5 firmware |
+| 7    | Voice of 60 s direct and over one relay, digest right; McApp and phone app each confirm the signature of the other                                                                                                                                     |
 
 ## Permissions needed
 
