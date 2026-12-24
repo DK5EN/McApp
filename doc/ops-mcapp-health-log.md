@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §83, 2026-12-19 19:36 CET, post-release sweep of production v2.2.3 (4 min after the deploy), green, zero findings; W35 open until the next real outage.
+**Newest run:** §84, 2026-12-24 11:06 CET, pre-release sweep before production v2.2.4 (v2.2.4-dev.3, 19 min up), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4126,5 +4126,22 @@ Measured values: last 5 min 9 `pos` and 12 signal rows; 23 143 messages (startup
 - **Station settings survived both updates:** `runtime.json` and `config.json` are byte-identical in content to the state before v2.2.3-dev.3; Settings shows callsign and position from the node over https and http.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no restarts, no untrusted UDP sources.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured.
+
+## 84. 2026-12-24 11:06 CET — pre-release sweep before production v2.2.4 (v2.2.4-dev.3, 19 min up)
+
+**Verdict: green, zero findings.** Short soak: the operator asked for the production release directly. The log format part (v2.2.4-dev.2) had run since 09:36, the console password (v2.2.4-dev.3) since 10:47.
+
+| Anchor   | Value                                                                                   |
+| -------- | --------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.4-dev.3, slot-1 (= `current`), `mcapp` up since 10:47:01 CET |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active       |
+| Versions | schema 50 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                |
+| Features | `node_admin`, `internet_feed`, `station`                                                |
+
+Measured values: last hour 17 `msg`, 73 `pos`, 246 signal rows; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 255 s ago, heartbeat 3 s, uptime 24 h 100 %. `udp_target_kind` `identified`, no untrusted sources. 25 847 messages, 177 stations, DB 98 MB + 3 MB WAL. Disk 12 %, MemAvailable 192 MB, swap 26 MB used, load 0.14, 40.8 °C. RSS: `mcapp` 103 MB, `mcapp-ble` 48 MB, `caddy` 31 MB.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` in 24 h, no failed units, no OOM, undervoltage or SD card errors in the kernel log.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured.

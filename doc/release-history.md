@@ -1,54 +1,56 @@
 # Release History
 
-## v2.2.3 (2026-12-19)
+## v2.2.4 (2026-12-24)
 
-**Installing McApp no longer asks questions in the terminal; you set up your station in the browser.** Existing installations keep their settings and need no action.
+**The RF Monitor now understands the new log format of the node firmware as well as the old one.** Nobody needs to act; if your node has a password, McApp can now use it for the debug console too.
 
-> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
+> Update from the Update page as usual. The database schema goes from 49 to 50 by itself, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
 
 ### Highlights
 
-- **Setup in the browser.** A new McApp opens a setup page by itself.
-  - Connect your node by Bluetooth or App Link, and McApp takes the callsign from it.
-  - With a network (UDP) node only, type your callsign.
-  - Position, city and info text are optional.
-- **Station settings without a text file.** Callsign, position, city and info text are now under Settings > General > Station. What a connected node reports itself is shown there and wins.
-- **The installer checks your system first.** It refuses a 32-bit system, Debian 11 or older and a card with less than 2 GB free before it changes anything, and names the next step. This applies to a first installation only.
-- **Hidden messages are no longer a mystery.** A bar shows how many messages your filters hide, with Show all and Hide again.
-- **Reply, quote, send again.** Reply now works in direct messages too, a reply can quote the message, and your own message can be sent again.
-- **The map works without map images.** Stations, distance and direction stay visible when the device is offline.
-- **Help has a getting-started section** and a search.
+- **Old and new firmware side by side.** The DBG view in Settings > Monitor reads both log formats, line by line. You do not have to set anything.
+- **New lines are explained.** Each one shows its event, for example `rx.pkt`, with a hover text for the event and its values. Received and sent packets are split into their parts, and raw frames can be decoded.
+- **The monitor says when something is missing.** It reports lost log lines, a restarted node and lines that arrived damaged.
+- **Mute single events.** The console filter mutes one kind of line at a time. Your existing mutes stay.
+- **The password for the debug console is set in the browser.** It is in Node Admin > Network > Network Services, row "Console password in McApp". The Monitor links there when the node rejects the login.
+- **Easier to read on a phone.** The text of a console line has its own row.
 
 ### Backend (MCProxy)
 
-- McApp runs without a callsign. It then receives normally and refuses to send, with a visible reason.
-- New `GET` and `PUT /api/station`. Changes are stored in `/var/lib/mcapp/runtime.json`, which wins over `/etc/mcapp/config.json`.
-- `--reconfigure` no longer asks anything; it points to the browser.
-- DL0XYZ is on the global blocklist (fake callsign).
-- Dependencies: starlette 1.11.2, regex 2026.12.19.
+- **A crafted radio message can no longer end a debug session.**
+  - Cause: hiding passwords in a log line could fail on unusual characters.
+  - Now: such a line is withheld and the session goes on.
+- **Passwords that contain `--` are hidden completely** in log lines and confirmation dialogs. Before, the part after `--` stayed visible.
+- **One password for App Link and the debug console.** The node has only one, so McApp uses the stored one for both. `NODE_CONSOLE_PASSWORD` in the config file counts only while none is stored.
+- **MeshCom 5 is included but switched off.** The functions for the coming firmware are not visible in this release.
+- Dependencies: regex 2026.12.23, pygments 2.21.1.
 
 ### Frontend (webapp)
 
-- "All Messages" no longer shows a loading spinner again and again while the list is empty.
-  - Cause: the app asked for a history page that no server offers.
-  - Now: it does not ask.
-- The Station card replaces the Callsign field in Settings.
-- Dependency updates.
+- The monitor help has a new section on the log format.
+- Dependency updates, among them maplibre-gl 6.23.1, dompurify 3.5.2 and marked 18.4.4.
 
 ### Known gaps
 
-- **Short time on the box.** The dev version of this release ran on one Raspberry Pi Zero 2 W for 31 minutes without warnings (2026-12-19, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
-- **First installation on a real Raspberry Pi not tested.** It was tested on a virtual Debian 13 machine, including the setup page and a reboot.
-- **First setup with a real node not tested.** An already installed box does take callsign and GPS position from its node over Bluetooth.
+- **Short time on the box.** The dev version with the new log format ran on one Raspberry Pi Zero 2 W for about one and a half hours, the version with the password field for about 20 minutes, both without warnings (2026-12-24, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
+- **The new log format was checked with 423 lines from three nodes** (T-Deck Plus, T-Beam, RAK4631; 2026-12-24). The clock line, which a node writes once an hour, was checked with simulated lines only.
+- **The console login with a password was checked against a simulated node only.**
 
 ### Upgrade notes
 
-- Nothing to do after the update. Your callsign, position and node address stay as they are.
+- Nothing to do after the update.
+- If DBG reports "authentication rejected", enter the node's password in Node Admin as described above.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.3 (2026-12-19)
+
+- The installer asks no questions; callsign, position and texts are set in the browser (`/setup`, Settings > General > Station).
+- McApp runs without a callsign and then only receives; a first installation needs a 64-bit Debian 12 or newer and 2 GB free.
+- Schema 49, `SYSTEM_EPOCH` 10, push contract v13.
 
 ### v2.2.2 (2026-12-18)
 
