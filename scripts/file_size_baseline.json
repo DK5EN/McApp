@@ -35,7 +35,7 @@
   "src/mcapp/node_admin_service_tests.py": 2936,
   "src/mcapp/node_admin_state.py": 874,
   "src/mcapp/node_admin_state_tests.py": 1240,
-  "src/mcapp/node_console.py": 979,
+  "src/mcapp/node_console.py": 961,
   "src/mcapp/node_console_tests.py": 1719,
   "src/mcapp/push_delivery.py": 926,
   "src/mcapp/push_tests.py": 1904,

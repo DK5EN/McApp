@@ -7,6 +7,18 @@ Source brief (operator): `~/Desktop/mcproxy-new-log-format-instructions.md`. Fir
 
 Start: MCProxy `2c73e04`, webapp `bb34c9d`, firmware `999924c6`; both work trees clean.
 
+## Status (2026-12-24)
+
+- Wave 1 done: MCProxy `da9f34e`, webapp `42e9b97`.
+- Wave 2 done, reviewed twice. Beyond the plan: masking never raises, and a password that contains `--` is masked as a
+  whole (two expected values in `secret_redact_tests.py`, T4 and T10, changed for that; they are masking tests).
+- Wave 3 done: DK5EN-14 through a local McApp, DK5EN-90 and DK5EN-92 over USB (the network console of -92 has a password).
+  423 new lines, no unknown event or value, none broken, no false alarm, all debug switches restored.
+- Wave 4: help page and CLAUDE.md written; release open.
+- Difference to the old rating: `ring.stat kind=drop` with `d1` or `d2` above 0 is an alarm (the old extra line was info);
+  a damaged reception is the warning `rx.drop why=crc`, its detail line `rx.debug what=crc` is info.
+- The old format may be retired in a later release, months from now.
+
 ## Goal
 
 The RF Monitor reads old and new node log lines, decided line by line. Old lines give exactly today's result, for months.

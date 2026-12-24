@@ -57,8 +57,7 @@ def _unit_cases() -> list[tuple[str, bool]]:
         ),
         (
             "T4 every chained fragment",
-            cmd("--passwd a;--btcode 123456; --setname Bob")
-            == "--passwd ***--btcode *** --setname Bob",
+            cmd("--passwd a;--btcode 123456; --setname Bob") == "--passwd *** --setname Bob",
         ),
         ("T5 'none' clear stays visible", cmd("--passwd none") == "--passwd none"),
         (
@@ -72,8 +71,8 @@ def _unit_cases() -> list[tuple[str, bool]]:
             cmd("--setcall X --webpwd sec --reboot") == "--setcall X --webpwd *** --reboot",
         ),
         (
-            "T10 ';' is plain text, the node splits at '--'",
-            cmd("--webpwd ab;--info") == "--webpwd ***--info",
+            "T10 '--' without a blank before it is part of the password",
+            cmd("--webpwd ab;--info") == "--webpwd ***",
         ),
         (
             "T11 folded dashes (em dash) start and end a command",

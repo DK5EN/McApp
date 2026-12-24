@@ -94,6 +94,8 @@ from mcapp.commands.parsing_tests import run_parsing_tests
 from mcapp.commands.response_tests import run_response_tests
 from mcapp.commands.routing_tests import run_routing_tests
 from mcapp.console_parse_tests import run_console_parse_tests
+from mcapp.console_parse_v1_tests import run_console_parse_v1_tests
+from mcapp.console_session_v1_tests import run_console_session_v1_tests
 from mcapp.contract_parity_tests import run_contract_parity_tests
 from mcapp.dedup_contract_tests import run_dedup_contract_tests
 from mcapp.end_review_e1a_tests import run_end_review_e1a_tests
@@ -133,6 +135,7 @@ from mcapp.node_admin_service_tests import run_node_admin_service_tests
 from mcapp.node_admin_state_tests import run_node_admin_state_tests
 from mcapp.node_admin_wiring_tests import run_node_admin_wiring_tests
 from mcapp.node_console_tests import run_node_console_tests
+from mcapp.node_console_v1_tests import run_node_console_v1_tests
 from mcapp.origin_guard_tests import run_origin_guard_tests
 from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
 from mcapp.push_endpoint_tests import run_push_endpoint_tests
@@ -144,6 +147,7 @@ from mcapp.rm1_suppression_tests import run_rm1_suppression_tests
 from mcapp.rm_blocklist_tests import run_rm_blocklist_tests
 from mcapp.route_table_tests import run_route_table_tests
 from mcapp.secret_redact_tests import run_secret_redact_tests
+from mcapp.secret_redact_v1_tests import run_secret_redact_v1_tests
 from mcapp.send_path_tests import run_send_path_tests
 from mcapp.server_imports_tests import run_server_imports_tests
 from mcapp.sqlite_storage import run_startup_tests as run_storage_tests
@@ -389,6 +393,17 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     console_parse_ok = await run_console_parse_tests()
     print(f"console_parse: {'PASS' if console_parse_ok else 'FAIL'}")
+
+    # New node log format (`~1`): parser, session state, masking, whole session.
+    log_format_v1_ok = True
+    for name, ok in (
+        ("console_parse_v1", run_console_parse_v1_tests()),
+        ("console_session_v1", run_console_session_v1_tests()),
+        ("secret_redact_v1", run_secret_redact_v1_tests()),
+        ("node_console_v1", await run_node_console_v1_tests()),
+    ):
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
+        log_format_v1_ok = log_format_v1_ok and ok
 
     frame_decode_ok = await run_frame_decode_tests()
     print(f"frame_decode: {'PASS' if frame_decode_ok else 'FAIL'}")
@@ -715,6 +730,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and wire_log_ok
         and node_console_ok
         and console_parse_ok
+        and log_format_v1_ok
         and frame_decode_ok
         and aprs_symbol_ok
         and identity_ok

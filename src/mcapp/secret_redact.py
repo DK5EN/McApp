@@ -27,16 +27,19 @@ masked. The argument `none` (clears the secret) stays visible. The node echoes
 a `--webpwd` line back IN CLEAR (spec Part B), so the same masking runs on
 inbound `response` frames and on the node's DBG console lines.
 
-The argument ends where the NODE ends the command: the firmware splits a line
-at every `--` (command_functions.cpp:1023, `;` is plain text), after folding
+The argument ends only where CURRENT firmware starts a second command
+(`commandStartsAt`, CMD-SPLIT-01): a blank, `--` and a command name, after folding
 look-alike dashes (`src/command_dash.h`: 1-2 dash-like characters, at least
 one non-ASCII, at the line start or after a space/tab, followed by a-z; the
 webapp mirrors it in `foldDashes`). So `--webpwd ab;cd --reboot` masks `ab;cd`
-and shows `--reboot`; a password that itself contains `--` is cut there by the
-node as well, and the part after it stays visible.
+and shows `--reboot`, and a password that contains `--` is masked as a whole.
+Older firmware splits at every `--`; there this only hides more of the echo.
 
 `redact_wire_payload` does the same for the raw bytes of the wire log (JSON
 registers, Extern-UDP JSON, binary BLE frames).
+
+`redact_console_line` masks one DBG console line and never raises. Lines of the
+new log format (`~<n> ` marker) are handled by `secret_redact_v1`.
 """
 
 from __future__ import annotations
@@ -45,7 +48,11 @@ import json
 import re
 from typing import Any
 
-MASK = "***"
+from .console_parse_v1 import _START_RE
+from .logging_setup import get_logger
+from .secret_redact_v1 import FOLDED, MASK, redact_new_line
+
+logger = get_logger(__name__)
 
 _UNSET: dict[str, tuple[Any, ...]] = {
     "BPIN": (0, None, "", False),
@@ -57,16 +64,11 @@ _SECRET_NAME_PARTS = ("PWD", "PASS", "SECRET", "TOKEN", "HMAC", "CRED")
 _NOT_SECRET = frozenset({"ALPW", "PW"})
 _GENERIC_UNSET: tuple[Any, ...] = ("", 0, None, False)
 
-# Dash folding of command_dash.h: ASCII '-', U+2010..U+2015, U+2212, U+FE63, U+FF0D.
-_DASH = "\\-\u2010-\u2015\u2212\ufe63\uff0d"
-_DASH_UNI = "\u2010-\u2015\u2212\ufe63\uff0d"
-_FOLDED = (
-    rf"(?<![^ \t])(?:[{_DASH_UNI}][{_DASH}]?|[{_DASH}][{_DASH_UNI}])(?=[a-z])"  # folds to `--`
-)
 _COMMAND_NAMES = ("webpwd", "passwd", "btcode", "setpwd", "aprsis")
+NEXT_COMMAND = rf"(?<=[ \t])--(?=[a-z]|(?:680|811|390) o)|(?-i:{FOLDED})"
 _COMMAND_SECRET_RE = re.compile(
-    rf"(?P<cmd>(?:--|{_FOLDED})(?:webpwd|passwd|btcode|setpwd|aprsis\s+pass))(?P<sep>\s+)"
-    rf"(?P<arg>.*?)(?P<tail>\s*)(?=--|{_FOLDED}|>?\Z)",  # DBG echoes end in '>'
+    rf"(?P<cmd>(?:--|{FOLDED})(?:webpwd|passwd|btcode|setpwd|aprsis\s+pass))(?P<sep>\s+)"
+    rf"(?P<arg>.*?)(?={NEXT_COMMAND}|>?\Z)",  # DBG echoes end in '>'
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -111,10 +113,12 @@ def redact_command_text(text: str) -> str:
         return text
 
     def _mask(match: re.Match[str]) -> str:
+        # The trailing blanks are split off here: in the pattern they cost quadratic time.
         arg = match.group("arg")
-        if not arg or arg.strip().lower() == "none":
+        secret = arg.rstrip()
+        if not secret or secret.lower() == "none":
             return match.group(0)
-        return f"{match.group('cmd')}{match.group('sep')}{MASK}{match.group('tail')}"
+        return f"{match.group('cmd')}{match.group('sep')}{MASK}{arg[len(secret) :]}"
 
     return _COMMAND_SECRET_RE.sub(_mask, text)
 
@@ -156,7 +160,7 @@ def _mask_wire_key(match: re.Match[bytes]) -> bytes:
         return match.group(0)
     try:
         value: Any = json.loads(match.group(3))
-    except ValueError:  # a cut register: the value is unterminated, mask it
+    except (ValueError, RecursionError):  # a cut register: the value is unterminated, mask it
         value = match.group(3)
     if is_pw:
         if not _is_set_pw(key, value) and not (isinstance(value, bytes) and value[:1] == b'"'):
@@ -168,7 +172,11 @@ def _mask_wire_key(match: re.Match[bytes]) -> bytes:
 
 def _mask_json_strings(value: Any) -> Any:
     if isinstance(value, str):
-        return redact_command_text(value)
+        if '"' not in value:
+            return redact_command_text(value)
+        # A register can sit in a string of another document.
+        raw = redact_wire_payload(value.encode("utf-8", errors="surrogatepass"))
+        return raw.decode("utf-8", errors="surrogatepass")
     if isinstance(value, list):
         return [_mask_json_strings(item) for item in value]
     if isinstance(value, dict):
@@ -176,24 +184,52 @@ def _mask_json_strings(value: Any) -> Any:
     return value
 
 
-def _mask_wire_commands(payload: bytes) -> bytes:
-    """Mask command text: inside a JSON document string by string, else per NUL segment."""
+_WIRE_CONTAINER_RE = re.compile(rb'"([A-Za-z0-9_]{1,24})"\s*:\s*(?=[\[{])')
+
+
+def _cut_at_secret_container(payload: bytes) -> bytes:
+    """A secret key that holds a list or an object: everything from there on goes,
+    because a cut register does not say where the value ends."""
+    for match in _WIRE_CONTAINER_RE.finditer(payload):
+        key = match.group(1).decode("ascii")
+        if key.upper() == "PW" or _is_secret_key(key):
+            return payload[: match.end()] + f'"{MASK}"'.encode()
+    return payload
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json.loads keeps the last of two equal keys: the dropped one would stay unmasked.
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("duplicate key")
+    return out
+
+
+def _mask_json_document(payload: bytes) -> bytes | None:
+    """Mask the JSON document in `payload` string by string; None if there is none to read."""
     try:
         text = payload.decode("utf-8")
-    except UnicodeDecodeError:
-        text = None
-    if text is not None and "{" in text:
         start = text.index("{")
-        try:
-            document = json.loads(text[start:])
-        except ValueError:
-            document = None
-        if isinstance(document, dict):
-            masked = _mask_json_strings(document)
-            if masked == document:
-                return payload
-            dumped = json.dumps(masked, separators=(",", ":"), ensure_ascii=False)
-            return text[:start].encode("utf-8") + dumped.encode("utf-8")
+        if _COMMAND_SECRET_RE.search(text[:start]):
+            return None  # the brace is part of the secret, not the start of a document
+        document = json.loads(text[start:], object_pairs_hook=_unique_keys)
+        if not isinstance(document, dict):
+            return None
+        masked = _mask_json_strings(document)
+        if masked == document:
+            return payload
+        dumped = json.dumps(masked, separators=(",", ":"), ensure_ascii=False)
+    except (ValueError, RecursionError):
+        return None
+    # A lone surrogate cannot be encoded; written as `\udXXX` it stays the same JSON.
+    return (text[:start] + dumped).encode("utf-8", errors="backslashreplace")
+
+
+def _mask_wire_commands(payload: bytes) -> bytes:
+    """Mask command text: inside a JSON document string by string, else per NUL segment."""
+    document = _mask_json_document(payload)
+    if document is not None:
+        return document
     parts = []
     for part in payload.split(b"\x00"):
         try:
@@ -208,7 +244,8 @@ def redact_wire_payload(payload: bytes) -> bytes:
 
     Unchanged payloads come back as the same object. Never raises on bad input.
     """
-    masked = _mask_wire_commands(_WIRE_KEY_RE.sub(_mask_wire_key, payload))
+    registers = _WIRE_KEY_RE.sub(_mask_wire_key, _cut_at_secret_container(payload))
+    masked = _mask_wire_commands(registers)
     return payload if masked == payload else masked
 
 
@@ -216,17 +253,65 @@ _CONSOLE_PIN_RE = re.compile(r"(?P<head>BTCODE\s+|PassKeyRequest\s*<)(?P<pin>\d+
 
 
 def _mask_console_pin(match: re.Match[str]) -> str:
-    if int(match.group("pin")) == 0:  # 0 = no PIN set, kept so "unset" stays visible
+    # 0 = no PIN set, kept so "unset" stays visible. No int(): it refuses very long numbers.
+    if not match.group("pin").strip("0"):
         return match.group(0)
     return f"{match.group('head')}{MASK}"
 
 
+def _mask_log_text(text: str) -> str:
+    masked = redact_wire_payload(text.encode("utf-8")).decode("utf-8", errors="replace")
+    return _CONSOLE_PIN_RE.sub(_mask_console_pin, masked)
+
+
+_NEW_MARKER_RE = re.compile(r"(?<![^ \t])~\d{1,3} ")
+# Looser than the old PIN rule: any punctuation may stand between label and digits.
+_NEW_PIN_RE = re.compile(r"(?P<head>(?:BTCODE|PassKeyRequest)[\W_]*)(?P<pin>\d+)", re.IGNORECASE)
+_WITHHELD = "[line withheld: secret masking failed]"
+
+
+def _mask_new_text(text: str) -> str:
+    # A final `>` closes an echo `ONE:<...>`; without a `<` before the command it
+    # is part of the password, so it is hidden from the rule that would spare it.
+    probe = text
+    if text.endswith(">"):
+        command = _COMMAND_SECRET_RE.search(text)
+        if command and "<" not in text[: command.start()]:
+            probe = text[:-1] + "\x01"
+    masked = _NEW_PIN_RE.sub(_mask_console_pin, _mask_log_text(probe))
+    if probe != text and masked.endswith("\x01"):
+        masked = masked[:-1] + ">"
+    return masked
+
+
+def _redact_line(text: str) -> str:
+    marker = _NEW_MARKER_RE.search(text)
+    if marker is None:
+        return _mask_log_text(text)
+    stamped = _START_RE.match(text)
+    if stamped is None or stamped.start(1) - 1 != marker.start():
+        # Likely an old line that only mentions the marker, maybe after the start of
+        # a secret: the old rules go over all of it first, so nothing they hide is lost.
+        text = _mask_log_text(text)
+        marker = _NEW_MARKER_RE.search(text)
+        if marker is None:
+            return text
+    # What is left before the marker is a time stamp or already masked.
+    start = marker.start()
+    return text[:start] + redact_new_line(text[start:], _mask_new_text, _is_secret_key)
+
+
 def redact_console_line(text: str) -> str:
-    """Mask secrets on one DBG console line.
+    """Mask secrets on one DBG console line. Never raises.
 
     Command arguments (`redact_command_text`), the 6-digit PIN the node prints as
     `BTCODE <n>` (`--info` reply) and `PassKeyRequest <n>`, and BPIN/WSPWD/PW values
     inside any JSON register text (`--bledebug on` prints whole `D{...}` frames).
     """
-    masked = redact_wire_payload(text.encode("utf-8")).decode("utf-8", errors="replace")
-    return _CONSOLE_PIN_RE.sub(_mask_console_pin, masked)
+    try:
+        return _redact_line(text)
+    except Exception as exc:
+        # Radio input must not end the console session, and an unmasked line must not
+        # pass. The type only: a codec or int() message quotes the line.
+        logger.warning("console line withheld, masking failed (%s)", type(exc).__name__)
+        return _WITHHELD
