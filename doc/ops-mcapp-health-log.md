@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §84, 2026-12-24 11:06 CET, pre-release sweep before production v2.2.4 (v2.2.4-dev.3, 19 min up), green, zero findings; W35 open until the next real outage.
+**Newest run:** §85, 2026-12-24 11:18 CET, post-release sweep of production v2.2.4 (1 min after the deploy), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4143,5 +4143,26 @@ Watch points: W32, W33, W34 and W35 stay open, not re-measured.
 Measured values: last hour 17 `msg`, 73 `pos`, 246 signal rows; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 255 s ago, heartbeat 3 s, uptime 24 h 100 %. `udp_target_kind` `identified`, no untrusted sources. 25 847 messages, 177 stations, DB 98 MB + 3 MB WAL. Disk 12 %, MemAvailable 192 MB, swap 26 MB used, load 0.14, 40.8 °C. RSS: `mcapp` 103 MB, `mcapp-ble` 48 MB, `caddy` 31 MB.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` in 24 h, no failed units, no OOM, undervoltage or SD card errors in the kernel log.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured.
+
+## 85. 2026-12-24 11:18 CET — post-release sweep of production v2.2.4 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp's Update page.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.4", "slot": 0, "converge": "ok", "duration_s": 121}` |
+| Running  | `webapp/version.html` v2.2.4, slot-0 (= `current`), `mcapp` up since 11:17:20 CET                                      |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 50 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot; MeshCom 5 logs that it is off                                 |
+| Deps     | starlette 1.11.2, regex 2026.12.23 in the slot venv                                                                    |
+
+Measured values: last 5 min 3 `msg` and 11 `pos`; 25 838 messages, 177 stations, DB 98 MB + 1 MB WAL. `udp_target_kind` `identified`, no untrusted sources. Heartbeat 9 s; the first `{CET}` beacon after the start was still due. Disk 12 %, MemAvailable 198 MB, swap 30 MB used, load 1.05 one minute after the start, 45.6 °C. RSS: `mcapp` 93 MB, `mcapp-ble` 47 MB, `caddy` 23 MB.
+
+- **Settings survived the update:** station data from the node and the stored node password are still set.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no restarts, no failed units.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured.
