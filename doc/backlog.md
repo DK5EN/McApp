@@ -263,7 +263,7 @@ The phone interface gap campaign (plan `doc/plans/2026-12-12_0000-phone-interfac
 The review campaign (verdict `doc/archive/2026-12-13_2030-three-repo-review-verdict.md`, end review `doc/archive/2026-12-14_1200-campaign-end-review-verdict.md`) closed every high and medium finding. Open, all low unless marked:
 
 - **Needs an operator decision:**
-  - Push contract v14: write the stricter endpoint rules (host charset, LAN names, `.internal`, 2048 chars, whitespace) and the empty-endpoint status (mc-chat 400, MCProxy pydantic 422, contract 422 `push_endpoint_refused`) into the contract text and vectors. The contract lives in mc-chat; reaching MCProxy needs a `git subtree pull`.
+  - Push contract v15 (v14 is taken by the MECP alert): write the stricter endpoint rules (host charset, LAN names, `.internal`, 2048 chars, whitespace) and the empty-endpoint status (mc-chat 400, MCProxy pydantic 422, contract 422 `push_endpoint_refused`) into the contract text and vectors. The contract lives in mc-chat; reaching MCProxy needs a `git subtree pull`.
   - Push cap policy (low-medium): 20 unauthenticated subscribes evict every real subscription. v13 requires eviction; refusing new endpoints at the cap is a contract change.
   - DNS-rebinding defence for reads: `/events`, `/api/update/slots`, `/api/read_cursors` answer a foreign Host (Q2 kept reads open).
   - Body limit (P-03, Q9: none for LAN use). T-19 / agent 6F (Q13, not approved).
@@ -298,3 +298,11 @@ Plan: `doc/plans/2026-12-19_1947-mc5-app-finish-plan.md`, ADR-0026.
 - **Real devices:** recording on an iPhone and an Android phone, and a really refused microphone permission (a test browser cannot produce one).
 - An EMCOM text that contains `:ack<digit>` or `:sto<digit>` is still hidden by the acknowledgement filters, which run before the EMCOM rule.
 - Kept key revocations live in memory only: a restart before "Send key again" forgets them.
+
+## B35 — MECP emergency codes follow-ups (2026-12-24)
+
+Plan and decisions: webapp `docs/2026-12-24_1000-mecp-plan.md`. Rules: `src/mcapp/mecp.py`, push contract v14, suppression corpus v7.
+
+- **On-air test between two own nodes** (operator decision 2026-12-24: later). Send `MECP/3/D01` as a direct message from one own node to the other, never a MAYDAY and never to a public group. Check on the receiving side: the card with the EXERCISE banner, the original text, and the acknowledgement. It transmits, so ask the operator first and let them name both nodes.
+- **A real push on a phone:** the decoded notification is tested in Chromium with a simulated push, not yet on an iPhone or Android phone.
+- The stricter endpoint rules planned as "push contract v14" in B31 now need version 15.

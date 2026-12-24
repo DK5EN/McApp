@@ -124,6 +124,7 @@ from mcapp.mc5_send_tests import run_mc5_send_tests
 from mcapp.mc5_service_tests import run_mc5_service_tests
 from mcapp.mc5_store_tests import run_mc5_store_tests
 from mcapp.mc5_transfer_tests import run_mc5_transfer_tests
+from mcapp.mecp_tests import run_mecp_tests
 from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
@@ -584,6 +585,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     blocklist_history_ok = await run_blocklist_history_tests()
     print(f"blocklist_history: {'PASS' if blocklist_history_ok else 'FAIL'}")
+    mecp_ok = await run_mecp_tests()
+    print(f"mecp: {'PASS' if mecp_ok else 'FAIL'}")
+
     push_endpoint_ok = await run_push_endpoint_tests()
     print(f"push_endpoint: {'PASS' if push_endpoint_ok else 'FAIL'}")
     page_cursor_ok = await run_page_cursor_tests()
@@ -849,6 +853,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and deploy_order_ok
         and deploy_slot_guard_ok
         and replay_stall_ok
+        and mecp_ok
         and push_endpoint_ok
         and page_cursor_ok
         and messages_page_frame_ok

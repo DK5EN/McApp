@@ -5,6 +5,47 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.4 (2026-12-24)
+
+**The RF Monitor now understands the new log format of the node firmware as well as the old one.** Nobody needs to act; if your node has a password, McApp can now use it for the debug console too.
+
+> Update from the Update page as usual. The database schema goes from 49 to 50 by itself, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
+
+### Highlights
+
+- **Old and new firmware side by side.** The DBG view in Settings > Monitor reads both log formats, line by line. You do not have to set anything.
+- **New lines are explained.** Each one shows its event, for example `rx.pkt`, with a hover text for the event and its values. Received and sent packets are split into their parts, and raw frames can be decoded.
+- **The monitor says when something is missing.** It reports lost log lines, a restarted node and lines that arrived damaged.
+- **Mute single events.** The console filter mutes one kind of line at a time. Your existing mutes stay.
+- **The password for the debug console is set in the browser.** It is in Node Admin > Network > Network Services, row "Console password in McApp". The Monitor links there when the node rejects the login.
+- **Easier to read on a phone.** The text of a console line has its own row.
+
+### Backend (MCProxy)
+
+- **A crafted radio message can no longer end a debug session.**
+  - Cause: hiding passwords in a log line could fail on unusual characters.
+  - Now: such a line is withheld and the session goes on.
+- **Passwords that contain `--` are hidden completely** in log lines and confirmation dialogs. Before, the part after `--` stayed visible.
+- **One password for App Link and the debug console.** The node has only one, so McApp uses the stored one for both. `NODE_CONSOLE_PASSWORD` in the config file counts only while none is stored.
+- **MeshCom 5 is included but switched off.** The functions for the coming firmware are not visible in this release.
+- Dependencies: regex 2026.12.23, pygments 2.21.1.
+
+### Frontend (webapp)
+
+- The monitor help has a new section on the log format.
+- Dependency updates, among them maplibre-gl 6.23.1, dompurify 3.5.2 and marked 18.4.4.
+
+### Known gaps
+
+- **Short time on the box.** The dev version with the new log format ran on one Raspberry Pi Zero 2 W for about one and a half hours, the version with the password field for about 20 minutes, both without warnings (2026-12-24, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
+- **The new log format was checked with 423 lines from three nodes** (T-Deck Plus, T-Beam, RAK4631; 2026-12-24). The clock line, which a node writes once an hour, was checked with simulated lines only.
+- **The console login with a password was checked against a simulated node only.**
+
+### Upgrade notes
+
+- Nothing to do after the update.
+- If DBG reports "authentication rejected", enter the node's password in Node Admin as described above.
+
 ## v2.2.3 (2026-12-19)
 
 **Installing McApp no longer asks questions in the terminal; you set up your station in the browser.** Existing installations keep their settings and need no action.
