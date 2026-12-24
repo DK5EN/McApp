@@ -55,6 +55,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ..mecp import is_mecp_text
+
 
 @dataclass(frozen=True, slots=True)
 class SuppressionPolicy:
@@ -412,8 +414,8 @@ def is_suppressed(view: MessageView, policy: SuppressionPolicy, *, own_base: str
     (`passesBaseGuards`'s blocklist check plus a separate `isSpamByClassifier`
     check alongside it, never one without the other). A DM to `own_base` is
     never classifier-hidden; blocked texts still apply. An EMCOM-marked text is
-    never hidden at all (corpus v6)."""
-    if has_emcom_marker(view.msg):
+    never hidden at all (corpus v6), nor is a MECP text (corpus v7)."""
+    if has_emcom_marker(view.msg) or is_mecp_text(view.msg):
         return False
     return is_text_blocked(view.msg, policy) or is_spam_by_classifier(
         view, policy, own_base=own_base

@@ -66,11 +66,10 @@ from .push_delivery import (
     is_eligible,
     is_sender_blocked,
     load_or_create_vapid,
-    matches,
-    mentions_own,
     user_state_dir,
     vapid_path,
 )
+from .push_match import matches, mentions_own
 from .push_send import WebPushError
 from .sqlite_storage import create_sqlite_storage
 from .sse_routes.push import (
