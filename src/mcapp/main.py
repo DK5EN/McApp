@@ -2609,9 +2609,8 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     message_router.subscribe("ble_status", wire_monitor.on_ble_status)
     # Node debug console bridge (node_console.py): one session per process,
     # reachable from the REST layer via `sse_manager.node_console` (wired
-    # below once sse_manager exists). Host is the node's UDP target — the
-    # same node this proxy already talks to — never a separately-configured
-    # address.
+    # below once sse_manager exists). Host is the node's UDP target, never a
+    # separately-configured address.
     node_console = NodeConsoleSession(
         wire_monitor,
         host=cfg.udp.target,
@@ -2651,6 +2650,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         secret_box=secret_box,
         ble_client_getter=lambda: message_router.get_protocol("ble_client"),
     )
+    node_console.stored_password = applink_service.stored_password
 
     # Internet feed (meshmap box feed, doc/plans/2026-10-11_1005-internet-feed-concept.md):
     # always constructed, inert until enabled in Settings > Internet. Same lazy SSE

@@ -63,7 +63,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .command_echo import expect_command_echo
-from .console_lines import ConsoleLines
+from .console_lines import ConsoleLines, StoredPassword, login_password
 from .logging_setup import get_logger
 from .secret_redact import redact_console_line
 from .util import now_ms
@@ -174,6 +174,7 @@ class NodeConsoleSession:
         self.host = host
         self.port = port
         self._password = password
+        self.stored_password: StoredPassword | None = None  # set in main.py
         self.max_session_s = max_session_s
         # Timing knobs, overridable per-instance (production wiring in
         # main.py never passes these — only `node_console_tests.py` does, to
@@ -429,12 +430,11 @@ class NodeConsoleSession:
         """Open the TCP connection and complete the NONCE/HMAC (or
         no-password) handshake. Returns `(reader, writer, pending)`, where
         `pending` is any banner bytes already read past the handshake line.
-        The writer is closed explicitly on every failure path below (a
-        timed-out banner, EOF, a rejected password, an unrecognised
-        banner), so no caller has to remember to clean up a
-        partially-established connection.
+        The writer is closed on every failure path below, so no caller has
+        to clean up a partially-established connection.
         """
         self._lines.reset()
+        password = await login_password(self.stored_password, self._password)
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(self.host, self.port), timeout=CONNECT_TIMEOUT_S
         )
@@ -455,7 +455,7 @@ class NodeConsoleSession:
         if text.startswith("NONCE:"):
             nonce_hex = text.split(":", 1)[1].strip()
             digest = hmac.new(
-                self._password.encode("utf-8"), bytes.fromhex(nonce_hex), hashlib.sha256
+                password.encode("utf-8"), bytes.fromhex(nonce_hex), hashlib.sha256
             ).hexdigest()
             writer.write((digest + "\n").encode("utf-8"))
             await writer.drain()

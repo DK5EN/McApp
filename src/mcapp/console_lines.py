@@ -8,6 +8,7 @@ per-connection state of the new log format and attaches the decoded frame of an 
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .console_parse import ConsoleParsed, parse_console_line
@@ -36,6 +37,18 @@ def parse_for_monitor(text: str) -> ConsoleParsed | None:
                 _num_or_none(parsed["fields"].get("snr")),
             )
     return parsed
+
+
+StoredPassword = Callable[[], Awaitable[str | None]]
+
+
+async def login_password(stored: StoredPassword | None, config: str) -> str:
+    """The password set on the web page (also used for App Link), else the config file's."""
+    try:
+        return (await stored() if stored is not None else None) or config
+    except Exception as exc:
+        logger.warning("stored node password not readable (%s)", type(exc).__name__)
+        return config
 
 
 class ConsoleLines:

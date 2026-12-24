@@ -258,6 +258,44 @@ async def _test_total_before_eof(record: Recorder) -> None:
     await _session(body)
 
 
+async def _login(node: str, config: str, stored: str | Exception | None) -> tuple[str, str]:
+    """State and everything visible after a login against a node with password `node`."""
+
+    async def lookup() -> str | None:
+        if isinstance(stored, Exception):
+            raise stored
+        return stored
+
+    console = _FakeConsole(password=node)
+    await console.start()
+    monitor = WireMonitor()
+    session = _new_session(monitor, console, password=config)
+    session.stored_password = lookup
+    try:
+        await session.start()
+        await _wait_until(lambda: session.state in ("active", "error"))
+        return session.state, f"{session.status()}{_console_texts(monitor)}"
+    finally:
+        await session.stop()
+        await _wait_until(lambda: session.state in ("idle", "error"), timeout_s=5.0)
+        await console.stop()
+
+
+async def _test_stored_password(record: Recorder) -> None:
+    """The password from the web page wins; the config file counts only without one."""
+    state, seen = await _login("from-page", config="", stored="from-page")
+    record("password from the web page logs in", state == "active")
+    record("password from the web page is never shown", "from-page" not in seen)
+    state, _ = await _login("from-page", config="old-config", stored="from-page")
+    record("password from the web page wins over the config file", state == "active")
+    state, _ = await _login("in-config", config="in-config", stored=None)
+    record("without one the config file still counts", state == "active")
+    state, _ = await _login("in-config", config="in-config", stored=OSError("disk"))
+    record("an unreadable store falls back to the config file", state == "active")
+    state, _ = await _login("right", config="", stored="wrong")
+    record("a wrong stored password ends in an error", state == "error")
+
+
 async def run_node_console_v1_tests() -> bool:
     """Return True iff every whole-session case for the new log format passes."""
     results: list[bool] = []
@@ -277,6 +315,7 @@ async def run_node_console_v1_tests() -> bool:
     await _dropped_half_line(record, "user stop", time_limit=False)
     await _dropped_half_line(record, "time limit", time_limit=True)
     await _test_total_before_eof(record)
+    await _test_stored_password(record)
     if has_console:
         print(f"\nNode console, new log format: {sum(results)}/{len(results)} tests passed")
     return all(results)
