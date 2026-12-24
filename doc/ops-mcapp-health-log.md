@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §85, 2026-12-24 11:18 CET, post-release sweep of production v2.2.4 (1 min after the deploy), green, zero findings; W35 open until the next real outage.
+**Newest run:** §86, 2026-12-24 18:19 CET, pre-release sweep before production v2.2.5 (v2.2.5-dev.3, 5 min up), green, zero findings; W35 open until the next real outage.
 
 ## Verifiziert 2026-11-10
 
@@ -4164,5 +4164,22 @@ Measured values: last 5 min 3 `msg` and 11 `pos`; 25 838 messages, 177 stations,
 - **Settings survived the update:** station data from the node and the stored node password are still set.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no restarts, no failed units.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured.
+
+## 86. 2026-12-24 18:19 CET — pre-release sweep before production v2.2.5 (v2.2.5-dev.3, 5 min up)
+
+**Verdict: green, zero findings.** Short soak: the operator asked for the production release directly. The MECP part (v2.2.5-dev.1) ran from 14:41 to 17:55. Since then only two webapp colour changes were added (dev.2 at 17:55, dev.3 at 18:13); the backend code is the same.
+
+| Anchor   | Value                                                                                   |
+| -------- | --------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.5-dev.3, slot-0 (= `current`), `mcapp` up since 18:13:56 CET |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active       |
+| Versions | schema 50 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                |
+| Features | `node_admin`, `internet_feed`, `station`                                                |
+
+Measured values: last hour 5 `msg`, 104 `pos`, 305 signal rows; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 584 s ago, heartbeat 26 s, uptime 24 h 100 %, coverage 100 %. `udp_target_kind` `identified`, no untrusted sources. 26 038 messages, 177 stations, DB 103 MB + 4 MB WAL. Disk 12 %, MemAvailable 184 MB, swap 27 MB used, load 0.19, 42.9 °C. Unit memory (cgroup, not RSS, so not comparable with §84): `mcapp` 141 MB, `mcapp-ble` 42 MB, `caddy` 32 MB.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the v2.2.4 deploy at 11:18. The kernel log was not read in this sweep.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured.
