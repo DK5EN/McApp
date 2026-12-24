@@ -1,50 +1,55 @@
 # Release History
 
-## v2.2.4 (2026-12-24)
+## v2.2.5 (2026-12-24)
 
-**The RF Monitor now understands the new log format of the node firmware as well as the old one.** Nobody needs to act; if your node has a password, McApp can now use it for the debug console too.
+**McApp shows emergency messages with MECP codes as a readable card in your language and has a form to write them.** Nobody needs to act.
 
-> Update from the Update page as usual. The database schema goes from 49 to 50 by itself, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
+> Update from the Update page as usual. The database schema stays at 50, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
 
 ### Highlights
 
-- **Old and new firmware side by side.** The DBG view in Settings > Monitor reads both log formats, line by line. You do not have to set anything.
-- **New lines are explained.** Each one shows its event, for example `rx.pkt`, with a hover text for the event and its values. Received and sent packets are split into their parts, and raw frames can be decoded.
-- **The monitor says when something is missing.** It reports lost log lines, a restarted node and lines that arrived damaged.
-- **Mute single events.** The console filter mutes one kind of line at a time. Your existing mutes stay.
-- **The password for the debug console is set in the browser.** It is in Node Admin > Network > Network Services, row "Console password in McApp". The Monitor links there when the node rejects the login.
-- **Easier to read on a phone.** The text of a console line has its own row.
+- **MECP codes become readable.** MECP is a set of short codes for emergency messages. A text such as `MECP/1/M01 2pax` appears as a card with severity, meaning, number of people and position. The original text stays one tap away.
+- **21 languages.** The card follows the language of your browser. You can choose another one in Settings > General > Emergency codes (MECP). It also works without internet.
+- **A form writes the message for you.** The "MECP" button is next to the message field. Choose a severity and at least one code, then check the preview.
+- **MAYDAY and URGENT ask before they go out.** The question names the destination.
+- **Exercises are marked.** With "This is an exercise" switched on, the card says EXERCISE at every severity.
+- **Message text is pure white in dark mode** and easier to read.
 
 ### Backend (MCProxy)
 
-- **A crafted radio message can no longer end a debug session.**
-  - Cause: hiding passwords in a log line could fail on unusual characters.
-  - Now: such a line is withheld and the session goes on.
-- **Passwords that contain `--` are hidden completely** in log lines and confirmation dialogs. Before, the part after `--` stayed visible.
-- **One password for App Link and the debug console.** The node has only one, so McApp uses the stored one for both. `NODE_CONSOLE_PASSWORD` in the config file counts only while none is stored.
-- **MeshCom 5 is included but switched off.** The functions for the coming firmware are not visible in this release.
-- Dependencies: regex 2026.12.23, pygments 2.21.1.
+- **MECP messages are never hidden** by the spam filter or by blocked texts. A blocked station stays blocked.
+- **MAYDAY and URGENT always send a push notification**, whatever groups you chose. Exercises follow your choice, and direct messages between two other stations do not notify.
 
 ### Frontend (webapp)
 
-- The monitor help has a new section on the log format.
-- Dependency updates, among them maplibre-gl 6.23.1, dompurify 3.5.2 and marked 18.4.4.
+- **Notifications show the meaning of the codes.** Severity and sender are in the title.
+- **On the air MECP is plain text.** A station without MECP support sees the codes as they were sent.
+- The help has a new section on MECP.
+- Dependency updates: chart.js 4.6.4, vue-router 5.7.7.
+- The MECP language files are from the MECP project (CC BY 4.0).
 
 ### Known gaps
 
-- **Short time on the box.** The dev version with the new log format ran on one Raspberry Pi Zero 2 W for about one and a half hours, the version with the password field for about 20 minutes, both without warnings (2026-12-24, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
-- **The new log format was checked with 423 lines from three nodes** (T-Deck Plus, T-Beam, RAK4631; 2026-12-24). The clock line, which a node writes once an hour, was checked with simulated lines only.
-- **The console login with a password was checked against a simulated node only.**
+- **MECP was not tested on the air.** Reading and writing were checked with automated tests only, among them the 120 official MECP test cases.
+- **Notifications were tested in a desktop browser with a simulated push**, not on an iPhone or Android phone.
+- **Nothing proves who sent an emergency message.** The card shows what the sender wrote.
+- **Short time on the box.** The MECP version ran on one Raspberry Pi Zero 2 W for about three hours, the white message text for minutes, both without warnings (2026-12-24). The dependency updates came after that and were covered by the automated tests only.
 
 ### Upgrade notes
 
 - Nothing to do after the update.
-- If DBG reports "authentication rejected", enter the node's password in Node Admin as described above.
+- If the page still looks the same, reload it or accept the update banner.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.4 (2026-12-24)
+
+- The RF Monitor reads the new log format of the node firmware as well as the old one.
+- The password for the debug console is set in Node Admin > Network > Network Services; App Link and the console share it.
+- Schema 50, `SYSTEM_EPOCH` 10, push contract v13.
 
 ### v2.2.3 (2026-12-19)
 
