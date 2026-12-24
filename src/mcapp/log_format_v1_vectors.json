@@ -1,0 +1,835 @@
+{
+ "source": "MeshCom-Firmware docs/examples/log-format (old.log, new.log, expected.jsonl)",
+ "old": [
+  {
+   "line": "12:00:00 MH-LoRa 064 ! xE9F11102 H02 S0 T1 M00 DK5EN-91,DK5EN-92>*!4800.00N/01100.00E-Test HW:43 MOD:8/8 FCS:101D FW:40:a LH:AB",
+   "old_parsed": {
+    "family": "packet",
+    "kind": "MH-LoRa",
+    "node_time": "12:00:00",
+    "noise": false,
+    "severity": "info",
+    "fields": {},
+    "packet": {
+     "tag": "MH-LoRa",
+     "len": 64,
+     "type": "!",
+     "msg_id": "E9F11102",
+     "hops": 2,
+     "server": false,
+     "track": true,
+     "mesh": false,
+     "path": [
+      "DK5EN-91",
+      "DK5EN-92"
+     ],
+     "dest": "*",
+     "payload": "4800.00N/01100.00E-Test",
+     "hw": 43,
+     "mod_country": 8,
+     "mod": 8,
+     "fcs": "101D",
+     "fw": 40,
+     "fw_sub": "a",
+     "lh_hw": 43,
+     "acked_id": null,
+     "rssi": null,
+     "snr": null,
+     "dup": null,
+     "own_echo": null,
+     "t_ms": null
+    }
+   }
+  },
+  {
+   "line": "12:00:00 [LOG] 064 ! xE9F11102 H02 S0 T1 M00 DK5EN-91,DK5EN-92>*!4800.00N/01100.00E-Test HW:43 MOD:8/8 FCS:101D FW:40:a LH:AB RSSI:-112 SNR:-7 DUP:n OWN:- t=86395120",
+   "old_parsed": {
+    "family": "log",
+    "kind": "RX",
+    "node_time": "12:00:00",
+    "noise": false,
+    "severity": "info",
+    "fields": {},
+    "packet": {
+     "tag": "[LOG]",
+     "len": 64,
+     "type": "!",
+     "msg_id": "E9F11102",
+     "hops": 2,
+     "server": false,
+     "track": true,
+     "mesh": false,
+     "path": [
+      "DK5EN-91",
+      "DK5EN-92"
+     ],
+     "dest": "*",
+     "payload": "4800.00N/01100.00E-Test",
+     "hw": 43,
+     "mod_country": 8,
+     "mod": 8,
+     "fcs": "101D",
+     "fw": 40,
+     "fw_sub": "a",
+     "lh_hw": 43,
+     "acked_id": null,
+     "rssi": -112,
+     "snr": -7,
+     "dup": false,
+     "own_echo": false,
+     "t_ms": 86395120
+    }
+   }
+  },
+  {
+   "line": "12:00:00 [LOG] RLY xE9F11102 ! H02 q=tx prio=3 slot=4",
+   "old_parsed": {
+    "family": "log",
+    "kind": "RLY",
+    "node_time": "12:00:00",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "msg_id": "E9F11102",
+     "type": "!",
+     "h": 2,
+     "q": "tx",
+     "prio": 3,
+     "slot": 4
+    }
+   }
+  },
+  {
+   "line": "12:00:03 [LOG] TX xE9F11102 ! H02 prio=3 src=r wait=3770 q=1 cad=0 len=64 t=86398890",
+   "old_parsed": {
+    "family": "log",
+    "kind": "TX",
+    "node_time": "12:00:03",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "msg_id": "E9F11102",
+     "type": "!",
+     "h": 2,
+     "prio": 3,
+     "src": "r",
+     "wait": 3770,
+     "q": 1,
+     "cad": 0,
+     "len": 64,
+     "t": 86398890
+    }
+   }
+  },
+  {
+   "line": "12:00:04 TX-LoRa  064 ! xE9F11102 H01 S0 T1 M01 DK5EN-91,DK5EN-92,DK5EN-90>*!4800.00N/01100.00E-Test HW:43 MOD:8/8 FCS:101D FW:40:a LH:AB",
+   "old_parsed": {
+    "family": "packet",
+    "kind": "TX-LoRa",
+    "node_time": "12:00:04",
+    "noise": false,
+    "severity": "info",
+    "fields": {},
+    "packet": {
+     "tag": "TX-LoRa",
+     "len": 64,
+     "type": "!",
+     "msg_id": "E9F11102",
+     "hops": 1,
+     "server": false,
+     "track": true,
+     "mesh": true,
+     "path": [
+      "DK5EN-91",
+      "DK5EN-92",
+      "DK5EN-90"
+     ],
+     "dest": "*",
+     "payload": "4800.00N/01100.00E-Test",
+     "hw": 43,
+     "mod_country": 8,
+     "mod": 8,
+     "fcs": "101D",
+     "fw": 40,
+     "fw_sub": "a",
+     "lh_hw": 43,
+     "acked_id": null,
+     "rssi": null,
+     "snr": null,
+     "dup": null,
+     "own_echo": null,
+     "t_ms": null
+    }
+   }
+  },
+  {
+   "line": "12:00:05 [LOG] GWU xE9F11102 ! H02 t=86400100",
+   "old_parsed": {
+    "family": "log",
+    "kind": "GWU",
+    "node_time": "12:00:05",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "msg_id": "E9F11102",
+     "type": "!",
+     "h": 2,
+     "t": 86400100
+    }
+   }
+  },
+  {
+   "line": "12:00:08 [LOG] GWI xE9F11105 : H02 from=DK5EN-93 t=86408100",
+   "old_parsed": {
+    "family": "log",
+    "kind": "GWI",
+    "node_time": "12:00:08",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "msg_id": "E9F11105",
+     "type": ":",
+     "h": 2,
+     "from": "DK5EN-93",
+     "t": 86408100
+    }
+   }
+  },
+  {
+   "line": "12:00:08 RX-UDP  051 : xE9F11105 H02 S1 T0 M00 DK5EN-93>9999:Hello group 9999 HW:00 MOD:0/3 FCS:0BF9 FW:00:# LH:00",
+   "old_parsed": {
+    "family": "packet",
+    "kind": "RX-UDP",
+    "node_time": "12:00:08",
+    "noise": false,
+    "severity": "info",
+    "fields": {},
+    "packet": {
+     "tag": "RX-UDP",
+     "len": 51,
+     "type": ":",
+     "msg_id": "E9F11105",
+     "hops": 2,
+     "server": true,
+     "track": false,
+     "mesh": false,
+     "path": [
+      "DK5EN-93"
+     ],
+     "dest": "9999",
+     "payload": "Hello group 9999",
+     "hw": 0,
+     "mod_country": 0,
+     "mod": 3,
+     "fcs": "0BF9",
+     "fw": 0,
+     "fw_sub": "#",
+     "lh_hw": 0,
+     "acked_id": null,
+     "rssi": null,
+     "snr": null,
+     "dup": null,
+     "own_echo": null,
+     "t_ms": null
+    }
+   }
+  },
+  {
+   "line": "12:00:09 [LOG] ERR rssi=-118 snr=-9 len=61 ferr=-24 t=86409000",
+   "old_parsed": {
+    "family": "log",
+    "kind": "ERR",
+    "node_time": "12:00:09",
+    "noise": false,
+    "severity": "warn",
+    "fields": {
+     "rssi": -118,
+     "snr": -9,
+     "len": 61,
+     "ferr": -24,
+     "t": 86409000
+    }
+   }
+  },
+  {
+   "line": "[MC-DBG] RX_DEDUP_DUP msg_id=E9F11102 slot=12",
+   "old_parsed": {
+    "family": "mc-dbg",
+    "kind": "RX_DEDUP_DUP",
+    "node_time": null,
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "msg_id": "E9F11102",
+     "slot": 12
+    }
+   }
+  },
+  {
+   "line": "[MC-DBG] CAD_FREE attempt=1",
+   "old_parsed": {
+    "family": "mc-dbg",
+    "kind": "CAD_FREE",
+    "node_time": null,
+    "noise": true,
+    "severity": "info",
+    "fields": {
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "line": "[MC-SM] TX_PREPARE -> TX_ACTIVE rc=0",
+   "old_parsed": {
+    "family": "mc-sm",
+    "kind": "transition",
+    "node_time": null,
+    "noise": true,
+    "severity": "info",
+    "fields": {
+     "from": "TX_PREPARE",
+     "to": "TX_ACTIVE",
+     "rc": 0
+    }
+   }
+  },
+  {
+   "line": "[MC-DBG] TX_DONE state=0 ts=86422000",
+   "old_parsed": {
+    "family": "mc-dbg",
+    "kind": "TX_DONE",
+    "node_time": null,
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "state": 0,
+     "ts": 86422000
+    }
+   }
+  },
+  {
+   "line": "[HEAP] 12:00:10 101234 88100 65524 (mon)",
+   "old_parsed": {
+    "family": "heap",
+    "kind": "mon",
+    "node_time": "12:00:10",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "free": 101234,
+     "minfree": 88100,
+     "maxblock": 65524
+    }
+   }
+  },
+  {
+   "line": "[HEAP];12:00:40;101234;88100;65524;(mon)",
+   "old_parsed": {
+    "family": "heap",
+    "kind": "mon",
+    "node_time": "12:00:40",
+    "noise": false,
+    "severity": "info",
+    "fields": {
+     "free": 101234,
+     "minfree": 88100,
+     "maxblock": 65524
+    }
+   }
+  },
+  {
+   "line": "[NBR]|EDGE|15|DK5EN-91|DK5EN-92|!|-101|3|5",
+   "old_parsed": {
+    "family": "nbr",
+    "kind": null,
+    "node_time": null,
+    "noise": false,
+    "severity": "info",
+    "fields": {}
+   }
+  },
+  {
+   "line": "2026-12-23 12:00:11.020  12:00:11 MH-LoRa 058 : xE9F11106 H03 S0 T0 M01 DK5EN-91>DK5EN-90:Test{123 HW:43 MOD:8/8 FCS:1A2B FW:40:a LH:AB",
+   "old_parsed": {
+    "family": "other",
+    "kind": null,
+    "node_time": null,
+    "noise": false,
+    "severity": "info",
+    "fields": {}
+   }
+  },
+  {
+   "line": "--setlog on",
+   "old_parsed": {
+    "family": "other",
+    "kind": null,
+    "node_time": null,
+    "noise": false,
+    "severity": "info",
+    "fields": {}
+   }
+  }
+ ],
+ "new": [
+  {
+   "line": "~1 86395.120 65533 I rx.pkt via=rf len=64 type=! msg=E9F11102 hop=02 srv=0 track=1 mesh=00 src=DK5EN-91 path=DK5EN-92 dst=* hw=43 rssi=-112 snr=-7 text=\"4800.00N/01100.00E-Test\"",
+   "expected": {
+    "file": "new.log",
+    "line": 1,
+    "format": "new",
+    "event": "rx.pkt",
+    "values": {
+     "via": "rf",
+     "len": 64,
+     "type": "!",
+     "msg": "E9F11102",
+     "hop": "02",
+     "srv": 0,
+     "track": 1,
+     "mesh": "00",
+     "src": "DK5EN-91",
+     "path": [
+      "DK5EN-92"
+     ],
+     "dst": "*",
+     "hw": 43,
+     "rssi": -112,
+     "snr": -7,
+     "text": "4800.00N/01100.00E-Test"
+    }
+   }
+  },
+  {
+   "line": "~1 86395.121 65534 D relay.queue msg=E9F11102 type=! hop=02 res=tx prio=3 slot=4",
+   "expected": {
+    "file": "new.log",
+    "line": 2,
+    "format": "new",
+    "event": "relay.queue",
+    "values": {
+     "msg": "E9F11102",
+     "type": "!",
+     "hop": "02",
+     "res": "tx",
+     "prio": 3,
+     "slot": 4
+    }
+   }
+  },
+  {
+   "line": "~1 86398.890 65535 D tx.start msg=E9F11102 type=! hop=02 prio=3 src=r wait=3770 q=1 cad=0 len=64",
+   "expected": {
+    "file": "new.log",
+    "line": 3,
+    "format": "new",
+    "event": "tx.start",
+    "values": {
+     "msg": "E9F11102",
+     "type": "!",
+     "hop": "02",
+     "prio": 3,
+     "src": "r",
+     "wait": 3770,
+     "q": 1,
+     "cad": 0,
+     "len": 64
+    }
+   }
+  },
+  {
+   "line": "~1 86399.402 0 D tx.done rc=0",
+   "expected": {
+    "file": "new.log",
+    "line": 4,
+    "format": "new",
+    "event": "tx.done",
+    "values": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "line": "~1 86400.000 1 I sys.clock time=2026-12-23T12:00:00 src=ntp",
+   "expected": {
+    "file": "new.log",
+    "line": 5,
+    "format": "new",
+    "event": "sys.clock",
+    "values": {
+     "time": "2026-12-23T12:00:00",
+     "src": "ntp"
+    }
+   }
+  },
+  {
+   "line": "~1 86401.250 2 I rx.pkt via=rf len=30 type=@ msg=E9F11103 hop=04 src=DK5EN-92 dst=HG rssi=-101 snr=5 text=\"R6;\"",
+   "expected": {
+    "file": "new.log",
+    "line": 6,
+    "format": "new",
+    "event": "rx.pkt",
+    "values": {
+     "via": "rf",
+     "len": 30,
+     "type": "@",
+     "msg": "E9F11103",
+     "hop": "04",
+     "src": "DK5EN-92",
+     "dst": "HG",
+     "rssi": -101,
+     "snr": 5,
+     "text": "R6;"
+    }
+   }
+  },
+  {
+   "line": "~1 86402.007 3 D rx.drop why=crc rssi=-118 snr=-9 len=61",
+   "expected": {
+    "file": "new.log",
+    "line": 7,
+    "format": "new",
+    "event": "rx.drop",
+    "values": {
+     "why": "crc",
+     "rssi": -118,
+     "snr": -9,
+     "len": 61
+    }
+   }
+  },
+  {
+   "line": "~1 86405.400 4 I msg.ack msg=E9F11104 by=phone status=01",
+   "expected": {
+    "file": "new.log",
+    "line": 8,
+    "format": "new",
+    "event": "msg.ack",
+    "values": {
+     "msg": "E9F11104",
+     "by": "phone",
+     "status": "01"
+    }
+   }
+  },
+  {
+   "line": "2026-12-23 12:00:08.114  ~1 86408.100 5 I gw.pkt dir=down msg=E9F11105 type=: hop=02 src=DK5EN-93",
+   "expected": {
+    "file": "new.log",
+    "line": 9,
+    "format": "new",
+    "event": "gw.pkt",
+    "values": {
+     "dir": "down",
+     "msg": "E9F11105",
+     "type": ":",
+     "hop": "02",
+     "src": "DK5EN-93"
+    }
+   }
+  },
+  {
+   "line": "2026-12-23 12:00:08.114  ~1 86408.101 6 I rx.pkt via=udp len=51 type=: msg=E9F11105 hop=02 src=DK5EN-93 dst=9999 text=\"Hello group 9999\"",
+   "expected": {
+    "file": "new.log",
+    "line": 10,
+    "format": "new",
+    "event": "rx.pkt",
+    "values": {
+     "via": "udp",
+     "len": 51,
+     "type": ":",
+     "msg": "E9F11105",
+     "hop": "02",
+     "src": "DK5EN-93",
+     "dst": "9999",
+     "text": "Hello group 9999"
+    }
+   }
+  },
+  {
+   "line": "2026-12-23 12:00:11.020  ~1 86411.000 9 I rx.pkt via=rf len=58 type=: msg=E9F11106 hop=03 src=DK5EN-91 dst=DK5EN-90 rssi=-97 snr=6 text=\"say \\\"hi\\\" \\\\ tab\\x09done\"",
+   "expected": {
+    "file": "new.log",
+    "line": 11,
+    "format": "new",
+    "event": "rx.pkt",
+    "values": {
+     "via": "rf",
+     "len": 58,
+     "type": ":",
+     "msg": "E9F11106",
+     "hop": "03",
+     "src": "DK5EN-91",
+     "dst": "DK5EN-90",
+     "rssi": -97,
+     "snr": 6,
+     "text": "say \"hi\" \\ tab\tdone"
+    }
+   }
+  },
+  {
+   "line": "--setlog on",
+   "expected": {
+    "file": "new.log",
+    "line": 12,
+    "format": "none",
+    "event": "",
+    "values": {}
+   }
+  },
+  {
+   "line": "[LOGGER] connected again",
+   "expected": {
+    "file": "new.log",
+    "line": 13,
+    "format": "none",
+    "event": "",
+    "values": {}
+   }
+  },
+  {
+   "line": "~1 86420.000 10 W ring.drop why=prio slot=3 prio=5 msg=E9F11107",
+   "expected": {
+    "file": "new.log",
+    "line": 14,
+    "format": "new",
+    "event": "ring.drop",
+    "values": {
+     "why": "prio",
+     "slot": 3,
+     "prio": 5,
+     "msg": "E9F11107"
+    }
+   }
+  },
+  {
+   "line": "~1 86421.000 11 I sys.newthing answer=42 note=\"an event this reader does not know\"",
+   "expected": {
+    "file": "new.log",
+    "line": 15,
+    "format": "new",
+    "event": "sys.newthing",
+    "values": {
+     "answer": "42",
+     "note": "an event this reader does not know"
+    }
+   }
+  },
+  {
+   "line": "~1 86422.000 12 D tx.done rc=0 extra_name=7",
+   "expected": {
+    "file": "new.log",
+    "line": 16,
+    "format": "new",
+    "event": "tx.done",
+    "values": {
+     "rc": 0,
+     "extra_name": "7"
+    }
+   }
+  },
+  {
+   "line": "~1 86423.500 13 I ext.tx kind=ack len=30 text=\"cut off in the mid",
+   "expected": {
+    "file": "new.log",
+    "line": 17,
+    "format": "new",
+    "event": "ext.tx",
+    "values": {
+     "kind": "ack",
+     "len": 30
+    },
+    "broken": true
+   }
+  },
+  {
+   "line": "~1 86424.0",
+   "expected": {
+    "file": "new.log",
+    "line": 18,
+    "format": "new",
+    "event": "",
+    "values": {},
+    "broken": true
+   }
+  },
+  {
+   "line": "~1 86426.000 15 D rx.done rssi=-99 snr=4 ferr=-24",
+   "expected": {
+    "file": "new.log",
+    "line": 19,
+    "format": "new",
+    "event": "rx.done",
+    "values": {
+     "rssi": -99,
+     "snr": 4,
+     "ferr": -24
+    }
+   }
+  },
+  {
+   "line": "~2 86427.000 16 I something this reader must not guess",
+   "expected": {
+    "file": "new.log",
+    "line": 20,
+    "format": "new",
+    "event": "",
+    "values": {},
+    "version": 2
+   }
+  },
+  {
+   "line": "~1 2.150 0 I sys.boot reset=1 cause=POWERON",
+   "expected": {
+    "file": "new.log",
+    "line": 21,
+    "format": "new",
+    "event": "sys.boot",
+    "values": {
+     "reset": 1,
+     "cause": "POWERON"
+    }
+   }
+  },
+  {
+   "line": "~1 2.151 1 I sys.boot call=DK5EN-90 ver=4.40a",
+   "expected": {
+    "file": "new.log",
+    "line": 22,
+    "format": "new",
+    "event": "sys.boot",
+    "values": {
+     "call": "DK5EN-90",
+     "ver": "4.40a"
+    }
+   }
+  },
+  {
+   "line": "~1 3.004 2 I sys.heap free=101234 min=88100 max_alloc=65524 tag=init",
+   "expected": {
+    "file": "new.log",
+    "line": 23,
+    "format": "new",
+    "event": "sys.heap",
+    "values": {
+     "free": 101234,
+     "min": 88100,
+     "max_alloc": 65524,
+     "tag": "init"
+    }
+   }
+  },
+  {
+   "line": "~1 9.500 3 I sys.clock time=2026-12-23T12:05:00 src=ntp",
+   "expected": {
+    "file": "new.log",
+    "line": 24,
+    "format": "new",
+    "event": "sys.clock",
+    "values": {
+     "time": "2026-12-23T12:05:00",
+     "src": "ntp"
+    }
+   }
+  },
+  {
+   "line": "~1 12.250 4 D radio.cad res=free attempt=1",
+   "expected": {
+    "file": "new.log",
+    "line": 25,
+    "format": "new",
+    "event": "radio.cad",
+    "values": {
+     "res": "free",
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "line": "~1 12.300 5 D tx.debug what=aprs_text text=\"4800.00N/01100.00E-Test\"",
+   "expected": {
+    "file": "new.log",
+    "line": 26,
+    "format": "new",
+    "event": "tx.debug",
+    "values": {
+     "what": "aprs_text",
+     "text": "4800.00N/01100.00E-Test"
+    }
+   }
+  },
+  {
+   "line": "~1 13.020 6 D tx.done rc=0",
+   "expected": {
+    "file": "new.log",
+    "line": 27,
+    "format": "new",
+    "event": "tx.done",
+    "values": {
+     "rc": 0
+    }
+   }
+  },
+  {
+   "line": "~1 15.400 7 D nbr.rec kind=EDGE up=15 src=DK5EN-91 dst=DK5EN-92 type=! rssi=-101 cnt=3 snr=5",
+   "expected": {
+    "file": "new.log",
+    "line": 28,
+    "format": "new",
+    "event": "nbr.rec",
+    "values": {
+     "kind": "EDGE",
+     "up": 15,
+     "src": "DK5EN-91",
+     "dst": "DK5EN-92",
+     "type": "!",
+     "rssi": -101,
+     "cnt": 3,
+     "snr": 5
+    }
+   }
+  },
+  {
+   "line": "~1 18.000 8 I ring.retx state=wait slot=3 msg=E9F11108",
+   "expected": {
+    "file": "new.log",
+    "line": 29,
+    "format": "new",
+    "event": "ring.retx",
+    "values": {
+     "state": "wait",
+     "slot": 3,
+     "msg": "E9F11108"
+    }
+   }
+  },
+  {
+   "line": "~1 19.000 9 I ring.stop why=heard slot=3 msg=E9F11108",
+   "expected": {
+    "file": "new.log",
+    "line": 30,
+    "format": "new",
+    "event": "ring.stop",
+    "values": {
+     "why": "heard",
+     "slot": 3,
+     "msg": "E9F11108"
+    }
+   }
+  },
+  {
+   "line": "~1 20.000 10 I wifi.state to=assoc ssid=\"Example Net\"",
+   "expected": {
+    "file": "new.log",
+    "line": 31,
+    "format": "new",
+    "event": "wifi.state",
+    "values": {
+     "to": "assoc",
+     "ssid": "Example Net"
+    }
+   }
+  }
+ ]
+}

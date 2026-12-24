@@ -23,7 +23,7 @@
   "src/mcapp/commands/linkcheck.py": 670,
   "src/mcapp/commands/linkcheck_session_tests.py": 1036,
   "src/mcapp/commands/tests.py": 3240,
-  "src/mcapp/console_parse.py": 720,
+  "src/mcapp/console_parse.py": 681,
   "src/mcapp/console_parse_tests.py": 1188,
   "src/mcapp/identity_tests.py": 1782,
   "src/mcapp/internet_feed.py": 941,
