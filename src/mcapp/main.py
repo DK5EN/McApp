@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import reconcile_despam
 from .applink_service import ApplinkService
 
 # New modular imports
@@ -46,9 +47,18 @@ from .inbound_clamp import clamp_page_bounds
 from .inbound_gate import gate_inbound, send_failed_event
 from .logging_setup import get_logger, setup_logging
 from .logging_setup import has_console as check_console
+from .mc5.service import Mc5Service
+from .mc5.service_keys import prune_proof_states
+from .mc5.service_proofs import KEEP_S as MC5_PROOF_KEEP_S
+from .mc5.wiring import wire_mc5
 from .meteo import is_valid_position
 from .node_console import NodeConsoleSession
 from .node_identity import wire_node_identity_detection
+from .reconcile_despam import (  # re-exported: tests read main.<name>
+    _log_missing_registers_despammed,
+    _ReconcileCheckResult,
+    _ReconcileMissingRegistersDespam,
+)
 
 # Re-exported (import-as-itself) so identity_tests.py can monkeypatch
 # main.save_runtime_state as a module attribute under mypy --strict's
@@ -224,24 +234,6 @@ BLE_REQUERY_TIMEOUT_S = 25.0
 # 600s interval does incompleteness become worth a WARNING.
 BLE_RECONCILE_FIRST_CHECK_DELAY_S = 15.0
 BLE_RECONCILE_BACKOFF_DELAY_S = 60.0
-BLE_RECONCILE_STEADY_INTERVAL_S = 600.0
-
-# Consecutive identical steady-cadence "missing TYPs" observations before the
-# reconciler's de-spam state machine (see _log_missing_registers_despammed)
-# escalates from a repeating WARNING to exactly ONE escalation WARNING and
-# then goes quiet (DEBUG only) for as long as the set stays unchanged. In
-# wall-clock terms that is BLE_RECONCILE_ESCALATION_THRESHOLD *
-# BLE_RECONCILE_STEADY_INTERVAL_S = 6 * 600s = 1 hour: long enough that this
-# is clearly not a hydration sweep still catching up or a replay still
-# landing, short enough that whoever is on shift when it starts still sees
-# it. THE MOTIVATING CASE: a firmware bug made one register permanently
-# unparseable and the un-de-spammed reconciler logged the identical
-# unactionable "missing TYPs ['I']" WARNING every 10 minutes for over 9 hours
-# (55 times) with nothing pointing at the real cause, which was visible only
-# in a different systemd unit's journal (ble_service dropping the frame as
-# truncated) -- see _log_missing_registers_despammed for where that pointer
-# now lives.
-BLE_RECONCILE_ESCALATION_THRESHOLD = 6
 
 # Minimum movement, in degrees, before the node's live GPS position is written
 # back to the runtime overlay. NOT a debounce against jitter alone: MeshCom
@@ -263,120 +255,11 @@ GPS_PERSIST_MIN_DELTA_DEG = 0.01
 _LAT_LIMIT_DEG = 90.0
 _LON_LIMIT_DEG = 180.0
 
+BLE_RECONCILE_STEADY_INTERVAL_S = reconcile_despam.BLE_RECONCILE_STEADY_INTERVAL_S
+BLE_RECONCILE_ESCALATION_THRESHOLD = reconcile_despam.BLE_RECONCILE_ESCALATION_THRESHOLD
+
 # Module logger
 logger = get_logger(__name__)
-
-
-@dataclass
-class _ReconcileCheckResult:
-    """Outcome of one `MessageRouter._reconcile_check_once` call.
-
-    `missing` carries the still-incomplete register set back to
-    `_run_ble_register_reconciler`'s de-spam state machine ONLY when this
-    check landed at steady cadence with the link CONNECTED and registers
-    still missing -- the one case that state machine needs to see. Every
-    other outcome (no client, link not CONNECTED/CONNECTING, cache complete,
-    link stuck CONNECTING, or a check that has not yet reached steady
-    cadence) carries None: there is nothing to de-spam, either because the
-    condition already resolved a different way or because silence at this
-    cadence step was always the correct behaviour, unchanged from before this
-    de-spam mechanism existed.
-    """
-
-    keep_looping: bool
-    missing: frozenset[str] | None = None
-
-
-@dataclass
-class _ReconcileMissingRegistersDespam:
-    """De-spam state for the "missing TYPs" steady-cadence WARNING, scoped to
-    ONE `_run_ble_register_reconciler` run -- a fresh call always constructs
-    a fresh instance, so re-arming the reconciler (`arm_ble_register_reconciler`)
-    always re-arms the WARNING too, exactly as if the condition were new.
-
-    `last_missing` is the most recently observed missing set at steady
-    cadence. `repeat_count` counts consecutive steady-cadence observations of
-    THAT set, starting at 1 on the observation that logged the initial
-    WARNING. `escalated` latches once the single escalation WARNING has fired
-    for the current set, so nothing above DEBUG logs again until the set
-    changes (which resets all three fields, see
-    `_log_missing_registers_despammed`).
-    """
-
-    last_missing: frozenset[str] | None = None
-    repeat_count: int = 0
-    escalated: bool = False
-
-
-def _log_missing_registers_despammed(
-    reason: str, missing: frozenset[str], state: _ReconcileMissingRegistersDespam
-) -> None:
-    """Log one steady-cadence "missing TYPs" observation at the right level,
-    mutating `state` in place. Free function (not a MessageRouter method)
-    because it needs no instance state beyond what `_run_ble_register_reconciler`
-    already tracks locally and passes in -- see that method's docstring for
-    why the state itself lives there and not on the router.
-
-    A NEW or CHANGED missing set always logs WARNING immediately (an operator
-    must still see the first occurrence of any given failure mode promptly,
-    same as before this de-spam mechanism existed) and resets the run to
-    repeat_count=1, escalated=False. An UNCHANGED set logs DEBUG on every
-    repeat until repeat_count reaches BLE_RECONCILE_ESCALATION_THRESHOLD, at
-    which point it logs exactly ONE escalation WARNING naming the likely
-    cause -- the register is most likely being received by ble_service and
-    then discarded as unparseable, not lost on the wire, per the incident
-    BLE_RECONCILE_ESCALATION_THRESHOLD's docstring records -- and points at
-    `journalctl -u mcapp-ble.service` for the "Dropped BLE register update"
-    line that names it. After that it latches to DEBUG for as long as the set
-    stays unchanged, so the operator who already saw the escalation is never
-    shown it again for a condition that has not changed.
-    """
-    if missing != state.last_missing:
-        state.last_missing = missing
-        state.repeat_count = 1
-        state.escalated = False
-        logger.warning(
-            "BLE register cache incomplete, missing TYPs %s (%s)", sorted(missing), reason
-        )
-        return
-
-    state.repeat_count += 1
-
-    if state.escalated:
-        logger.debug(
-            "BLE register reconciler (%s): missing TYPs %s still unchanged since "
-            "escalation (observation %d)",
-            reason,
-            sorted(missing),
-            state.repeat_count,
-        )
-        return
-
-    if state.repeat_count < BLE_RECONCILE_ESCALATION_THRESHOLD:
-        logger.debug(
-            "BLE register reconciler (%s): missing TYPs %s unchanged "
-            "(%d/%d steady-cadence observations before escalation)",
-            reason,
-            sorted(missing),
-            state.repeat_count,
-            BLE_RECONCILE_ESCALATION_THRESHOLD,
-        )
-        return
-
-    state.escalated = True
-    persisted_minutes = state.repeat_count * BLE_RECONCILE_STEADY_INTERVAL_S / 60.0
-    logger.warning(
-        "BLE register cache still missing TYPs %s after %d consecutive steady-cadence "
-        "checks (~%.0f min, %s) -- this register is most likely being RECEIVED by "
-        "ble_service and then discarded as unparseable, not lost on the wire; check "
-        "`journalctl -u mcapp-ble.service` for a 'Dropped BLE register update' entry. "
-        "This will keep being retried but will not warn again unless the missing set "
-        "changes.",
-        sorted(missing),
-        state.repeat_count,
-        persisted_minutes,
-        reason,
-    )
 
 
 _redact_rm1 = redact_outbound_text  # log lines + send_failed: RM1 tag and secret commands
@@ -2423,6 +2306,7 @@ class AppContext:
     node_admin_service: NodeAdminService | None = None
     internet_feed_service: InternetFeedService | None = None
     telemetry_fill_service: TelemetryFillService | None = None
+    mc5_service: Mc5Service | None = None
 
 
 class _ClassifierBus:
@@ -2725,9 +2609,8 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
     message_router.subscribe("ble_status", wire_monitor.on_ble_status)
     # Node debug console bridge (node_console.py): one session per process,
     # reachable from the REST layer via `sse_manager.node_console` (wired
-    # below once sse_manager exists). Host is the node's UDP target — the
-    # same node this proxy already talks to — never a separately-configured
-    # address.
+    # below once sse_manager exists). Host is the node's UDP target, never a
+    # separately-configured address.
     node_console = NodeConsoleSession(
         wire_monitor,
         host=cfg.udp.target,
@@ -2767,6 +2650,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         secret_box=secret_box,
         ble_client_getter=lambda: message_router.get_protocol("ble_client"),
     )
+    node_console.stored_password = applink_service.stored_password
 
     # Internet feed (meshmap box feed, doc/plans/2026-10-11_1005-internet-feed-concept.md):
     # always constructed, inert until enabled in Settings > Internet. Same lazy SSE
@@ -2962,6 +2846,15 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         cfg, message_router, on_awaiting_credentials=applink_service.push_to_ble_service
     )
 
+    mc5_service = await wire_mc5(
+        cfg=cfg,
+        storage_handler=storage_handler,
+        secret_box=secret_box,
+        message_router=message_router,
+        sse_manager=sse_manager,
+        ble_client=ble_client,
+    )
+
     # Start SSE server if enabled
     if sse_manager:
         await sse_manager.start_server()
@@ -2984,6 +2877,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         node_admin_service=node_admin_service,
         internet_feed_service=internet_feed_service,
         telemetry_fill_service=telemetry_fill_service,
+        mc5_service=mc5_service,
     )
 
 
@@ -3091,6 +2985,7 @@ async def _nightly_prune(
                 prune_hours_ack=cfg.storage.prune_hours_ack,
             )
             logger.info("Nightly prune complete: %d messages remaining", remaining)
+            await prune_proof_states(storage_handler, int(time.time()) - MC5_PROOF_KEEP_S)
         except Exception:
             logger.exception("Nightly prune failed")
 
@@ -3415,6 +3310,8 @@ async def _shutdown_services(ctx: AppContext) -> None:
     # Node Admin background tasks (pending auto-sync commands, transmit tasks).
     if ctx.node_admin_service is not None:
         await ctx.node_admin_service.stop()
+    if ctx.mc5_service is not None:
+        await ctx.mc5_service.stop()
 
     # The reconciler is cancelled first: it can re-arm a fresh hydration sweep
     # in response to the one below being cancelled out from under it, so it

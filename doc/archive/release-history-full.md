@@ -5,6 +5,51 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.3 (2026-12-19)
+
+**Installing McApp no longer asks questions in the terminal; you set up your station in the browser.** Existing installations keep their settings and need no action.
+
+> Update from the Update page as usual. Schema stays at 49, `SYSTEM_EPOCH` stays at 10, push contract v13, classifier 11.
+
+### Highlights
+
+- **Setup in the browser.** A new McApp opens a setup page by itself.
+  - Connect your node by Bluetooth or App Link, and McApp takes the callsign from it.
+  - With a network (UDP) node only, type your callsign.
+  - Position, city and info text are optional.
+- **Station settings without a text file.** Callsign, position, city and info text are now under Settings > General > Station. What a connected node reports itself is shown there and wins.
+- **The installer checks your system first.** It refuses a 32-bit system, Debian 11 or older and a card with less than 2 GB free before it changes anything, and names the next step. This applies to a first installation only.
+- **Hidden messages are no longer a mystery.** A bar shows how many messages your filters hide, with Show all and Hide again.
+- **Reply, quote, send again.** Reply now works in direct messages too, a reply can quote the message, and your own message can be sent again.
+- **The map works without map images.** Stations, distance and direction stay visible when the device is offline.
+- **Help has a getting-started section** and a search.
+
+### Backend (MCProxy)
+
+- McApp runs without a callsign. It then receives normally and refuses to send, with a visible reason.
+- New `GET` and `PUT /api/station`. Changes are stored in `/var/lib/mcapp/runtime.json`, which wins over `/etc/mcapp/config.json`.
+- `--reconfigure` no longer asks anything; it points to the browser.
+- DL0XYZ is on the global blocklist (fake callsign).
+- Dependencies: starlette 1.11.2, regex 2026.12.19.
+
+### Frontend (webapp)
+
+- "All Messages" no longer shows a loading spinner again and again while the list is empty.
+  - Cause: the app asked for a history page that no server offers.
+  - Now: it does not ask.
+- The Station card replaces the Callsign field in Settings.
+- Dependency updates.
+
+### Known gaps
+
+- **Short time on the box.** The dev version of this release ran on one Raspberry Pi Zero 2 W for 31 minutes without warnings (2026-12-19, operator decision to go on). The dependency updates came after that and were covered by the automated tests only.
+- **First installation on a real Raspberry Pi not tested.** It was tested on a virtual Debian 13 machine, including the setup page and a reboot.
+- **First setup with a real node not tested.** An already installed box does take callsign and GPS position from its node over Bluetooth.
+
+### Upgrade notes
+
+- Nothing to do after the update. Your callsign, position and node address stay as they are.
+
 ## v2.2.2 (2026-12-18)
 
 **McApp works behind a reverse proxy again.** Since v2.2.0, a McApp opened through a reverse proxy with

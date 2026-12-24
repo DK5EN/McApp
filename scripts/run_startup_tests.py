@@ -94,6 +94,8 @@ from mcapp.commands.parsing_tests import run_parsing_tests
 from mcapp.commands.response_tests import run_response_tests
 from mcapp.commands.routing_tests import run_routing_tests
 from mcapp.console_parse_tests import run_console_parse_tests
+from mcapp.console_parse_v1_tests import run_console_parse_v1_tests
+from mcapp.console_session_v1_tests import run_console_session_v1_tests
 from mcapp.contract_parity_tests import run_contract_parity_tests
 from mcapp.dedup_contract_tests import run_dedup_contract_tests
 from mcapp.end_review_e1a_tests import run_end_review_e1a_tests
@@ -111,6 +113,17 @@ from mcapp.lan_origin_more_tests import run_lan_origin_more_tests
 from mcapp.linkcheck_sse_tests import run_linkcheck_sse_tests
 from mcapp.linkcheck_tests import run_linkcheck_tests
 from mcapp.main import MessageRouter
+from mcapp.mc5_link_tests import run_mc5_link_tests
+from mcapp.mc5_proof_tests import run_mc5_proof_tests
+from mcapp.mc5_raw_text_tests import run_mc5_raw_text_tests
+from mcapp.mc5_routes_tests import run_mc5_routes_tests
+from mcapp.mc5_send_guard_tests import run_mc5_send_guard_tests
+from mcapp.mc5_send_loss_tests import run_mc5_send_loss_tests
+from mcapp.mc5_send_order_tests import run_mc5_send_order_tests
+from mcapp.mc5_send_tests import run_mc5_send_tests
+from mcapp.mc5_service_tests import run_mc5_service_tests
+from mcapp.mc5_store_tests import run_mc5_store_tests
+from mcapp.mc5_transfer_tests import run_mc5_transfer_tests
 from mcapp.messages_page_frame_tests import run_messages_page_frame_tests
 from mcapp.meteo_tests import run_meteo_tests
 from mcapp.mh_register_tests import run_mh_register_tests
@@ -122,6 +135,7 @@ from mcapp.node_admin_service_tests import run_node_admin_service_tests
 from mcapp.node_admin_state_tests import run_node_admin_state_tests
 from mcapp.node_admin_wiring_tests import run_node_admin_wiring_tests
 from mcapp.node_console_tests import run_node_console_tests
+from mcapp.node_console_v1_tests import run_node_console_v1_tests
 from mcapp.origin_guard_tests import run_origin_guard_tests
 from mcapp.push_bounded_read_tests import run_push_bounded_read_tests
 from mcapp.push_endpoint_tests import run_push_endpoint_tests
@@ -133,6 +147,7 @@ from mcapp.rm1_suppression_tests import run_rm1_suppression_tests
 from mcapp.rm_blocklist_tests import run_rm_blocklist_tests
 from mcapp.route_table_tests import run_route_table_tests
 from mcapp.secret_redact_tests import run_secret_redact_tests
+from mcapp.secret_redact_v1_tests import run_secret_redact_v1_tests
 from mcapp.send_path_tests import run_send_path_tests
 from mcapp.server_imports_tests import run_server_imports_tests
 from mcapp.sqlite_storage import run_startup_tests as run_storage_tests
@@ -379,6 +394,17 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     console_parse_ok = await run_console_parse_tests()
     print(f"console_parse: {'PASS' if console_parse_ok else 'FAIL'}")
 
+    # New node log format (`~1`): parser, session state, masking, whole session.
+    log_format_v1_ok = True
+    for name, ok in (
+        ("console_parse_v1", run_console_parse_v1_tests()),
+        ("console_session_v1", run_console_session_v1_tests()),
+        ("secret_redact_v1", run_secret_redact_v1_tests()),
+        ("node_console_v1", await run_node_console_v1_tests()),
+    ):
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
+        log_format_v1_ok = log_format_v1_ok and ok
+
     frame_decode_ok = await run_frame_decode_tests()
     print(f"frame_decode: {'PASS' if frame_decode_ok else 'FAIL'}")
 
@@ -393,6 +419,26 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
 
     hey_path_ok = run_hey_path_tests()
     print(f"hey_path: {'PASS' if hey_path_ok else 'FAIL'}")
+
+    mc5_link_ok = run_mc5_link_tests()
+    mc5_store_ok = run_mc5_store_tests()
+    mc5_transfer_ok = run_mc5_transfer_tests()
+    mc5_proof_ok = await run_mc5_proof_tests()
+    print(f"mc5_proof: {'PASS' if mc5_proof_ok else 'FAIL'}")
+    mc5_service_ok = await run_mc5_service_tests()
+    print(f"mc5_service: {'PASS' if mc5_service_ok else 'FAIL'}")
+    mc5_send_ok = await run_mc5_send_tests()
+    print(f"mc5_send: {'PASS' if mc5_send_ok else 'FAIL'}")
+    mc5_send_order_ok = await run_mc5_send_order_tests()
+    print(f"mc5_send_order: {'PASS' if mc5_send_order_ok else 'FAIL'}")
+    mc5_send_loss_ok = await run_mc5_send_loss_tests()
+    print(f"mc5_send_loss: {'PASS' if mc5_send_loss_ok else 'FAIL'}")
+    mc5_send_guard_ok = await run_mc5_send_guard_tests()
+    print(f"mc5_send_guard: {'PASS' if mc5_send_guard_ok else 'FAIL'}")
+    mc5_raw_text_ok = await run_mc5_raw_text_tests()
+    print(f"mc5_raw_text: {'PASS' if mc5_raw_text_ok else 'FAIL'}")
+    mc5_routes_ok = await run_mc5_routes_tests()
+    print(f"mc5_routes: {'PASS' if mc5_routes_ok else 'FAIL'}")
 
     connection_lifecycle_ok = await run_connection_lifecycle_tests()
     print(f"connection_lifecycle: {'PASS' if connection_lifecycle_ok else 'FAIL'}")
@@ -684,6 +730,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and wire_log_ok
         and node_console_ok
         and console_parse_ok
+        and log_format_v1_ok
         and frame_decode_ok
         and aprs_symbol_ok
         and identity_ok
@@ -729,6 +776,17 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and relayed_signal_ok
         and mheard_attribution_ok
         and hey_path_ok
+        and mc5_link_ok
+        and mc5_proof_ok
+        and mc5_service_ok
+        and mc5_routes_ok
+        and mc5_send_ok
+        and mc5_send_order_ok
+        and mc5_send_loss_ok
+        and mc5_send_guard_ok
+        and mc5_raw_text_ok
+        and mc5_store_ok
+        and mc5_transfer_ok
         and connection_lifecycle_ok
         and uptime_ok
         and delivery_rank_pin_ok

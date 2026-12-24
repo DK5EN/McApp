@@ -1123,6 +1123,55 @@ class MigrationsMixin(StorageBase):
                     )
                     _set_schema_version(conn, 49)
 
+                if current_version < 50:  # noqa: PLR2004 - schema migration step
+                    # MeshCom 5 EMCOM: keys heard by radio (the signed body is kept, the proof
+                    # book re-verifies it after a restart) and the own key, SecretBox-encrypted.
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS mc5_keys (
+                            call TEXT NOT NULL,
+                            public_key BLOB NOT NULL,
+                            created INTEGER NOT NULL,
+                            revoked INTEGER NOT NULL DEFAULT 0,
+                            confirmed INTEGER NOT NULL DEFAULT 0,
+                            body BLOB NOT NULL,
+                            PRIMARY KEY (call, public_key)
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS mc5_own_key (
+                            id INTEGER PRIMARY KEY CHECK (id = 1),
+                            private_enc TEXT NOT NULL,
+                            public_key BLOB NOT NULL,
+                            created INTEGER NOT NULL
+                        )
+                        """
+                    )
+                    # What the app shows per signed message: survives a reload and a restart.
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS mc5_proof_state (
+                            call TEXT NOT NULL,
+                            msg_id INTEGER NOT NULL,
+                            state TEXT NOT NULL,
+                            old INTEGER NOT NULL DEFAULT 0,
+                            at INTEGER NOT NULL,
+                            key_number BLOB NOT NULL,
+                            PRIMARY KEY (call, msg_id)
+                        )
+                        """
+                    )
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_mc5_proof_state_at ON mc5_proof_state (at)"
+                    )
+                    logger.info(
+                        "Migration v%d → v50: created mc5_keys, mc5_own_key, mc5_proof_state",
+                        current_version,
+                    )
+                    _set_schema_version(conn, 50)
+
         await asyncio.to_thread(_init_db)
 
         # Initialize bucket accumulators from existing signal_log

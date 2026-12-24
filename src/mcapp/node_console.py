@@ -63,8 +63,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .command_echo import expect_command_echo
-from .console_parse import ConsoleParsed, parse_console_line
-from .frame_decode import decode_frame
+from .console_lines import ConsoleLines, StoredPassword, login_password
 from .logging_setup import get_logger
 from .secret_redact import redact_console_line
 from .util import now_ms
@@ -132,27 +131,6 @@ _EOF_ERROR = "console connection closed by node (reboot or link loss?)"
 _BUSY_ERROR = "console busy (another client connected?) or node not accepting connections"
 
 
-def _num_or_none(v: object) -> int | float | None:
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-
-
-def _parse_for_monitor(text: str) -> ConsoleParsed | None:
-    """Structure for one raw console line (never a notice); attaches the
-    decoded frame for `[MC-TEST] RX_FRAME` / `TX_FRAME`. Pure, inline-cheap."""
-    parsed = parse_console_line(text)
-    if parsed is None:
-        return None
-    if parsed["family"] == "mc-test" and parsed["kind"] in ("RX_FRAME", "TX_FRAME"):
-        hex_str = parsed["fields"].get("hex")
-        if isinstance(hex_str, str):
-            parsed["frame"] = decode_frame(
-                hex_str,
-                _num_or_none(parsed["fields"].get("rssi")),
-                _num_or_none(parsed["fields"].get("snr")),
-            )
-    return parsed
-
-
 class ConsoleBusyError(ConnectionError):
     """The console banner never arrived within `HANDSHAKE_TIMEOUT_S`.
 
@@ -196,6 +174,7 @@ class NodeConsoleSession:
         self.host = host
         self.port = port
         self._password = password
+        self.stored_password: StoredPassword | None = None  # set in main.py
         self.max_session_s = max_session_s
         # Timing knobs, overridable per-instance (production wiring in
         # main.py never passes these — only `node_console_tests.py` does, to
@@ -231,6 +210,7 @@ class NodeConsoleSession:
         self._task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event = asyncio.Event()
         self._writer: asyncio.StreamWriter | None = None
+        self._lines = ConsoleLines()
 
     # ── status / REST-facing surface (sse_routes/monitor.py) ────────────
 
@@ -399,12 +379,10 @@ class NodeConsoleSession:
         if not text:
             return
         frame: dict[str, Any] = {"type": "con", "msg": text, "src": self.host}
-        try:
-            parsed = _parse_for_monitor(text)
-            if parsed is not None:
-                frame["parsed"] = parsed
-        except Exception:
-            logger.exception("NodeConsoleSession: console line parse failed")
+        notices = self._lines.read(text, frame)
+        # Stopping drops buffered lines on purpose: a gap then is ours, not the node's.
+        for notice in () if self._stop_event.is_set() or self.state == "stopping" else notices:
+            await self._notice(notice)
         try:
             await self._wire_monitor.capture("console", "rx", "shown", None, frame)
         except Exception:
@@ -452,11 +430,11 @@ class NodeConsoleSession:
         """Open the TCP connection and complete the NONCE/HMAC (or
         no-password) handshake. Returns `(reader, writer, pending)`, where
         `pending` is any banner bytes already read past the handshake line.
-        The writer is closed explicitly on every failure path below (a
-        timed-out banner, EOF, a rejected password, an unrecognised
-        banner), so no caller has to remember to clean up a
-        partially-established connection.
+        The writer is closed on every failure path below, so no caller has
+        to clean up a partially-established connection.
         """
+        self._lines.reset()
+        password = await login_password(self.stored_password, self._password)
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(self.host, self.port), timeout=CONNECT_TIMEOUT_S
         )
@@ -477,7 +455,7 @@ class NodeConsoleSession:
         if text.startswith("NONCE:"):
             nonce_hex = text.split(":", 1)[1].strip()
             digest = hmac.new(
-                self._password.encode("utf-8"), bytes.fromhex(nonce_hex), hashlib.sha256
+                password.encode("utf-8"), bytes.fromhex(nonce_hex), hashlib.sha256
             ).hexdigest()
             writer.write((digest + "\n").encode("utf-8"))
             await writer.drain()
@@ -740,6 +718,8 @@ class NodeConsoleSession:
         force-flushing past `MAX_PARTIAL_BUFFER_BYTES`); a timeout instead
         flushes whatever partial line is already pending."""
         if read_task not in done:
+            for notice in self._lines.due():
+                await self._notice(notice)
             if buf:
                 await self._emit_line(buf.decode("utf-8", errors="replace"))
                 buf = b""
@@ -911,6 +891,8 @@ class NodeConsoleSession:
             with contextlib.suppress(OSError):
                 writer.close()
         self._writer = None
+        for notice in self._lines.drain(self._stop_event.is_set()):
+            await self._notice(notice)
         to_restore = self._flags_needing_restore()
         if to_restore:
             self.pending_restore.update(to_restore)

@@ -260,6 +260,9 @@ Curated global blocklist maintained in this repo and fetched by every node from 
 - **RX** subscribes to `mesh_message` (source `udp` only), `ble_notification` (mesh `type`s msg/pos/tele/ack only; register frames and the synthetic `source == "self"` echo are skipped) and `ble_status` (SYS; `type: "sys"` forced last). The envelope carries the ORIGINAL frame, before any spam-group `dst` rewrite.
 - **TX has exactly one capture point**: `MessageRouter._handle_outbound`, one envelope per attempt (`sent` / `failed` / `suppressed`); `_send_via_udp` / `_send_via_ble` return `None` or a short failure reason for that purpose. `capture()` deep-copies and never raises into the publish path.
 - **DBG console lines are parsed here, not in the webapp**: `node_console._emit_line` attaches `frame.parsed` (`console_parse.parse_console_line`, and `frame_decode.decode_frame` for `[MC-TEST] RX/TX_FRAME`) after the 1000-char cut; both never raise; `msg` stays the raw line. Severity/noise rules live in the webapp contract ("Parsed console lines"), change them there first. Plan: `doc/archive/2026-10-13_1500-monitor-console-parsing-plan.md`.
+- **New node log format `~1`** (`console_parse_v1.py`, plan `doc/plans/2026-12-24_0815-log-format-v1-plan.md`): decided per line, `family` = area, `kind` = event; old lines parse exactly as before and must keep doing so until the old format is retired. `console_lines.py` joins parser, frame decode and `console_session_v1.py` (lost lines, restart, node clock). `~2` and up is shown raw. Event and value names come from the firmware through `scripts/refresh_log_events.py` (`console_events_v1.py` here, `consoleGlossaryV1.ts` in the webapp): never edit those two by hand.
+- **Masking runs on the raw line before the parser** (`secret_redact.redact_console_line`, new lines in `secret_redact_v1.py`), else the password sits in `parsed.fields`. It never raises: on a failure the line is withheld, because an exception there would end the session with debug flags left on. A secret argument ends only at a blank + `--` + command name (firmware CMD-SPLIT-01); the webapp's `maskSecretArgs` follows the same rule.
+- **The console login uses the password stored on the web page** (`applink_credentials`: the node has ONE password, `--passwd`, for App Link and the net console); `NODE_CONSOLE_PASSWORD` counts only while none is stored. The row in Node Admin > Network Services writes McApp's copy only, never the node.
 - **setlog is the third DBG flag and its `--info` label is `DisplyLog`** (firmware spelling), so the flag-state regex is a per-flag label map. A flag whose state `--info` does not show is neither turned on nor restored: `--setlog on` runs `tg_post_setlog_off` and wipes a node's `--setlog <CALL>` filter. While setlog is on the node stops printing `[HEAP]` and `[MC-HWM]`.
 
 ## Web Push
@@ -371,6 +374,20 @@ WebSocket to the node on the LAN (`ws://<ip>:8002/applink`) carrying the BLE pho
 - **Accepted v1 behaviour, not bugs**: BLE fight-back (a BLE reconnect takes the node back from a phone on App Link, Q3); a user disconnect after a takeover drops the persisted stop; a lost 4409 close frame reads as 1006 and McApp reconnects. Resume is deferred (backlog B27): replays can exceed the dedup window and a replayed `{CET}` counts as a fresh beacon.
 - **RAK4631 + W5100S**: App Link turns the node's ext-UDP off (no `pos` RSSI/SNR, no UDP fallback, no pong forwarding on official firmware). The GUI warns before connecting.
 - **Meshmap identity over App Link** is the last BLE MAC seen for the same FULL callsign (`internet_feed_identity.py`), else `CALL|BLE|`.
+
+## MeshCom 5 (`src/mcapp/mc5/`, `/api/mc5/*`)
+
+Emergency texts (EMCOM), signatures, keys, images, voice and files over the node's app frames (type `0x4D`, BLE and App Link). Contract and rules: `doc/mc5.md`; ADR-0026. Try it without a node: `scripts/mc5_demo.sh start` (fake node), end to end `scripts/mc5_e2e.py`.
+
+- **Off in production until the radio test passed**: `MC5_RADIO_TESTED` plus the dev-only marker `mc5/preview.json`, which the production bundle must not ship. Nothing transmits in a test; `scripts/mc5_two_nodes.py` DOES.
+- **Only `SENT` proves that a text went out.** An echo proves nothing, and an `ERROR` for a repeat means "not confirmed", never "not sent" (the first try may be on air). A wrong "not sent" makes the operator send an emergency text twice.
+- **The result of a write to the node has three values**: sent, surely not sent, unknown. `success: false`, 409 and 5xx of ble_service are unknown. The client for `0x4D` frames never repeats by itself.
+- **One unanswered text at a time**, higher priority first; repeats use the same reference, because the node recognises the last 4 texts for 60 s by it. A new connection ends the repeats (`BLEStatus.links` counts also a drop shorter than a tick).
+- **Waits and ages run on the monotonic clock** (`_mono`): a Pi without network time jumps by days.
+- **`client` is the id of one text for its whole life.** The webapp sends it again unchanged, the backend then sends nothing twice. Own unsent texts live in the browser (`mc5Text:<client>`, one key per row).
+- **EMCOM passes the spam filter and the blocked texts, a blocked station stays blocked**, also for images, voice and files (operator decision 2026-12-19).
+- **A signature or key revocation that cannot go out is tried again or reported, never dropped.**
+- `mc5/link_vectors.txt` is canonical in the FIRMWARE repo (copy, never edit here). The voice codec (Codec2 1200, WASM) is built in the webapp by `scripts/build-codec2.sh`; its source ships along for the LGPL.
 
 ## Key Gotchas
 

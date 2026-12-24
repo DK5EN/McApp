@@ -126,6 +126,12 @@ def _build_test_app() -> FastAPI:
         raw = await request.body()
         return {"length": len(raw)}
 
+    @app.put("/api/mc5/text")
+    @app.put("/api/mc5")
+    @app.put("/api/mc5x")
+    async def mc5_any(request: Request) -> dict[str, int]:
+        return {"length": len(await request.body())}
+
     @app.get("/boom")
     async def boom() -> None:
         raise RuntimeError("boom")
@@ -218,6 +224,25 @@ async def _test_credentials_body_withheld(record: Any) -> None:
         and all(r.get("detail", {}).get("body_withheld") for r in recorder.records)
         and not leaked,
     )
+
+
+async def _test_mc5_body_withheld(record: Any) -> None:
+    """11. Nothing under /api/mc5 keeps its body (text, images, voice); `/api/mc5x` is not it."""
+    recorder = _FakeRecorder()
+    async with _client_for(recorder) as client:
+        for path in ("/api/mc5/text", "/api/mc5"):
+            await client.put(path, json={"text": "geheim-text"})
+            await client.put(path, content='{"text": "geheim-text", "pad": "' + "x" * 200)
+            await client.put(path, content=b"\xff not json geheim-text")
+        await client.put("/api/mc5x", json={"text": "visible-text"})
+    firsts, other = recorder.records[:6], recorder.records[6]
+    record(
+        "11. /api/mc5 bodies (json, truncated, non-json) are withheld",
+        len(recorder.records) == 7
+        and all(r.get("body") is None and r["detail"].get("body_withheld") for r in firsts)
+        and "geheim-text" not in json.dumps(recorder.records, default=str),
+    )
+    record("11. /api/mc5x is not matched", "visible-text" in json.dumps(other, default=str))
 
 
 def _test_password_keys_redacted(record: Any) -> None:
@@ -381,6 +406,7 @@ async def run_stall_http_tests() -> bool:
     await _test_body_tap_never_drops_downstream_bytes(_record)
     await _test_stalls_router(_record)
     await _test_credentials_body_withheld(_record)
+    await _test_mc5_body_withheld(_record)
     _test_password_keys_redacted(_record)
 
     passed = sum(1 for _, ok in results if ok)

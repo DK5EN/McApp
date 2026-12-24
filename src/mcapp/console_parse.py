@@ -5,7 +5,8 @@ stripped, no trailing newline needed) into the `parsed` object of the wire contr
 webapp repo (`docs/rf-monitor-plan.md`, "Parsed console lines"). The firmware reference is
 `how-to-read-meshcom-logs.md` (MeshCom fork 4.40a).
 
-Contract points worth knowing before editing:
+Lines with the `~1` marker (new log format) go to `console_parse_v1`; this file only knows the
+old wording. Contract points worth knowing before editing:
 
 - Pure and stateless: one line in, one dict out, stdlib only, no I/O. The two `[MC-STAT]`
   continuation lines are recognised by their own shape (two leading spaces + `tx:`/`drop:`).
@@ -25,51 +26,11 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from typing import NotRequired, TypedDict
 
-from .frame_decode import DecodedFrame
+from .console_parse_v1 import parse_v1_line
+from .console_types import ConsoleParsed, FieldValue, PacketLine
 
-FieldValue = str | int | float | bool | list[int] | None
-
-
-class PacketLine(TypedDict):
-    tag: str
-    len: int
-    type: str
-    msg_id: str
-    hops: int
-    server: bool | None
-    track: bool | None
-    mesh: bool | None
-    path: list[str]
-    dest: str | None
-    payload: str | None
-    hw: int | None
-    mod_country: int | None
-    mod: int | None
-    fcs: str | None
-    fw: int | None
-    fw_sub: str | None
-    lh_hw: int | None
-    acked_id: str | None
-    rssi: float | None
-    snr: float | None
-    dup: bool | None
-    own_echo: bool | None
-    t_ms: int | None
-
-
-class ConsoleParsed(TypedDict):
-    family: str
-    kind: str | None
-    node_time: str | None
-    noise: bool
-    severity: str
-    fields: dict[str, FieldValue]
-    packet: NotRequired[PacketLine]
-    # Filled by the caller (frame_decode) for mc-test RX_FRAME / TX_FRAME; never here.
-    frame: NotRequired[DecodedFrame]
-
+__all__ = ["ConsoleParsed", "FieldValue", "PacketLine", "parse_console_line"]
 
 # ── regexes ────────────────────────────────────────────────────────────────
 
@@ -715,6 +676,6 @@ def parse_console_line(text: str) -> ConsoleParsed | None:
     except Exception:  # never-raise contract (e.g. a non-str argument)
         return None
     try:
-        return _dispatch(s)
+        return parse_v1_line(s) or _dispatch(s)
     except Exception:  # never-raise contract: any parse bug degrades to "other"
         return _fallback(s)

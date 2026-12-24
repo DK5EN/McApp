@@ -261,7 +261,13 @@ class Env:
         return {"src": src, "dst": dst, "msg": text + suffix, "type": "msg", "src_type": "udp"}
 
     async def reply(self, ctr: int, result: str = "ok status", **kw: Any) -> None:
-        await self.svc.on_reply(self.frame(ctr, result, **kw))
+        await self.deliver(self.frame(ctr, result, **kw))
+
+    async def deliver(self, frame: dict[str, Any]) -> None:
+        """Wait for the frame's own task: 50 ms lost on CI, `drain()` hangs on a parked gate."""
+        before = set(self.svc._tasks)
+        await self.svc.on_reply(frame)
+        await asyncio.gather(*(self.svc._tasks - before), return_exceptions=True)
 
     def bc_for(self, row_id: int) -> list[dict[str, Any]]:
         return [p for e, p in self.bcasts if e == "node_admin:reply" and p.get("id") == row_id]
@@ -391,8 +397,7 @@ async def case_b_guards(record: Record) -> None:
         await env.send()
         await settle()
         forged = env.frame(0, "ok ctr=4294967295 v=4.40a", bad=True)
-        await env.svc.on_reply(forged)
-        await settle()
+        await env.deliver(forged)
         sync_row = (await env.rows())[0]
         info = await env.target_info()
         record(
@@ -1582,7 +1587,6 @@ async def case_m_txpower_held(record: Record) -> None:
         await settle()
         accepted_pending = held.get("pending") is True
         await env.reply(s["ctr"], STATUS_P1515)  # the late reply to S names the maximum
-        await settle()
         await env.reply(0, "ok ctr=5 v=4.40a")
         await until(lambda: 10_000 in env.time.pending_deltas())
         await env.time.advance(10_000)
@@ -1610,7 +1614,6 @@ async def _bc_read(env: Env, result: str) -> None:
     await env.svc.drain()
     call = env.attached or ATTACHED
     await env.reply(r["ctr"], result, dst=call, src_call=call)
-    await settle()
     await env.time.advance(10_000)
 
 
@@ -1729,7 +1732,6 @@ async def case_q_blockcall_q9(record: Record) -> None:
         w = await env.send_after_cooldown("blockcall", "DL1ABC")
         await env.svc.drain()
         await env.reply(w["ctr"], "err text", dst="DK5EN-98", src_call="DK5EN-98")
-        await settle()
         await env.time.advance(10_000)
         try:
             again = await env.send_after_cooldown("blockcall", "DL2XYZ")
@@ -1749,7 +1751,6 @@ async def case_q_blockcall_q10(record: Record) -> None:
         r = await env.send_after_cooldown("blockcall", "")
         await env.svc.drain()
         await env.reply(r["ctr"], "ok b=DL1ABC,+3", dst="DK5EN-98", src_call="DK5EN-98", bad=True)
-        await settle()
         await env.time.advance(120_000)  # P-13: a bad-tag reply leaves the row in flight
         try:
             again = await env.send_after_cooldown("blockcall", "DL2XYZ")
@@ -2144,8 +2145,7 @@ async def case_n_foreign_held(record: Record) -> None:
         await env.setup(synced=False)
         await env.send()
         await until(lambda: len(env.tx) == 1)
-        await env.svc.on_reply(foreign("DL1ABC", TARGET))
-        await settle()  # the gate is parked on its 90 s sleep: drain() would wait for it
+        await env.deliver(foreign("DL1ABC", TARGET))
         await env.time.advance(3_000)
         await env.reply(0, "ok ctr=5 v=4.40a")
         await until(lambda: 10_000 in env.time.pending_deltas())
@@ -2616,7 +2616,7 @@ async def case_o_readd(record: Record) -> None:
         )
         await env.time.advance(15_000)
         await env.reply(0, f"ok ctr={last_before} v=4.40a")
-        await settle()  # the gate now sleeps out the 10 s spacing on the fake clock
+        await until(lambda: 10_000 in env.time.pending_deltas())  # the gate sleeps out the spacing
         await env.time.advance(10_000)
         await env.svc.drain()
         cmd_rows = [r for r in await env.rows() if r["cmd"] == "status"]
@@ -2647,7 +2647,7 @@ async def case_o_readd(record: Record) -> None:
         await until(lambda: len(env.tx) == 2)
         await env.time.advance(15_000)
         await env.reply(0, f"ok ctr={a['ctr']} v=4.40a")
-        await settle()
+        await until(lambda: 10_000 in env.time.pending_deltas())
         await env.time.advance(10_000)
         await env.svc.drain()
         cmd_rows = [r for r in await env.rows() if r["cmd"] == "status"]

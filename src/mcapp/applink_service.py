@@ -119,6 +119,10 @@ class ApplinkService:
             await clear()
         logger.info("App Link password cleared")
 
+    async def stored_password(self) -> str | None:
+        """For the net console login: the node has one password for both services."""
+        return await self._load_password()
+
     async def is_set(self) -> bool:
         return await self._load_password() is not None
 

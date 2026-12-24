@@ -3,7 +3,12 @@
 Pure functions: no service state, no I/O.
 """
 
+import json
+import logging
 import re
+from typing import Any
+
+logger = logging.getLogger("ble_service.src.main")  # the log source the frame decoder always had
 
 
 def _json_frame_looks_truncated(json_str: str) -> bool:
@@ -172,3 +177,128 @@ def _scan_structural_char(ch: str, depth: int, awaiting_value: bool) -> tuple[bo
         awaiting_value = False
         event = "comma"
     return False, depth, awaiting_value, event
+
+
+def _decode_register_frame(data: bytes, notification: dict[str, Any]) -> bool:
+    """Decode a `D{...}` register-update notification into `notification`,
+    in place. Never raises.
+
+    A `D{` frame carries a full register snapshot (callsign, firmware
+    version, group config, ...) as one JSON object; there is no
+    multi-notification reassembly anywhere in this codebase (and adding one
+    is a firmware-agreement protocol change, out of scope here -- see the
+    module's "Multi-Part Responses" docstring for the one place the
+    firmware DOES already split a response across notifications, by design
+    and on a fixed schedule, not as an MTU workaround). So a truncated or
+    malformed frame here has three possible outcomes, in order:
+
+      1. Clean `json.loads` success -- `notification["format"] = "json"`,
+         returns True. The common case.
+      2. Looks truncated (`_json_frame_looks_truncated`) AND at least one
+         complete top-level member survives (`_repair_truncated_json_object`
+         -- whole members only, never a guessed/partial value; see its
+         docstring): the salvaged object is applied, `notification["format"]
+         = "json"`, `notification["partial"] = True`, logged at WARNING
+         naming the `TYP`, original length, and which keys survived vs. how
+         many characters were discarded, and this returns True. The frame
+         still originates from the firmware's own 244-char register-JSON
+         payload clamp (`BLE_JSON_PAYLOAD_MAX`, `configuration_global.h`;
+         enforced in `addBLEComToOutBuffer`, `loop_functions.cpp:606-611`,
+         244 usable chars of a 245-byte cap, 247 bytes including the
+         length/type header) cutting a register JSON payload it tried to
+         send whole -- a live GCB0..GCB5-full `I` register still overflows
+         it even after the 2026-08-28 firmware fix for the worse case. This
+         is NOT an ATT MTU issue -- the clamp binds before the frame ever
+         reaches the GATT layer, well under either platform's negotiated
+         MTU.
+      3. Looks truncated but NOT ONE complete top-level member survives, or
+         looks genuinely malformed (balanced/closed but not valid JSON, or
+         not valid UTF-8 at all): `notification["format"] = "raw"`, no
+         partial/best-effort value is applied, logged at ERROR (truncated,
+         unsalvageable) or WARNING (malformed-but-intact -- a
+         firmware/decoding bug, not a clamp/size problem), and this returns
+         False so the caller drops the frame instead of forwarding it.
+
+    Case 2 is the only one where a value reaching `notification["parsed"]`
+    is anything less than the complete frame the firmware sent -- and even
+    there, every member present is either fully intact or fully absent;
+    nothing here ever applies a half-received field. Never raises.
+    """
+    raw_len = len(data)
+    try:
+        json_str = data.rstrip(b"\x00").decode("utf-8")[1:]
+    except UnicodeDecodeError:
+        # A byte sequence cut off mid multi-byte UTF-8 codepoint is itself
+        # strong truncation evidence -- the firmware's producer clamp is
+        # byte-exact, it does not respect codepoint boundaries.
+        notification["format"] = "raw"
+        logger.exception(
+            "Dropped BLE register update: D{ frame (%d bytes) is not valid UTF-8 -- looks "
+            "truncated (cut mid-character), most likely the firmware's 244-char register-"
+            "JSON payload clamp (BLE_JSON_PAYLOAD_MAX, configuration_global.h; "
+            "addBLEComToOutBuffer, loop_functions.cpp:606-611) cutting the payload before "
+            "it reached the wire. The whole register update was discarded, not partially "
+            "applied, and was not forwarded.",
+            raw_len,
+        )
+        return False
+
+    try:
+        notification["parsed"] = json.loads(json_str)
+    except json.JSONDecodeError as e:
+        if _json_frame_looks_truncated(json_str):
+            typ = _typ_hint(json_str)
+            repaired = _repair_truncated_json_object(json_str)
+            parsed_repair: Any = None
+            if repaired is not None:
+                repaired_json, discarded_chars = repaired
+                try:
+                    parsed_repair = json.loads(repaired_json)
+                except json.JSONDecodeError:
+                    parsed_repair = None
+            if isinstance(parsed_repair, dict):
+                notification["parsed"] = parsed_repair
+                notification["format"] = "json"
+                notification["partial"] = True
+                logger.warning(
+                    "Salvaged truncated BLE register update%s: D{ frame (%d bytes, %d chars "
+                    "decoded) was cut by the firmware's 244-char register-JSON payload clamp "
+                    "(BLE_JSON_PAYLOAD_MAX, configuration_global.h; addBLEComToOutBuffer, "
+                    "loop_functions.cpp:606-611) -- recovered %d surviving key(s) (%s) and "
+                    "discarded %d trailing char(s), including any partial member. Applying "
+                    "and forwarding it as a PARTIAL register update.",
+                    f" (TYP={typ!r})" if typ else "",
+                    raw_len,
+                    len(json_str),
+                    len(parsed_repair),
+                    ", ".join(sorted(parsed_repair)),
+                    discarded_chars,
+                )
+                return True
+            notification["format"] = "raw"
+            logger.exception(
+                "Dropped BLE register update%s: D{ frame (%d bytes, %d chars decoded) looks "
+                "truncated (unbalanced or unclosed JSON) and no complete top-level member "
+                "could be salvaged -- most likely the firmware's 244-char register-JSON "
+                "payload clamp (BLE_JSON_PAYLOAD_MAX, configuration_global.h; "
+                "addBLEComToOutBuffer, loop_functions.cpp:606-611), not an ATT MTU overflow. "
+                "The whole register update was discarded, not partially applied, and was "
+                "not forwarded.",
+                f" (TYP={typ!r})" if typ else "",
+                raw_len,
+                len(json_str),
+            )
+        else:
+            notification["format"] = "raw"
+            logger.warning(
+                "Dropped BLE register update: malformed JSON in D{ frame (%d bytes) -- the "
+                "frame arrived intact (braces balanced, properly closed), so this is a "
+                "firmware/decoding bug, not a clamp/size problem; json error: %s. The "
+                "register update was discarded and was not forwarded.",
+                raw_len,
+                e,
+            )
+        return False
+    else:
+        notification["format"] = "json"
+        return True
