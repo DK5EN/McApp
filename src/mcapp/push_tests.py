@@ -105,8 +105,8 @@ _CONTRACT_PATH = pathlib.Path(__file__).parent / "contract" / "push_contract.jso
 # eligibility/blocklist/dedup gates must see the UNSTRIPPED text. Adds 5
 # payload_vectors (replayed automatically by the existing payload_vectors
 # loop) plus a dedicated ordering regression here
-# (`_test_ack_suffix_stripped_after_gates`). v12: bare-call blocklist entry blocks every SSID.
-_EXPECTED_SHA256 = "c789602ef24db1c6b9049d9c42a5f508cc5c45262a9721026f5d5dbb94f9df44"
+# (`_test_ack_suffix_stripped_after_gates`). v12: bare-call blocklist. v14: MECP alerts.
+_EXPECTED_SHA256 = "f4fe4aa8de216780951aed7e6e49f10536ec5b1edc665c1ce675141f93954d87"
 
 # The VAPID keyfile holds a raw P-256 private scalar, so load_or_create_vapid chmods it
 # owner-only. At the default 0644 any local account could forge VAPID JWTs as this node.

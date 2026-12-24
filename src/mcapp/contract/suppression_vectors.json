@@ -1,7 +1,7 @@
 {
-  "description": "Canonical corpus for the message-suppression predicate (is_suppressed / is_spam_by_classifier / is_text_blocked). Mirrors the webapp's isSpamByClassifier (decision order: disabled -> own-call DM exemption -> promoted hash -> demoted hash -> hidden topics -> hide_auto_beacons -> min_info_score) combined with the unconditional isTextBlocked half of passesBaseGuards. Messages carry the v8 axes: `tags` are the stored topics (multi-label) and `origin` is human|machine (optional, absent = unknown). Hide semantics over topics (mcmap's ANY rule): a message is hidden iff ANY of its topics is in hiddenTags; an untagged message is never hidden by topics. hideAutoBeacons hides origin machine. Preference ids retired by the classifier rework (qso, auto_beacon, bot, node, software, time) are NOT rewritten and match nothing. A policy without a hiddenTags key hides nothing; an explicit empty list hides nothing as well. Field names in policies and message are the webapp's wire names (camelCase). Canonical home is mc-chat contract/ (subtree-shared to MCProxy). Version 5: a vector may carry an optional top-level `ownCall` (the operator's callsign, SSID allowed) and its message an optional `dst`. A message whose dst base callsign (text before the first '-', upper-cased) equals ownCall's base is NEVER suppressed by the classifier half (the exemption sits right after the `enabled` check, before the promoted-hash check); blocked texts still apply unconditionally. Groups, broadcast and hashtags can never equal a callsign base, so they are unaffected. Normalisation: base = text before the first '-', surrounding whitespace trimmed, upper-cased; ownCall is normalised the same way; an empty ownCall or an absent dst never matches. Absent ownCall = no exemption. Version 6: a message whose text starts, at position 0, with the exact EMCOM marker `[EMCOM] ` or `[EMCOM!] ` (case-sensitive, the trailing space included) and has at least one character after the marker is NEVER suppressed, neither by the classifier half nor by blocked texts. This is the first rule, in front of every other check, and it also holds when the policy is disabled. The marker must stand at the very start (no leading whitespace), lower case, a missing space, a marker with nothing behind it and any other variant such as `[EMCOM?] ` do not count and the message is judged as before. The station blocklist is a separate mechanism and not part of this predicate.",
+  "description": "Canonical corpus for the message-suppression predicate (is_suppressed / is_spam_by_classifier / is_text_blocked). Mirrors the webapp's isSpamByClassifier (decision order: disabled -> own-call DM exemption -> promoted hash -> demoted hash -> hidden topics -> hide_auto_beacons -> min_info_score) combined with the unconditional isTextBlocked half of passesBaseGuards. Messages carry the v8 axes: `tags` are the stored topics (multi-label) and `origin` is human|machine (optional, absent = unknown). Hide semantics over topics (mcmap's ANY rule): a message is hidden iff ANY of its topics is in hiddenTags; an untagged message is never hidden by topics. hideAutoBeacons hides origin machine. Preference ids retired by the classifier rework (qso, auto_beacon, bot, node, software, time) are NOT rewritten and match nothing. A policy without a hiddenTags key hides nothing; an explicit empty list hides nothing as well. Field names in policies and message are the webapp's wire names (camelCase). Canonical home is mc-chat contract/ (subtree-shared to MCProxy). Version 5: a vector may carry an optional top-level `ownCall` (the operator's callsign, SSID allowed) and its message an optional `dst`. A message whose dst base callsign (text before the first '-', upper-cased) equals ownCall's base is NEVER suppressed by the classifier half (the exemption sits right after the `enabled` check, before the promoted-hash check); blocked texts still apply unconditionally. Groups, broadcast and hashtags can never equal a callsign base, so they are unaffected. Normalisation: base = text before the first '-', surrounding whitespace trimmed, upper-cased; ownCall is normalised the same way; an empty ownCall or an absent dst never matches. Absent ownCall = no exemption. Version 6: a message whose text starts, at position 0, with the exact EMCOM marker `[EMCOM] ` or `[EMCOM!] ` (case-sensitive, the trailing space included) and has at least one character after the marker is NEVER suppressed, neither by the classifier half nor by blocked texts. This is the first rule, in front of every other check, and it also holds when the policy is disabled. The marker must stand at the very start (no leading whitespace), lower case, a missing space, a marker with nothing behind it and any other variant such as `[EMCOM?] ` do not count and the message is judged as before. The station blocklist is a separate mechanism and not part of this predicate. Version 7: the first rule also covers MECP emergency codes: a message whose text matches, at position 0 and case-sensitively, `MECP/[0-3]/[A-Z][0-9]{2}` followed by the end of the text, a space or `{` is NEVER suppressed, neither by the classifier half nor by blocked texts, at every severity and also as an exercise. The end of the text is the very end, not the position before a trailing line break.",
   "canonical": "mc-chat/contract/suppression_vectors.json",
-  "version": 6,
+  "version": 7,
   "policies": {
     "disabled_hides_category": {
       "enabled": false,
@@ -1149,6 +1149,174 @@
         "msg": "[emcom] BADWORD",
         "tags": [],
         "info_score": 1.0,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "MECP MAYDAY below minInfoScore is not suppressed",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/0/M01",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP ROUTINE below minInfoScore is not suppressed",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/3/L01 ok",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP exercise below minInfoScore is not suppressed",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/3/D01",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text with an ack suffix is not suppressed",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/1/M01{087",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text passes a blocked text",
+      "policy": "blocked_text_case_insensitive",
+      "message": {
+        "msg": "MECP/1/M01 badword",
+        "tags": [],
+        "info_score": 1.0,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text passes a blocked text with the filter disabled",
+      "policy": "disabled_with_blocked_text",
+      "message": {
+        "msg": "MECP/1/M01 spamword",
+        "tags": [],
+        "info_score": 1.0,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text of origin machine is not suppressed",
+      "policy": "auto_beacon_hidden",
+      "message": {
+        "msg": "MECP/0/B01 47.1,11.2",
+        "tags": [],
+        "info_score": 1.0,
+        "template_hash": "",
+        "origin": "machine"
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text with a hidden topic is not suppressed",
+      "policy": "hide_greeting",
+      "message": {
+        "msg": "MECP/2/W01",
+        "tags": [
+          "greeting"
+        ],
+        "info_score": 1.0,
+        "template_hash": ""
+      },
+      "suppressed": false
+    },
+    {
+      "name": "MECP text with a promoted hash is not suppressed",
+      "policy": "promoted_only",
+      "message": {
+        "msg": "MECP/0/M01",
+        "tags": [],
+        "info_score": 1.0,
+        "template_hash": "promo123abc1"
+      },
+      "suppressed": false
+    },
+    {
+      "name": "severity 4 is no MECP text",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/4/M01",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "lower case is no MECP text",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "mecp/0/M01",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "a MECP header that is not at the start does not count",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": " MECP/0/M01",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "a MECP header without a complete code does not count",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/0/M0",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "a MECP code with a third digit does not count",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/0/M011",
+        "tags": [],
+        "info_score": 0.1,
+        "template_hash": ""
+      },
+      "suppressed": true
+    },
+    {
+      "name": "a line break after the MECP header does not count",
+      "policy": "info_score_threshold",
+      "message": {
+        "msg": "MECP/0/M01\n",
+        "tags": [],
+        "info_score": 0.1,
         "template_hash": ""
       },
       "suppressed": true

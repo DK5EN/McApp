@@ -9,7 +9,7 @@ no TTY, no network, no `/etc/mcapp`. Follows the house pattern used by
 list, a PASS/FAIL line per case, and a bool return.
 
 Coverage:
-  1. `contract/suppression_vectors.json` (v6) sha256 drift tripwire (pattern from
+  1. `contract/suppression_vectors.json` (v7) sha256 drift tripwire (pattern from
      `commands.hashtag_dst_tests`) plus every vector in the corpus replayed
      through the real `is_suppressed`.
   2. `load_policy` against a from-scratch ephemeral SQLite DB (schema copied
@@ -58,7 +58,7 @@ _VECTORS_PATH = Path(__file__).parent.parent / "contract" / "suppression_vectors
 # constant deliberately (and re-check the hand-written cases below still
 # agree with the new corpus) or the change was unintentional and this
 # tripwire just did its job. Mirrors commands/hashtag_dst_tests.py.
-_EXPECTED_SHA256 = "cd68d55d77479e6aa39baed73aa325cfcd0408ad9d12fa29a95de5fc9278d060"
+_EXPECTED_SHA256 = "99cfa4b930da75588ac486757e2b5cfd82e97b8812bc3dd89bff08eca6dc0d37"
 
 # DDL copied verbatim from storage/migrations.py (migrations v11, v16, v17).
 # Kept as a local copy rather than importing anything from migrations.py: a
@@ -136,7 +136,7 @@ def _test_corpus_vectors(results: list[tuple[str, bool]]) -> None:
 
     version = contract.get("version")
     results.append(
-        (f"contract/suppression_vectors.json version == 6 (got {version!r})", version == 6)
+        (f"contract/suppression_vectors.json version == 7 (got {version!r})", version == 7)
     )
 
     policies = {name: _policy_from_spec(spec) for name, spec in contract["policies"].items()}
