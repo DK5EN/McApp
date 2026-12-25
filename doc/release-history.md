@@ -1,49 +1,48 @@
 # Release History
 
-## v2.2.5 (2026-12-24)
+## v2.2.6 (2026-12-25)
 
-**McApp shows emergency messages with MECP codes as a readable card in your language and has a form to write them.** Nobody needs to act.
+**The weather page shows temperature and humidity again for stations that only send their second temperature sensor.** Nobody needs to act.
 
 > Update from the Update page as usual. The database schema stays at 50, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
 
 ### Highlights
 
-- **MECP codes become readable.** MECP is a set of short codes for emergency messages. A text such as `MECP/1/M01 2pax` appears as a card with severity, meaning, number of people and position. The original text stays one tap away.
-- **21 languages.** The card follows the language of your browser. You can choose another one in Settings > General > Emergency codes (MECP). It also works without internet.
-- **A form writes the message for you.** The "MECP" button is next to the message field. Choose a severity and at least one code, then check the preview.
-- **MAYDAY and URGENT ask before they go out.** The question names the destination.
-- **Exercises are marked.** With "This is an exercise" switched on, the card says EXERCISE at every severity.
-- **Message text is pure white in dark mode** and easier to read.
+- **Weather charts for stations with only "Temp 2".** Some nodes report their sensor on the second temperature channel, for example after `--tempswap`.
+  - Before: temperature and humidity were missing in the 24 h and 7 day views.
+  - Now: both are drawn, also in the 1 year view.
+- **The station list shows the temperature that was reported last**, whichever of the two channels it came from.
 
 ### Backend (MCProxy)
 
-- **MECP messages are never hidden** by the spam filter or by blocked texts. A blocked station stays blocked.
-- **MAYDAY and URGENT always send a push notification**, whatever groups you chose. Exercises follow your choice, and direct messages between two other stations do not notify.
+- No changes.
 
 ### Frontend (webapp)
 
-- **Notifications show the meaning of the codes.** Severity and sender are in the title.
-- **On the air MECP is plain text.** A station without MECP support sees the codes as they were sent.
-- The help has a new section on MECP.
-- Dependency updates: chart.js 4.6.4, vue-router 5.7.7.
-- The MECP language files are from the MECP project (CC BY 4.0).
+- **An empty temperature line is left out** of the chart.
+- **The library for the AI in your browser is updated** (@litert-lm/core 0.21.0). It is only used if you switched the browser AI on.
+- Small dependency updates in the build tools.
 
 ### Known gaps
 
-- **MECP was not tested on the air.** Reading and writing were checked with automated tests only, among them the 120 official MECP test cases.
-- **Notifications were tested in a desktop browser with a simulated push**, not on an iPhone or Android phone.
-- **Nothing proves who sent an emergency message.** The card shows what the sender wrote.
-- **Short time on the box.** The MECP version ran on one Raspberry Pi Zero 2 W for about three hours, the white message text for minutes, both without warnings (2026-12-24). The dependency updates came after that and were covered by the automated tests only.
+- **No trial period.** This version did not run on a Raspberry Pi before the release. It was checked with the automated tests only (2026-12-25).
+- **The browser AI was not tested with a real model** after the library update. If it fails, everything else in McApp keeps working.
 
 ### Upgrade notes
 
 - Nothing to do after the update.
-- If the page still looks the same, reload it or accept the update banner.
+- If the weather page still looks the same, reload it or accept the update banner.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.5 (2026-12-24)
+
+- Emergency messages with MECP codes appear as a readable card in 21 languages, and a form writes them; MAYDAY and URGENT always send a push notification.
+- Message text is pure white in dark mode.
+- Schema 50, `SYSTEM_EPOCH` 10, push contract v14.
 
 ### v2.2.4 (2026-12-24)
 
