@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §89, 2026-12-25 10:54 CET, post-release sweep of production v2.2.6 (1 min after the deploy, released without a soak), green, zero findings; W35 and W36 open.
+**Newest run:** §90, 2026-12-25 18:15 CET, pre-release sweep of `v2.2.7-dev.2` (1 h 42 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4244,3 +4244,22 @@ Measured values: 2 `msg` and 9 `pos` rows in the last 5 min; 26 516 messages (27
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 90. 2026-12-25 18:15 CET — pre-release sweep before production v2.2.7 (v2.2.7-dev.2, 1 h 42 min up)
+
+**Verdict: green, zero findings.** Short soak: 1 h 42 min at the operator's decision. Different from the soaked tree: `sse-starlette` 4.0.1 to 4.0.2 in both locks, covered by the gate only.
+
+| Anchor   | Value                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.7-dev.2, slot-2 (= `current`), `mcapp` up since 16:33:43 CET                     |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                           |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11; node 4.41a, build 20261225-162549 |
+
+Measured values: last hour 7 `msg`, 110 `pos`, 335 signal rows; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 311 s ago, heartbeat 22 s, uptime and coverage 24 h 100 %. `udp_target_kind` `identified`, no untrusted sources. 26 826 messages, 176 stations, DB 99 MB + 3 MB WAL. Disk 12 %, MemAvailable 193 MB, swap 22 MB used, load 0.10, 41.3 °C. RSS: `mcapp` 94 MB, `mcapp-ble` 46 MB, `caddy` 33 MB.
+
+- **Checked on the live box:** the three Frames builders load the settings of DK5EN-98; the node has no weather sensor, so "no reading" is right. The Devices tab found five nodes.
+- **Not checked:** saving a frame setting to a real node, an App Link connect with a per-node password, the stall records.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no tracebacks, no pending reboot marker. `vapid.json` 0600.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open, the kernel log was not read.
