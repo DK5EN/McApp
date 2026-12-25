@@ -5,6 +5,39 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.6 (2026-12-25)
+
+**The weather page shows temperature and humidity again for stations that only send their second temperature sensor.** Nobody needs to act.
+
+> Update from the Update page as usual. The database schema stays at 50, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+
+### Highlights
+
+- **Weather charts for stations with only "Temp 2".** Some nodes report their sensor on the second temperature channel, for example after `--tempswap`.
+  - Before: temperature and humidity were missing in the 24 h and 7 day views.
+  - Now: both are drawn, also in the 1 year view.
+- **The station list shows the temperature that was reported last**, whichever of the two channels it came from.
+
+### Backend (MCProxy)
+
+- No changes.
+
+### Frontend (webapp)
+
+- **An empty temperature line is left out** of the chart.
+- **The library for the AI in your browser is updated** (@litert-lm/core 0.21.0). It is only used if you switched the browser AI on.
+- Small dependency updates in the build tools.
+
+### Known gaps
+
+- **No trial period.** This version did not run on a Raspberry Pi before the release. It was checked with the automated tests only (2026-12-25).
+- **The browser AI was not tested with a real model** after the library update. If it fails, everything else in McApp keeps working.
+
+### Upgrade notes
+
+- Nothing to do after the update.
+- If the weather page still looks the same, reload it or accept the update banner.
+
 ## v2.2.5 (2026-12-24)
 
 **McApp shows emergency messages with MECP codes as a readable card in your language and has a form to write them.** Nobody needs to act.
