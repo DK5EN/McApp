@@ -13,7 +13,7 @@ from ..schemas import (
     UpdateStartRequest,
 )
 from ..weblite import APIRouter, HTTPException, Request
-from .applink import prepare_applink_connect
+from .applink import check_applink_connect, connect_applink
 
 if TYPE_CHECKING:
     from ..sse_handler import SSEManager
@@ -80,24 +80,21 @@ def build_deploy_router(manager: SSEManager) -> APIRouter:
           radio that is not there.
         """
         if body.transport == "applink":
-            await prepare_applink_connect(
-                request,
-                body.device_address,
-                manager.node_admin_allowed_origins,
-                getattr(manager, "applink_service", None),
-            )
+            check_applink_connect(request, body.device_address, manager.node_admin_allowed_origins)
         ble = manager.message_router.get_protocol("ble_client") if manager.message_router else None
         if not ble or not hasattr(ble, "ensure_connected"):
             raise HTTPException(status_code=503, detail="BLE client not available")
         try:
             if body.transport == "applink":
-                result = await ble.ensure_connected(body.device_address, body.pin, "applink")
+                result = await connect_applink(
+                    ble, manager.applink_service, body.device_address, body.pin
+                )
             else:
                 result = await ble.ensure_connected(body.device_address, body.pin)
         except Exception as e:
             logger.exception("ensure_connected forward failed")
             raise HTTPException(status_code=502, detail=str(e)) from e
-        payload = cast(dict[str, Any], result)
+        payload: dict[str, Any] = result
         if payload.get("success") and manager.message_router:
             manager.message_router.schedule_ble_register_hydration(
                 reason="POST /api/ble/ensure_connected",

@@ -2650,7 +2650,7 @@ async def build_app(cfg: Config) -> AppContext:  # noqa: PLR0912, PLR0915 - sequ
         secret_box=secret_box,
         ble_client_getter=lambda: message_router.get_protocol("ble_client"),
     )
-    node_console.stored_password = applink_service.stored_password
+    node_console.stored_password = lambda: applink_service.stored_password(node_console.host)
 
     # Internet feed (meshmap box feed, doc/plans/2026-10-11_1005-internet-feed-concept.md):
     # always constructed, inert until enabled in Settings > Internet. Same lazy SSE

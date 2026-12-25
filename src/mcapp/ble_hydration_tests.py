@@ -67,7 +67,7 @@ from .ble_client import BLEMode, BLEStatus, ConnectionState
 from .ble_client_remote import BLEClientRemote, BLEServiceError
 from .commands.constants import has_console
 from .main import MessageRouter
-from .register_types import COMMAND_REGISTERS
+from .register_types import COMMAND_REGISTERS, SWEPT_REGISTER_TYPES
 from .schemas import BleEnsureConnectRequest
 from .sse_routes.deploy import build_deploy_router
 
@@ -431,10 +431,9 @@ async def _test_register_sweep_order(record: _RecordFn, sleeps: list[float]) -> 
     for cmd in client.commands:
         covered.update(COMMAND_REGISTER_MAP.get(cmd, ()))
     record(
-        "core regression: the issued commands cover all seventeen BLE_REGISTER_TYPES "
+        "core regression: the issued commands cover all seventeen SWEPT_REGISTER_TYPES "
         "(--info -> I+IS1+IS2, --nodeset -> SN+SN1+SN2, --applink -> AL)",
-        covered == set(main_module.BLE_REGISTER_TYPES)
-        and len(main_module.BLE_REGISTER_TYPES) == 17,
+        covered == set(SWEPT_REGISTER_TYPES) and len(SWEPT_REGISTER_TYPES) == 17,
     )
     record(
         "no time sync and no hello wait when wait_for_hello=False",

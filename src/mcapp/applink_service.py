@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
-from . import util
+from . import applink_nodes
+from .ble_client import ConnectionState
 from .secret_box import SecretBox, SecretBoxError
-from .storage.constants import db_read, db_write
+from .storage.constants import db_read
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,9 @@ class ApplinkService:
         self._box = secret_box
         self._client = ble_client_getter
         self._unreadable_logged = False
+        # Held for a whole connect: ble_service has room for ONE password, and a push of the
+        # active node's password in the middle would log in at the new node with the wrong one.
+        self._connect_lock = asyncio.Lock()
         self.retry_delays: tuple[float, ...] = PUSH_RETRY_DELAYS_S
 
     # ── storage (blocking SQLite off the event loop) ──
@@ -67,20 +71,7 @@ class ApplinkService:
         return await asyncio.to_thread(_run)
 
     async def _write_token(self, token: str | None) -> None:
-        def _run() -> None:
-            with db_write(self._storage.db_path) as conn:
-                if token is None:
-                    conn.execute("DELETE FROM applink_credentials WHERE id = 1")
-                else:
-                    conn.execute(
-                        "INSERT INTO applink_credentials (id, password_enc, updated_at)"
-                        " VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET"
-                        " password_enc = excluded.password_enc,"
-                        " updated_at = excluded.updated_at",
-                        (token, util.now_ms()),
-                    )
-
-        await asyncio.to_thread(_run)
+        await asyncio.to_thread(applink_nodes.set_active_token, self._storage.db_path, token)
 
     async def _load_password(self) -> str | None:
         """Decrypted password, or None when absent or unreadable (logged once)."""
@@ -119,27 +110,24 @@ class ApplinkService:
             await clear()
         logger.info("App Link password cleared")
 
-    async def stored_password(self) -> str | None:
-        """For the net console login: the node has one password for both services."""
-        return await self._load_password()
+    async def stored_password(self, host: str = "") -> str | None:
+        """For the net console login: the node has one password for both services.
+
+        The console may talk to another node than App Link does; a saved node's own password
+        goes first.
+        """
+        token = await asyncio.to_thread(applink_nodes.console_token, self._storage.db_path, host)
+        return await (self._load_password() if token is None else self._decrypt(token))
 
     async def is_set(self) -> bool:
         return await self._load_password() is not None
-
-    async def push_once(self) -> bool:
-        """ONE push attempt for inline request paths; False on any failure.
-
-        A user connect must not wait out the retry backoff (up to ~67 s, past the webapp's
-        connect timeout); the status hook's `push_to_ble_service` owns the retries.
-        """
-        return await self._push_once() is True
 
     async def push_to_ble_service(self) -> bool:
         """Push the stored password; False on any failure (never logs the value).
 
         While ble_service still reports `awaiting_credentials`, a failed push is retried
         with bounded backoff (cancellation propagates). A rejected password is not retried.
-        Only the status hook uses this; inline paths use `push_once`.
+        Only the status hook uses this; a connect pushes once by itself.
         """
         for attempt in range(len(self.retry_delays) + 1):
             result = await self._push_once()
@@ -156,6 +144,10 @@ class ApplinkService:
 
     async def _push_once(self) -> bool | None:
         """True pushed, False nothing to push or rejected, None failed (retryable)."""
+        async with self._connect_lock:
+            return await self._push_active()
+
+    async def _push_active(self) -> bool | None:
         try:
             password = await self._load_password()
             client = self._client()
@@ -166,3 +158,88 @@ class ApplinkService:
             logger.warning("App Link password push failed (%s)", type(exc).__name__)
             return None
         return None if pushed is None else pushed is True
+
+    # ── saved nodes ──
+
+    async def nodes(self) -> list[dict[str, Any]]:
+        """The saved nodes. A link that is older than the list is added to it first."""
+        db = self._storage.db_path
+        status = getattr(self._client(), "status", None)
+        peer = getattr(status, "peer", None)
+        if (
+            isinstance(peer, str)
+            and getattr(status, "transport", None) == "applink"
+            and getattr(status, "state", None) == ConnectionState.CONNECTED
+            and not self._connect_lock.locked()
+            and not await asyncio.to_thread(applink_nodes.has_active, db)
+        ):
+            token = await self._read_token()
+            if token is not None:
+                await asyncio.to_thread(applink_nodes.activate_node, db, peer, token)
+        return await asyncio.to_thread(applink_nodes.list_nodes, db)
+
+    async def save_node(self, host: str, info: dict[str, Any], password: str | None) -> None:
+        """Remember a node. A new password for the active node also goes to ble_service."""
+        db = self._storage.db_path
+        token = None
+        if password is not None:
+            value = normalize_password(password)
+            token = await asyncio.to_thread(self._box.encrypt, value, AAD)
+        clean = applink_nodes.clean_info(info)
+        await asyncio.to_thread(applink_nodes.save_node, db, host, clean, token)
+        if token is not None and any(n["active"] and n["host"] == host for n in await self.nodes()):
+            self._unreadable_logged = False
+            await self._push_once()
+
+    async def delete_node(self, host: str) -> None:
+        """Forget a node with its password; for the active one also in ble_service."""
+        was_active = await asyncio.to_thread(applink_nodes.delete_node, self._storage.db_path, host)
+        clear = getattr(self._client(), "clear_applink_credentials", None)
+        if was_active and clear is not None:
+            await clear()
+
+    async def connect(
+        self, host: str, forward: Callable[[], Awaitable[dict[str, Any]]]
+    ) -> dict[str, Any]:
+        """Run `forward` (the connect) with this node's own password in ble_service.
+
+        The password becomes the active one only when the connect worked. After a failure the
+        previous one goes back: ble_service may return to the previous node, and a wrong login
+        there counts towards the node's lockout. A node without a password is never tried with
+        another node's.
+        """
+        if self._connect_lock.locked():
+            return _refused("busy", "Another App Link connect is running")
+        async with self._connect_lock:
+            db = self._storage.db_path
+            token, other_active = await asyncio.to_thread(applink_nodes.node_token, db, host)
+            if token is None and not other_active:
+                token = await self._read_token()  # stored before the node list existed
+            password = await self._decrypt(token) if token is not None else None
+            if token is None or password is None:
+                return _refused("no_password", "No App Link password is stored for this node")
+            push = getattr(self._client(), "push_applink_credentials", None)
+            if push is not None and await push(password) is not True:
+                # It may still hold another node's password: do not log in with that one.
+                return _refused("not_ready", "The BLE service is not reachable, try again")
+            worked = False
+            try:
+                result = await forward()
+                worked = result.get("success") is True
+            finally:
+                if not worked:
+                    await self._push_active()
+            if worked:
+                await asyncio.to_thread(applink_nodes.activate_node, db, host, token)
+            return result
+
+    async def _decrypt(self, token: str) -> str | None:
+        try:
+            return await asyncio.to_thread(self._box.decrypt, token, AAD)
+        except SecretBoxError:
+            logger.warning("App Link password of a saved node is unreadable; re-enter it")
+            return None
+
+
+def _refused(code: str, message: str) -> dict[str, Any]:
+    return {"success": False, "message": message, "error_code": code}

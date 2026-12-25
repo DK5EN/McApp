@@ -47,6 +47,14 @@ def _unit_cases() -> list[tuple[str, bool]]:
             b"wlanpw" not in redact_wire_payload(b'D{"TYP":"SW","PW":"wlanpw","X":1}')
             and b'"PW":1' in redact_wire_payload(b'D{"TYP":"AL","PW":1}'),
         ),
+        (
+            "S6d AX1.PASS true/false is a flag: kept in the register and on the wire, text masked",
+            redact_register("AX1", {"PASS": True})["PASS"] is True
+            and redact_register("AX1", {"PASS": False})["PASS"] is False
+            and redact_register("AX1", {"PASS": "12345"})["PASS"] == "***"
+            and b'"PASS":true' in redact_wire_payload(b'D{"TYP":"AX1","PASS":true}')
+            and b"12345" not in redact_wire_payload(b'D{"TYP":"AX1","PASS":12345}'),
+        ),
         ("S6 ALPW flag is not a secret", masked["ALPW"] == 1),
         ("S7 generic *PWD key masked", redact_register("X", {"NEWPWD": "a"})["NEWPWD"] == "***"),
         ("T1 --passwd masked", cmd("--passwd secret") == "--passwd ***"),

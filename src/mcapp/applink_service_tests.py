@@ -384,8 +384,9 @@ async def _route_cases(env: _Env, rec: Any) -> None:
         rec(
             "applink: password pushed before the forward",
             r.status_code == 200
-            and client.events == ["push", "ensure"]
-            and client.pushed == [SECRET]
+            # The stub refuses the connect, so the active password is put back afterwards.
+            and client.events == ["push", "ensure", "push"]
+            and client.pushed == [SECRET, SECRET]
             and client.ensure_calls[-1] == (_NODE_IP, None, "applink"),
         )
 

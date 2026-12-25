@@ -34,6 +34,24 @@ SN2 = {"TYP": "SN2", "GWS": 1, "BLED": 1, "CHGLED": 0, "BEEP": 1}
 AL = {"TYP": "AL", "ON": 1, "IP": "192.168.1.50", "PORT": 8002, "PW": 1, "SES": 0}
 NEW_FRAMES = (IS2, SN2, AL)
 
+# `--getset` answers (firmware docs/app-registers.md): one per topic packet.
+TOPIC_FRAMES: tuple[dict[str, object], ...] = (
+    {"TYP": "SY", "WIFI": True, "BLE": True, "RM": True, "RMS": False},
+    {"TYP": "TL1", "PTIME": 15, "PARM": "temp,hum", "UNIT": "C,%", "VALUES": "temp,hum"},
+    {"TYP": "TL2", "FORMAT": "none", "EQNS": "none"},
+    {"TYP": "ST", "MODE": "list", "HOLD": 24, "SLOTS": 50, "USED": 3, "NOTE": True},
+    {"TYP": "STL", "CALLS": "OE1KBC-4,DK5EN-14"},
+    {"TYP": "UP", "MODE": 1, "CHAN": 0, "DAY": 0, "DELAY": 3, "TIME": 180},
+    {"TYP": "BP", "ON": True, "ALARM": False, "TIME": 60},
+    {"TYP": "PF", "VALS": "press,hum,temp", "PTIME": 0},
+    {"TYP": "AX1", "ON": False, "SRV": "euro.aprs2.net", "PORT": 14580, "PASS": True},
+    {"TYP": "AX2", "FLD": "wind,gust,t:main,hum,b:qnh"},
+    {"TYP": "BC", "CALLS": "DL1ABC,DL2XYZ-12"},
+    {"TYP": "INA", "N": ["Relay 1", "", "", "", "", "", "", ""]},
+    {"TYP": "INB", "N": ["", "", "", "", "", "", "", ""]},
+    {"TYP": "DP", "CONTR": 255},
+)
+
 
 def _copies_identical() -> bool:
     """ble_service cannot import mcapp, so it carries a copy; drift would split behaviour."""
@@ -65,10 +83,20 @@ def _test_table(record: _RecordFn) -> None:
         and "CONFFIN" not in register_types.REGISTER_TYPES,
     )
     record(
-        "every command in COMMAND_REGISTERS answers with registers from the table, "
-        "and together they cover the table",
+        "every command in COMMAND_REGISTERS answers with registers from the sweep table, "
+        "and together they cover it",
         {t for ts in register_types.COMMAND_REGISTERS.values() for t in ts}
-        == set(register_types.REGISTER_TYPES),
+        == set(register_types.SWEPT_REGISTER_TYPES),
+    )
+    topics = [t for ts in register_types.TOPIC_REGISTERS.values() for t in ts]
+    record(
+        "the --getset registers are cached (REGISTER_TYPES), never swept, never required",
+        set(topics) == {f["TYP"] for f in TOPIC_FRAMES}
+        and set(topics) <= set(register_types.REGISTER_TYPES)
+        and not set(topics) & set(register_types.SWEPT_REGISTER_TYPES)
+        and not set(topics) & register_types.REQUIRED_REGISTER_TYPES
+        and len(set(register_types.REGISTER_TYPES)) == len(register_types.REGISTER_TYPES)
+        and not any("getset" in cmd for cmd in register_types.COMMAND_REGISTERS),
     )
 
 
@@ -78,11 +106,12 @@ def _test_dispatch(record: _RecordFn) -> None:
     logger.addHandler(counter)
     try:
         outputs = [dispatcher(dict(frame), "DK5EN") for frame in NEW_FRAMES]
+        topics = [dispatcher(dict(frame), "DK5EN") for frame in TOPIC_FRAMES]
     finally:
         logger.removeHandler(counter)
     record(
-        "dispatcher accepts IS2, SN2 and AL without a WARNING",
-        counter.count == 0 and all(o is not None for o in outputs),
+        "dispatcher accepts IS2, SN2, AL and the --getset packets without a WARNING",
+        counter.count == 0 and all(o is not None for o in [*outputs, *topics]),
     )
     record(
         "dispatcher keeps the register keys (CHG, BEEP, IP)",
@@ -107,6 +136,13 @@ def _test_ble_service_cache(record: _RecordFn) -> None:
             all(cache.get(f["TYP"]) == f for f in NEW_FRAMES),
         )
         cache.clear()
+        for topic_frame in TOPIC_FRAMES:
+            ble_main._cache_register_if_applicable(dict(topic_frame))
+        record(
+            "ble_service register cache stores every --getset packet",
+            all(cache.get(str(f["TYP"])) == f for f in TOPIC_FRAMES),
+        )
+        cache.clear()
         for typ in ("CONFFIN", "MH"):
             ble_main._cache_register_if_applicable({"TYP": typ})
         record("ble_service register cache still excludes CONFFIN and MH", not cache)
@@ -123,6 +159,12 @@ async def _test_mcapp_cache_and_replay(record: _RecordFn) -> None:
     record(
         "mcapp cached_ble_registers keeps IS2, SN2 and AL (the set an SSE reconnect replays)",
         all(router.cached_ble_registers.get(f["TYP"]) == f for f in NEW_FRAMES),
+    )
+    for topic_frame in TOPIC_FRAMES:
+        await router.publish("ble_client", "ble_notification", dict(topic_frame))
+    record(
+        "mcapp caches every --getset packet unchanged (AX1.PASS stays a true/false flag)",
+        all(router.cached_ble_registers.get(str(f["TYP"])) == f for f in TOPIC_FRAMES),
     )
     # The replay loop in SSEManager maps each cached frame to an event by
     # `_get_event_type`; a live BLE frame carries src_type "ble_remote".

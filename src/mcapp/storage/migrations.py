@@ -1172,6 +1172,25 @@ class MigrationsMixin(StorageBase):
                     )
                     _set_schema_version(conn, 50)
 
+                if current_version < 51:  # noqa: PLR2004 - schema migration step
+                    # App Link: the saved nodes, each with its own password. `active` marks the
+                    # node whose password also stands in applink_credentials.
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS applink_nodes (
+                            host TEXT PRIMARY KEY,
+                            call TEXT,
+                            hw TEXT,
+                            fw TEXT,
+                            password_enc TEXT,
+                            active INTEGER NOT NULL DEFAULT 0,
+                            updated_at INTEGER NOT NULL
+                        )
+                        """
+                    )
+                    logger.info("Migration v%d → v51: created applink_nodes", current_version)
+                    _set_schema_version(conn, 51)
+
         await asyncio.to_thread(_init_db)
 
         # Initialize bucket accumulators from existing signal_log

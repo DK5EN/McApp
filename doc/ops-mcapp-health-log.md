@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §88, 2026-12-25 10:48 CET, pre-release sweep before production v2.2.6 (box on v2.2.5, 16 h up), green, zero findings; v2.2.6 itself had no soak (operator decision); W35 and W36 open.
+**Newest run:** §90, 2026-12-25 18:15 CET, pre-release sweep of `v2.2.7-dev.2` (1 h 42 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4223,3 +4223,43 @@ Stall records since the start (16 h): `handler` 6 stall + 1 critical (2.7 s), `h
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no OOM or undervoltage, no `mmc1` or `brcmfmac` lines in the kernel log (W36 did not repeat in 16 h).
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 89. 2026-12-25 10:54 CET — post-release sweep of production v2.2.6 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp's Update page. Released without a soak (§88), so this short window is the first real run of v2.2.6.
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.6", "slot": 1, "converge": "ok", "duration_s": 154}` |
+| Running  | `webapp/version.html` v2.2.6, slot-1 (= `current`), `mcapp` up since 10:53:14 CET; v2.2.5 stays in slot-2              |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 50 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot; MeshCom 5 logs that it is off                                 |
+
+Measured values: 2 `msg` and 9 `pos` rows in the last 5 min; 26 516 messages (27 009 before; the start-up prune removes older than 30 days, `pos` and `ack` older than 8), 176 stations, DB 104 MB + 3 MB WAL. `{CET}` beacon 12 s ago, heartbeat 27 s, uptime and coverage 24 h 100 %. `udp_target_kind` `first_seen` 35 s after the start, `identified` was not awaited; no untrusted sources. Disk 12 %, MemAvailable 180 MB, swap 37 MB used, load 2.75 right after the start, 49.9 °C. RSS: `mcapp` 100 MB, `mcapp-ble` 48 MB, `caddy` 28 MB.
+
+- **Checked in Chrome on the live box:** DB3MAR-12 sent only temp2 in the last 24 h (44 rows, no temp1) and its chart shows "Temp 2" and humidity without an empty temperature line. The station list shows 6 °C for DD7MH-55, also temp2 only. No console errors.
+- **Not checked:** the 7 day and 1 year weather views, and the browser AI with a real model on `@litert-lm/core` 0.21.0.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 90. 2026-12-25 18:15 CET — pre-release sweep before production v2.2.7 (v2.2.7-dev.2, 1 h 42 min up)
+
+**Verdict: green, zero findings.** Short soak: 1 h 42 min at the operator's decision. Different from the soaked tree: `sse-starlette` 4.0.1 to 4.0.2 in both locks, covered by the gate only.
+
+| Anchor   | Value                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.7-dev.2, slot-2 (= `current`), `mcapp` up since 16:33:43 CET                     |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                           |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11; node 4.41a, build 20261225-162549 |
+
+Measured values: last hour 7 `msg`, 110 `pos`, 335 signal rows; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 311 s ago, heartbeat 22 s, uptime and coverage 24 h 100 %. `udp_target_kind` `identified`, no untrusted sources. 26 826 messages, 176 stations, DB 99 MB + 3 MB WAL. Disk 12 %, MemAvailable 193 MB, swap 22 MB used, load 0.10, 41.3 °C. RSS: `mcapp` 94 MB, `mcapp-ble` 46 MB, `caddy` 33 MB.
+
+- **Checked on the live box:** the three Frames builders load the settings of DK5EN-98; the node has no weather sensor, so "no reading" is right. The Devices tab found five nodes.
+- **Not checked:** saving a frame setting to a real node, an App Link connect with a per-node password, the stall records.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no tracebacks, no pending reboot marker. `vapid.json` 0600.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open, the kernel log was not read.

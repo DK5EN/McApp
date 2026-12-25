@@ -306,3 +306,9 @@ Plan and decisions: webapp `docs/2026-12-24_1000-mecp-plan.md`. Rules: `src/mcap
 - **On-air test between two own nodes** (operator decision 2026-12-24: later). Send `MECP/3/D01` as a direct message from one own node to the other, never a MAYDAY and never to a public group. Check on the receiving side: the card with the EXERCISE banner, the original text, and the acknowledgement. It transmits, so ask the operator first and let them name both nodes.
 - **A real push on a phone:** the decoded notification is tested in Chromium with a simulated push, not yet on an iPhone or Android phone.
 - The stricter endpoint rules planned as "push contract v14" in B31 now need version 15.
+
+## B36 — frame builders and saved nodes follow-ups (2026-12-25)
+
+- **Free GPIO list on the Pins card:** the node knows which pins its board has free (its web page shows them), but no register reports it. Needs a `--getset pins` topic in the firmware. Until then the node refuses a wrong pin and the row says the new value did not come back.
+- **Decimals in telemetry:** `--format` is stored by the node and never read when it builds the frame. Offer the field once the firmware uses it.
+- **Real node:** the Frames tab is tested with the simulated node only; DK5EN-98 runs a firmware without `--getset`.
