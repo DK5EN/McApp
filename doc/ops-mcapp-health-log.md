@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §87, 2026-12-24 18:28 CET, post-release sweep of production v2.2.5 (1 min after the deploy), green, zero findings, new watch point W36 (WiFi chip read errors); W35 open until the next real outage.
+**Newest run:** §88, 2026-12-25 10:48 CET, pre-release sweep before production v2.2.6 (box on v2.2.5, 16 h up), green, zero findings; v2.2.6 itself had no soak (operator decision); W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4205,3 +4205,21 @@ Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble
 Watch points: W32, W33, W34 and W35 stay open, not re-measured.
 
 - **W36 (new): single read errors of the WiFi chip.** The kernel logged `mmc1: Controller never released inhibit bit(s)` with a `brcmfmac` read error once on 2026-12-20 14:25 and once on 2026-12-24 18:11. `mmc1` is the WiFi chip, not the SD card (`mmc0`). No effect seen. It counts as a finding if it repeats within a day or the network drops with it.
+
+## 88. 2026-12-25 10:48 CET — pre-release sweep before production v2.2.6 (box on v2.2.5, 16 h up)
+
+**Verdict: green, zero findings. This signs off the box, not the new code: v2.2.6 has no dev release and no soak.** The operator chose to go straight to production after being told so. New in v2.2.6 is webapp code only (weather charts for stations that only send temp2, `@litert-lm/core` 0.21.0, four transitive lock bumps); the backend differs from v2.2.5 by the version number. `gate.sh mcproxy` and `gate.sh webapp` both ended `GATE: PASS` on that tree, run side by side.
+
+| Anchor   | Value                                                                               |
+| -------- | ----------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.5, slot-2 (= `current`), `mcapp` up since 12-24 18:27:34 |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active   |
+| Versions | schema 50 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11            |
+
+Measured values: last hour 17 `msg`, 110 `pos`, 321 signal rows; last 16 h 104 / 1461 / 5115; 0 unclassified, 0 `{CET}` rows. `{CET}` beacon 288 s ago, heartbeat 13 s, uptime and coverage 24 h 100 %. `udp_target_kind` `identified`, no untrusted sources. 27 009 messages, 176 stations, DB 104 MB + 4 MB WAL. Disk 12 %, MemAvailable 202 MB, swap 62 MB used, load 0.13, 42.4 °C, `throttled=0x0`. RSS: `mcapp` 96 MB, `caddy` 31 MB, `mcapp-ble` 20 MB.
+
+Stall records since the start (16 h): `handler` 6 stall + 1 critical (2.7 s), `http` 4 stall + 2 critical (6.6 s), `loop_lag` 10 stall + 1 critical (1.4 s), `pool_wait` 1 stall. Counts only, the causes were not looked at.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no OOM or undervoltage, no `mmc1` or `brcmfmac` lines in the kernel log (W36 did not repeat in 16 h).
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
