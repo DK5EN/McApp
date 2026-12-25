@@ -5,6 +5,46 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.5 (2026-12-24)
+
+**McApp shows emergency messages with MECP codes as a readable card in your language and has a form to write them.** Nobody needs to act.
+
+> Update from the Update page as usual. The database schema stays at 50, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+
+### Highlights
+
+- **MECP codes become readable.** MECP is a set of short codes for emergency messages. A text such as `MECP/1/M01 2pax` appears as a card with severity, meaning, number of people and position. The original text stays one tap away.
+- **21 languages.** The card follows the language of your browser. You can choose another one in Settings > General > Emergency codes (MECP). It also works without internet.
+- **A form writes the message for you.** The "MECP" button is next to the message field. Choose a severity and at least one code, then check the preview.
+- **MAYDAY and URGENT ask before they go out.** The question names the destination.
+- **Exercises are marked.** With "This is an exercise" switched on, the card says EXERCISE at every severity.
+- **Message text is pure white in dark mode** and easier to read.
+
+### Backend (MCProxy)
+
+- **MECP messages are never hidden** by the spam filter or by blocked texts. A blocked station stays blocked.
+- **MAYDAY and URGENT always send a push notification**, whatever groups you chose. Exercises follow your choice, and direct messages between two other stations do not notify.
+
+### Frontend (webapp)
+
+- **Notifications show the meaning of the codes.** Severity and sender are in the title.
+- **On the air MECP is plain text.** A station without MECP support sees the codes as they were sent.
+- The help has a new section on MECP.
+- Dependency updates: chart.js 4.6.4, vue-router 5.7.7.
+- The MECP language files are from the MECP project (CC BY 4.0).
+
+### Known gaps
+
+- **MECP was not tested on the air.** Reading and writing were checked with automated tests only, among them the 120 official MECP test cases.
+- **Notifications were tested in a desktop browser with a simulated push**, not on an iPhone or Android phone.
+- **Nothing proves who sent an emergency message.** The card shows what the sender wrote.
+- **Short time on the box.** The MECP version ran on one Raspberry Pi Zero 2 W for about three hours, the white message text for minutes, both without warnings (2026-12-24). The dependency updates came after that and were covered by the automated tests only.
+
+### Upgrade notes
+
+- Nothing to do after the update.
+- If the page still looks the same, reload it or accept the update banner.
+
 ## v2.2.4 (2026-12-24)
 
 **The RF Monitor now understands the new log format of the node firmware as well as the old one.** Nobody needs to act; if your node has a password, McApp can now use it for the debug console too.
