@@ -195,6 +195,14 @@ The node tells the client its TX queue is filling with chat frames from its OWN 
 
 - **`... NOT SENT - <text>` becomes `send_failed`** with the ORIGINAL `dst` + `msg` from `RecentOutbound` (64 entries, 60 s window), because the webapp matches the bubble by exact `dst` + `msg`. The node cuts the text at 120 bytes (+ `...`), turns `"`, `\` and control bytes into spaces, and escapes `{` to `(` in a DM (except a leading `{ping}`/`{SET}`); the matcher tries both forms. **No match (stale replay after a reconnect, or not ours) publishes nothing**: a wrong red bubble is worse than none.
 
+## Settings on Request (`--getset <topic>`)
+
+Firmware fork-dev from 2026-12-25 (`docs/app-registers.md` there) answers `--getset <topic>` with one or two settings registers (`SY TL1 TL2 ST STL UP BP PF AX1 AX2 BC INA INB DP`). `TOPIC_REGISTERS` in `register_types.py` (both copies) lists them.
+
+- **They are cached and replayed, never swept.** `COMMAND_REGISTERS` covers `SWEPT_REGISTER_TYPES` only; the webapp asks when a Node Admin section opens and stops at the first `--wrong command --getset`. Do not add the topics to the connect sweep.
+- **A missing key means the board lacks the feature.** `AX1.PASS` is a true/false flag: `secret_redact` never masks booleans.
+- Without a node: `MC5_FRONTEND=../webapp scripts/mc5_demo.sh start` (`mc5_fake_topics.py` answers all topics).
+
 ## Node Secrets (decision D2)
 
 The node sends its BLE PIN (`I.BPIN`) and web password (`SN1.WSPWD`) in clear. `secret_redact.py` replaces set values with `"***"` before the register cache, SSE replay and RF monitor; `--webpwd`/`--passwd`/`--btcode`/`--setpwd`/`--aprsis pass` arguments are masked in command echoes, logs, toasts, the DBG console, the wire log and stall records (`stall_redact.py`, which also masks `pin`/`*_pin` keys). There is no reveal route; the webapp shows "set"/"not set" and masks the same arguments in its confirm dialogs. A new secret-bearing command goes into BOTH lists.

@@ -31,6 +31,14 @@ REGISTERS: dict[str, dict[str, Any]] = {
     "I": {"TYP": "I", "FWVER": "4.41", "FWSUB": "a", "CALL": OWN, "ID": "0x0097", "HWID": 43},
     "SN": {"TYP": "SN", "GW": 0, "MESH": 1},
     "G": {"TYP": "G", "LAT": 48.2082, "LON": 16.3738, "ALT": 190},
+    "IO": {
+        "TYP": "IO",
+        "MCP23017": True,
+        "AxOUT": "11000000",
+        "AxVAL": "10000000",
+        "BxOUT": "00000000",
+        "BxVAL": "00000000",
+    },
     "SA": {"TYP": "SA", "ATXT": "DK5EN-97 fake node"},
 }
 

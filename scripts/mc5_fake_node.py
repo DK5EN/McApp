@@ -42,6 +42,7 @@ from mc5_fake_scenarios import (
     now_ms,
 )
 from mc5_fake_service import serve
+from mc5_fake_topics import TopicSettings
 
 from mcapp.mc5 import link
 from mcapp.mc5_service_fake import _nf, f_rx_data, f_sent, f_state
@@ -135,6 +136,7 @@ class FakeNode:
         self.blocks_moved = 0
         self.last_out: tuple[int, int, str, bytes] | None = None
         self.key_times: list[float] = []
+        self.topics = TopicSettings()
         self._counter = 0
         self._xid = 0x0100
         # the one text being collected: (reference, priority, destination), next piece, bytes
@@ -228,6 +230,9 @@ class FakeNode:
         if cmd.startswith("--listen "):
             self.set_listen(5 if cmd.split()[1] == "5" else 4)
             return
+        for packet in self.topics.answer(cmd):
+            self.push(packet)
+        self.topics.apply(cmd)
         for typ in COMMAND_REGISTERS.get(cmd.split(maxsplit=1)[0], ()):
             if typ in REGISTERS:
                 self.push(REGISTERS[typ])

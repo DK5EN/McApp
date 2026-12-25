@@ -16,7 +16,8 @@ Secret keys and their "unset" forms (kept as is, so the webapp can tell
 
 Any other register key whose name contains PWD, PASS, SECRET, TOKEN, HMAC or
 CRED is treated the same way (a subset of the firmware's `extRegKeyIsSecret`
-denylist, `ext_reg.h`); its unset forms are "", 0, None and False. `ALPW`
+denylist, `ext_reg.h`); its unset forms are "", 0, None. A true/false value is
+never masked: it only says whether a secret is set (`AX1.PASS`). `ALPW`
 (AL.PW and I.ALPW are 0/1 "a password is set" flags) are NOT secrets and
 pass untouched.
 
@@ -85,6 +86,8 @@ def _is_set_pw(key: str, value: Any) -> bool:
 
 
 def _is_unset(key: str, value: Any) -> bool:
+    if isinstance(value, bool):
+        return True  # a flag ("a passcode is stored", `AX1.PASS`) reveals no secret
     forms = _UNSET.get(key.upper(), _GENERIC_UNSET)
     # `0 == False` and `"" == 0` are handled by identity of type below.
     return any(value == form and type(value) is type(form) for form in forms)
