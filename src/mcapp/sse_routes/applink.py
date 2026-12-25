@@ -1,4 +1,4 @@
-"""App Link routes: password (PUT/GET/DELETE) and node discovery.
+"""App Link routes: password, saved nodes and node discovery.
 
 LAN-only like Node Admin: every route refuses a foreign Host or Origin with
 Node Admin's own helpers. The PUT body is parsed by hand, never a pydantic
@@ -13,7 +13,7 @@ import json
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..applink_service import ApplinkService
+from ..applink_service import ApplinkService, normalize_password
 from ..weblite import APIRouter, Depends, HTTPException, Request
 from .node_admin import check_lan_request
 
@@ -36,22 +36,25 @@ def is_applink_address(value: str) -> bool:
     return any(ip in net for net in _PRIVATE_V4)
 
 
-async def prepare_applink_connect(
-    request: Request,
-    device_address: str,
-    allowed_origins: Sequence[str],
-    service: ApplinkService | None,
+def check_applink_connect(
+    request: Request, device_address: str, allowed_origins: Sequence[str]
 ) -> None:
-    """Gate an App Link connect (LAN-only, private IPv4 literal) and push the password first.
-
-    ble_service holds the password in RAM only, so it must have it before the forward.
-    One attempt only: the retrying push belongs to the status hook, not to a user request.
-    """
+    """Gate an App Link connect: LAN-only, private IPv4 literal."""
     check_lan_request(request, allowed_origins, "App Link")
     if not is_applink_address(device_address):
         raise HTTPException(status_code=400, detail="App Link needs a private IPv4 address")
-    if service is not None:
-        await service.push_once()
+
+
+async def connect_applink(
+    ble: Any, service: ApplinkService | None, address: str, pin: int | None
+) -> dict[str, Any]:
+    """The connect forward, with this node's own password in ble_service."""
+
+    async def _forward() -> dict[str, Any]:
+        result: dict[str, Any] = await ble.ensure_connected(address, pin, "applink")
+        return result
+
+    return await _forward() if service is None else await service.connect(address, _forward)
 
 
 def _parse_password(raw: bytes) -> str:
@@ -70,6 +73,23 @@ def _parse_password(raw: bytes) -> str:
     ):
         raise invalid
     return data["password"]
+
+
+def _parse_node(raw: bytes) -> tuple[str, dict[str, Any], str | None]:
+    """(address, call/hw/fw, password or None); the password never appears in an error."""
+    try:
+        data = json.loads(raw) if len(raw) <= _BODY_MAX_BYTES else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="invalid node")
+    host = data.get("host")
+    if not isinstance(host, str) or not is_applink_address(host):
+        raise HTTPException(status_code=400, detail="App Link needs a private IPv4 address")
+    password = data.get("password")
+    if password is not None and not isinstance(password, str):
+        raise HTTPException(status_code=400, detail=_PASSWORD_INVALID)
+    return host, data, password
 
 
 def build_applink_router(
@@ -100,6 +120,29 @@ def build_applink_router(
         await service.clear_password()
         return {"set": False}
 
+    @router.get("/api/applink/nodes")
+    async def get_nodes() -> dict[str, Any]:
+        return {"nodes": await service.nodes()}
+
+    @router.put("/api/applink/nodes")
+    async def put_node(request: Request) -> dict[str, Any]:
+        host, info, password = _parse_node(await request.body())
+        if password is not None:
+            try:
+                normalize_password(password)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=_PASSWORD_INVALID) from None
+        try:
+            await service.save_node(host, info, password)
+        except ValueError:
+            raise HTTPException(status_code=409, detail="Too many saved nodes") from None
+        return {"nodes": await service.nodes()}
+
+    @router.delete("/api/applink/nodes/{host}")
+    async def delete_node(host: str) -> dict[str, Any]:
+        await service.delete_node(host)
+        return {"nodes": await service.nodes()}
+
     @router.get("/api/applink/discover")
     async def discover(timeout: float = 3.0) -> dict[str, Any]:  # noqa: ASYNC109 - HTTP query
         client = get_ble_client()
@@ -117,7 +160,8 @@ def build_applink_router(
 
 __all__ = [
     "build_applink_router",
+    "check_applink_connect",
     "check_lan_request",
+    "connect_applink",
     "is_applink_address",
-    "prepare_applink_connect",
 ]

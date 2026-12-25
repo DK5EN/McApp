@@ -85,6 +85,7 @@ _BODY_WITHHELD_EXACT = frozenset(
         "/api/qrz/credentials",
         # App Link: the node password, and the connect body that may carry a PIN.
         "/api/applink/password",
+        "/api/applink/nodes",
         "/api/ble/ensure_connected",
     }
 )

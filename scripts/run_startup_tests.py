@@ -73,6 +73,7 @@ from transport_manager_tests import run_transport_manager_tests
 from update_runner_tests import run_update_runner_tests
 from webapp_deploy_tests import run_webapp_deploy_tests
 
+from mcapp.applink_nodes_tests import run_applink_nodes_tests
 from mcapp.applink_r1_tests import run_applink_r1_tests
 from mcapp.applink_service_tests import run_applink_service_tests
 from mcapp.aprs_symbol_tests import run_aprs_symbol_tests
@@ -510,6 +511,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     applink_service_ok = await run_applink_service_tests()
     print(f"applink_service: {'PASS' if applink_service_ok else 'FAIL'}")
 
+    applink_nodes_ok = await run_applink_nodes_tests()
+    print(f"applink_nodes: {'PASS' if applink_nodes_ok else 'FAIL'}")
+
     applink_r1_ok = await run_applink_r1_tests()
     print(f"applink_r1: {'PASS' if applink_r1_ok else 'FAIL'}")
 
@@ -824,6 +828,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and node_admin_service_ok
         and node_admin_routes_ok
         and applink_service_ok
+        and applink_nodes_ok
         and applink_r1_ok
         and ble_transport_status_ok
         and node_admin_wiring_ok

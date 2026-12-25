@@ -28,6 +28,7 @@ _ON_OFF = {  # command -> (TYP, key)
     "--posparmkeep": ("PF", "KEEP"),
     "--uvtag": ("PF", "UVTAG"),
     "--tempswap": ("PF", "TSWAP"),
+    "--aprswx": ("AX1", "ON"),
 }
 _INTS = {
     "--dht": ("SY", "DHT"),
@@ -44,6 +45,8 @@ _INTS = {
     "--contrast": ("DP", "CONTR"),
     "--aprswxint": ("AX1", "INT"),
     "--aprsis port": ("AX1", "PORT"),
+    "--ptime": ("TL1", "PTIME"),
+    "--postime": ("PF", "PTIME"),
 }
 _TEXTS = {
     "--store": ("ST", "MODE"),
@@ -54,6 +57,14 @@ _TEXTS = {
     "--aprswxfields": ("AX2", "FLD"),
     "--aprsis server": ("AX1", "SRV"),
 }
+# Lists that may hold blanks: everything behind the command belongs to the value.
+_LISTS = {
+    "--parm": ("TL1", "PARM"),
+    "--unit": ("TL1", "UNIT"),
+    "--values": ("TL1", "VALUES"),
+    "--eqns": ("TL2", "EQNS"),
+}
+_LIST_BYTES = 49  # firmware buffer of 50 with its NUL
 _WORDS = {  # command -> (TYP, key, words in the order of the reported number)
     "--theme": ("DP", "THEME", ("auto", "dark", "light")),
     "--chatfont": ("DP", "FONT", ("s", "m", "l")),
@@ -79,7 +90,7 @@ def _initial() -> dict[str, Register]:
             "GPIOC": False,
             "DHT": 22,
         },
-        "TL1": {"PTIME": 15, "PARM": "Temp,Hum", "UNIT": "C,%", "VALUES": "temp,hum"},
+        "TL1": {"PTIME": 15, "PARM": "Temp,Hum", "UNIT": "degC,%", "VALUES": "temp,hum"},
         "TL2": {"FORMAT": "none", "EQNS": "none"},
         "ST": {"MODE": "list", "HOLD": 24, "SLOTS": 50, "USED": 3, "NOTE": True},
         "STL": {"CALLS": "DK5EN-98,DK5EN-99"},
@@ -142,6 +153,17 @@ class TopicSettings:
 
     def apply(self, cmd: str) -> None:
         """Takes a setter; an unknown command or value changes nothing."""
+        name, _, arg = cmd.strip().partition(" ")
+        if name in _LISTS:
+            typ, key = _LISTS[name]
+            # Like the node: 49 bytes at most, and no empty label or unit.
+            empty = name in {"--parm", "--unit"} and "" in [v.strip() for v in arg.split(",")]
+            if arg and not empty and len(arg.encode()) <= _LIST_BYTES:
+                self.values[typ][key] = arg
+            return
+        if cmd.startswith("--aprsis pass "):
+            self.values["AX1"]["PASS"] = True
+            return
         name, _, arg = cmd.strip().rpartition(" ")
         if name in _ON_OFF and arg in {"on", "off"}:
             typ, key = _ON_OFF[name]

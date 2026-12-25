@@ -28,8 +28,50 @@ MC4_SHARE = 0.6  # the switch to MeshCom 4 comes after this share of the image
 
 
 REGISTERS: dict[str, dict[str, Any]] = {
-    "I": {"TYP": "I", "FWVER": "4.41", "FWSUB": "a", "CALL": OWN, "ID": "0x0097", "HWID": 43},
-    "SN": {"TYP": "SN", "GW": 0, "MESH": 1},
+    "I": {
+        "TYP": "I",
+        "FWVER": "4.41",
+        "FWSUB": "a",
+        "CALL": OWN,
+        "ID": "0x0097",
+        "HWID": 43,
+        "BATP": 87,
+        "BATV": 4.02,
+        "GCB0": 20,
+        "GCB1": 232,
+    },
+    "SN": {
+        "TYP": "SN",
+        "GW": 0,
+        "MESH": 1,
+        "BLED": True,
+        "BTN": True,
+        "MSF": 11,
+        "MBW": 250,
+        "MCR": 6,
+    },
+    "SE": {"TYP": "SE", "BME": True, "BMXF": True, "OW": True, "OWPIN": 5, "USERPIN": 0},
+    "S1": {"TYP": "S1", "226": True, "226F": True, "WIND": True, "WINDP": 14, "WINDC": 2.4},
+    "AN": {"TYP": "AN", "APN": 7},
+    "W": {
+        "TYP": "W",
+        "TEMP": 21.4,
+        "TOUT": 3.8,
+        "HUM": 47.0,
+        "PRES": 989.2,
+        "QNH": 1013.4,
+        "ALT": 190,
+        "GAS": 0,
+        "CO2": 0,
+        "VBUS": 5.08,
+        "VSHUNT": 3.1,
+        "VAMP": 312.5,
+        "VPOW": 1587,
+        "WSPD": 12.4,
+        "WGST": 21.0,
+        "VOK": 0b10100111111,
+        "VBAD": 0,
+    },
     "G": {"TYP": "G", "LAT": 48.2082, "LON": 16.3738, "ALT": 190},
     "IO": {
         "TYP": "IO",
@@ -39,7 +81,7 @@ REGISTERS: dict[str, dict[str, Any]] = {
         "BxOUT": "00000000",
         "BxVAL": "00000000",
     },
-    "SA": {"TYP": "SA", "ATXT": "DK5EN-97 fake node"},
+    "SA": {"TYP": "SA", "ATXT": "Fake node", "NAME": "Martin", "SYMID": "/", "SYMCD": "#"},
 }
 
 
