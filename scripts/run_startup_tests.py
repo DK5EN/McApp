@@ -171,6 +171,7 @@ from mcapp.storage.conv_dedup_tests import run_conv_dedup_tests
 from mcapp.storage.conversation_key_tests import run_conversation_key_tests
 from mcapp.storage.convkey_backfill_tests import run_convkey_backfill_tests
 from mcapp.storage.delivery_rank_pin_tests import run_delivery_rank_pin_tests
+from mcapp.storage.echo_id_fill_tests import run_echo_id_fill_tests
 from mcapp.storage.ingest_dedup_tests import run_ingest_dedup_tests
 from mcapp.storage.internet_feed_state_tests import run_internet_feed_state_tests
 from mcapp.storage.keyed_summary_tests import run_keyed_summary_tests
@@ -549,6 +550,9 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
     ingest_dedup_ok = await run_ingest_dedup_tests()
     print(f"ingest_dedup: {'PASS' if ingest_dedup_ok else 'FAIL'}")
 
+    echo_id_fill_ok = await run_echo_id_fill_tests()
+    print(f"echo_id_fill: {'PASS' if echo_id_fill_ok else 'FAIL'}")
+
     meteo_ok = run_meteo_tests()
     print(f"meteo: {'PASS' if meteo_ok else 'FAIL'}")
 
@@ -841,6 +845,7 @@ async def main() -> int:  # noqa: PLR0915 - flat suite registry; one visible lin
         and message_axes_ok
         and origin_ok
         and ingest_dedup_ok
+        and echo_id_fill_ok
         and meteo_ok
         and msg_core_ok
         and push_ok
