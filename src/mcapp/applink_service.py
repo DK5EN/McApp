@@ -206,15 +206,15 @@ class ApplinkService:
         The password becomes the active one only when the connect worked. After a failure the
         previous one goes back: ble_service may return to the previous node, and a wrong login
         there counts towards the node's lockout. A node without a password is never tried with
-        another node's.
+        another one, also not with the password stored before the node list existed: only the
+        node that is connected with it is known to own it (`nodes` adds that one).
         """
+        await self.nodes()
         if self._connect_lock.locked():
             return _refused("busy", "Another App Link connect is running")
         async with self._connect_lock:
             db = self._storage.db_path
-            token, other_active = await asyncio.to_thread(applink_nodes.node_token, db, host)
-            if token is None and not other_active:
-                token = await self._read_token()  # stored before the node list existed
+            token = await asyncio.to_thread(applink_nodes.node_token, db, host)
             password = await self._decrypt(token) if token is not None else None
             if token is None or password is None:
                 return _refused("no_password", "No App Link password is stored for this node")

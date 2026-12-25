@@ -115,16 +115,13 @@ def activate_node(db: Path, host: str, token: str) -> None:
         _activate(conn, host, token)
 
 
-def node_token(db: Path, host: str) -> tuple[str | None, bool]:
-    """(password token of this node, whether another node is the active one)."""
+def node_token(db: Path, host: str) -> str | None:
+    """Password token of this node."""
     with db_read(db) as conn:
         row = conn.execute(
             "SELECT password_enc FROM applink_nodes WHERE host = ?", (host,)
         ).fetchone()
-        other = conn.execute(
-            "SELECT 1 FROM applink_nodes WHERE active = 1 AND host != ?", (host,)
-        ).fetchone()
-    return (row[0] if row else None), other is not None
+    return row[0] if row else None
 
 
 def console_token(db: Path, host: str) -> str | None:

@@ -376,6 +376,7 @@ async def _route_cases(env: _Env, rec: Any) -> None:
         )
 
         await env.service.set_password(SECRET)
+        await env.service.save_node(_NODE_IP, {}, SECRET)
         client.events.clear()
         client.pushed.clear()
         r = await c.post(
@@ -390,6 +391,8 @@ async def _route_cases(env: _Env, rec: Any) -> None:
             and client.ensure_calls[-1] == (_NODE_IP, None, "applink"),
         )
 
+
+async def _client_cases(rec: Any) -> None:
     # BLE body is byte-identical for an old ble_service
     sent: list[dict[str, Any] | None] = []
 
@@ -495,6 +498,7 @@ async def _run_all(rec: Any) -> None:
             try:
                 await _service_cases(env, rec)
                 await _route_cases(env, rec)
+                await _client_cases(rec)
                 await _stall_cases(env, rec)
             finally:
                 await env.storage.close()

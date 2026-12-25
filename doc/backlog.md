@@ -311,4 +311,4 @@ Plan and decisions: webapp `docs/2026-12-24_1000-mecp-plan.md`. Rules: `src/mcap
 
 - **Free GPIO list on the Pins card:** the node knows which pins its board has free (its web page shows them), but no register reports it. Needs a `--getset pins` topic in the firmware. Until then the node refuses a wrong pin and the row says the new value did not come back.
 - **Decimals in telemetry:** `--format` is stored by the node and never read when it builds the frame. Offer the field once the firmware uses it.
-- **Real node:** the Frames tab is tested with the simulated node only; DK5EN-98 runs a firmware without `--getset`.
+- **Real node:** saving telemetry and APRS-IS weather settings is tested with the simulated node only. Verified on DK5EN-98 on 2026-12-25: reading all three builders, saving the position interval, App Link login with the node's own password.
