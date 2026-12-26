@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §92, 2026-12-26 08:26 CET, pre-release sweep before production v2.2.8 (v2.2.8-dev.2, 19 min up), green, zero findings; W35 and W36 open.
+**Newest run:** §93, 2026-12-26 08:57 CET, post-release sweep of production v2.2.8 (3 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4306,5 +4306,30 @@ Measured values: last 1 h 7 `msg`, 121 `pos`, 317 signal rows, 0 unclassified; 2
 - **Not measured:** stall records.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the last 12 h, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 93. 2026-12-26 08:57 CET — post-release sweep of production v2.2.8 (3 min up)
+
+**Verdict: green, zero findings.** Installed from the Update page.
+
+v2.2.8 was published twice. The first one (08:35) was never installed: GitHub's public release list, which the Update page reads, did not show it for at least 15 min, although `releases/latest` did. The `tests` run on `main` also went red after 7 s because GitHub answered 503 for the version list of `setup-uv`; the restarted run passed. The operator had the tags, the release and its files deleted, and v2.2.8 was published again at 08:52 with the same app code. The only addition is a second download attempt in `tests.yml`. The list showed the second release at once.
+
+| Anchor   | Value                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| Runner   | `Finished: {"status": "success", "version": "v2.2.8", "slot": 1, "converge": "ok", "duration_s": 132}`      |
+| Running  | `webapp/version.html` v2.2.8, slot-1 (= `current`), `mcapp` up since 08:54:51 CET                           |
+| Slots    | slot-0 v2.2.8-dev.1, slot-2 v2.2.8-dev.2                                                                    |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                           |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                    |
+| Package  | exactly 3 test and JSON files in the slot; log line `MeshCom 5 is off in this build`                        |
+| Browser  | after the reload no waiting service worker; the composer shows the `!cmd` button, no MECP and no MC5 button |
+
+Measured values: last 1 h 18 `msg`, 107 `pos`, 315 signal rows, 0 unclassified; 24 429 messages (24 446 at 08:26; the start-up prune removes older than 30 days, `pos` and `ack` older than 8), 178 stations, DB 100 MB + 1 MB WAL. `{CET}` beacon 226 s ago, heartbeat 21 s, uptime and coverage 24 h 100 %. BLE connected. `udp_target_kind` `first_seen`, as after earlier updates, no untrusted sources. Disk 12 %, MemAvailable 185 MB, load 0.71, 46.7 °C. RSS: `mcapp` 98 MB, `mcapp-ble` 46 MB, `caddy` 28 MB.
+
+- **Stall records around the update:** critical records only between 08:54:04 and 08:55:20, longest `loop_lag` 1.7 s, longest request 3.5 s (`/api/classifier/templates`). None in the two minutes after that.
+- **`mcapp` RSS is 98 MB 2 min after the start** with two clients, against 66 MB in §91 1 min after the start. Same level as v2.2.8-dev.2 (102 MB, §92). To be compared after some hours.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the update, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
