@@ -5,16 +5,18 @@ Background: doc/archive/2026-09-18_2320-wifi-outage-postmortem.md. The in-sessio
 postinst restarted the link the ssh session rode on; the new build made
 NetworkManager try WPA3-SAE that the Zero 2 W cannot complete, and the box
 was gone until the SD card was repaired offline. Four rules came out of it,
-one function each in bootstrap/lib/packages.sh and bootstrap/lib/system.sh:
+in bootstrap/lib/network_guard.sh, packages.sh and system.sh:
 
-1. ``hold_network_packages`` / ``unhold_network_packages`` -- wpasupplicant
-   and network-manager are held for the apt phase and a pending upgrade is
-   reported, never applied inline. An operator's own hold is never released.
+1. ``hold_network_packages`` / ``unhold_network_packages`` -- wpasupplicant is
+   held for the apt phase and a pending upgrade is reported, never applied
+   inline. An operator's own hold is never released. network-manager is not
+   held (operator decision 2026-12-26) and upgrades with everything else.
 2. ``run_apt_detached`` -- apt runs as a transient systemd unit so a dropped
    session cannot interrupt dpkg; the exit status propagates; without systemd
    it runs inline.
 3. ``snapshot_link_state`` / ``verify_link_state`` -- the default route must
-   be back after the apt phase or the run stops with a diagnostic block.
+   be back after the upgrade and after the install, or the run stops with a
+   diagnostic block.
 4. ``configure_wpasupplicant_pin`` -- trixie only, idempotent by content,
    removes the hand-written predecessor; ``_mcapp_fstab_ensure_line`` puts the
    journal bind mount after the tmpfs line exactly once.
@@ -123,7 +125,7 @@ def _test_hold_and_report(tmp: Path, failures: list[str]) -> None:
     bin_dir.mkdir()
     _apt_stubs(
         bin_dir,
-        installed=("wpasupplicant",),
+        installed=("wpasupplicant", "network-manager"),
         held=(),
         pending="Inst wpasupplicant [2:2.10-24] (2:2.10-24+rpt1 Raspberry Pi:stable [arm64])",
     )
@@ -140,8 +142,8 @@ def _test_hold_and_report(tmp: Path, failures: list[str]) -> None:
         failures,
     )
     _check(
-        "HELD=wpasupplicant" in result.stdout,
-        "case 1: only the installed package is held",
+        "HELD=wpasupplicant" in result.stdout.splitlines(),
+        "case 1: only wpasupplicant is held",
         failures,
     )
     _check(
@@ -150,8 +152,8 @@ def _test_hold_and_report(tmp: Path, failures: list[str]) -> None:
         failures,
     )
     _check(
-        "apt-mark hold network-manager" not in calls,
-        "case 1: a package that is not installed is not held",
+        not any("network-manager" in c for c in calls if c.startswith("apt-mark")),
+        "case 1: network-manager is neither held nor released",
         failures,
     )
     _check(
@@ -166,8 +168,8 @@ def _test_hold_and_report(tmp: Path, failures: list[str]) -> None:
         failures,
     )
     _check(
-        "apt-get install --only-upgrade wpasupplicant network-manager" in result.stderr,
-        "case 1: console command shown",
+        result.stderr.rstrip().endswith("apt-get install --only-upgrade wpasupplicant"),
+        "case 1: console command names wpasupplicant only",
         failures,
     )
 
@@ -179,9 +181,20 @@ def _test_operator_hold_untouched(tmp: Path, failures: list[str]) -> None:
     _apt_stubs(
         bin_dir, installed=("wpasupplicant", "network-manager"), held=("wpasupplicant",), pending=""
     )
+    # A long hold list, wpasupplicant first: a reader that stops at the match (grep -q in a
+    # pipe) kills apt-mark with SIGPIPE, and under pipefail (mcapp.sh) the hold looks absent.
+    _write_stub(
+        bin_dir,
+        "apt-mark",
+        'echo "apt-mark $*" >> "$CALLS"\n'
+        '[ "$1" = showhold ] || exit 0\n'
+        "echo wpasupplicant\n"
+        "exec awk 'BEGIN { for (i = 0; i < 20000; i++) print \"filler-package-\" i }'\n",
+    )
     result = _run(
         tmp,
         bin_dir,
+        "set -eo pipefail\n"
         'hold_network_packages\necho "HELD=$MCAPP_TEMP_HELD"\nunhold_network_packages\n',
     )
     calls = _calls(tmp)
@@ -190,11 +203,7 @@ def _test_operator_hold_untouched(tmp: Path, failures: list[str]) -> None:
         f"case 2: driver exit {result.returncode}: {result.stderr}",
         failures,
     )
-    _check(
-        "HELD=network-manager" in result.stdout,
-        "case 2: only the package without an operator hold is held",
-        failures,
-    )
+    _check("HELD=" in result.stdout.splitlines(), "case 2: nothing is held by us", failures)
     _check(
         "apt-mark hold wpasupplicant" not in calls,
         "case 2: operator's hold is not re-issued",
@@ -205,7 +214,6 @@ def _test_operator_hold_untouched(tmp: Path, failures: list[str]) -> None:
         "case 2: operator's hold is never released",
         failures,
     )
-    _check("apt-mark unhold network-manager" in calls, "case 2: our own hold is released", failures)
     _check("Deferred" not in result.stderr, "case 2: nothing pending, nothing reported", failures)
 
 
@@ -309,6 +317,38 @@ def _test_link_guard(tmp: Path, failures: list[str]) -> None:
         "associating -> disconnected" in result.stderr, "case 4: journal tail is printed", failures
     )
     _check("VERIFY3_OK" in result.stdout, "case 4: offline before apt is not a failure", failures)
+
+
+def _test_link_checked_before_install(tmp: Path, failures: list[str]) -> None:
+    """The upgrade may restart NetworkManager, so the install waits for the link."""
+    bin_dir = tmp / "bin7"
+    bin_dir.mkdir()
+    _write_stub(bin_dir, "apt-get", "exit 0\n")
+    script = (
+        "wait_for_apt_lock() { :; }; ensure_apt_swap() { :; }; configure_locale() { :; }\n"
+        "snapshot_link_state() { :; }; hold_network_packages() { :; }\n"
+        "unhold_network_packages() { :; }; restore_unattended_upgrades() { :; }\n"
+        'remove_apt_swap() { echo "STEP swap-removed"; }\n'
+        'run_apt_detached() { echo "STEP $2"; }\n'
+        'verify_link_state() { echo "STEP verify"; return "$LINK_RC"; }\n'
+        'install_apt_deps; echo "RC=$?"\n'
+    )
+    up = _run(tmp, bin_dir, script, env={"LINK_RC": "0"})
+    steps = [ln[5:] for ln in up.stdout.splitlines() if ln.startswith("STEP ")]
+    _check(
+        steps == ["upgrade", "verify", "install", "swap-removed", "verify"],
+        f"case 7: link verified between upgrade and install: {steps}",
+        failures,
+    )
+    _check("RC=0" in up.stdout, "case 7: link up, phase succeeds", failures)
+    down = _run(tmp, bin_dir, script, env={"LINK_RC": "1"})
+    steps = [ln[5:] for ln in down.stdout.splitlines() if ln.startswith("STEP ")]
+    _check(
+        steps == ["upgrade", "verify", "swap-removed"],
+        f"case 7: lost link stops before the install and cleans up: {steps}",
+        failures,
+    )
+    _check("RC=1" in down.stdout, "case 7: lost link fails the phase", failures)
 
 
 # ── 4. wpasupplicant pin + journal bind line ─────────────────────────────────
@@ -457,11 +497,12 @@ def run_bootstrap_network_safety_tests() -> bool:
         _test_operator_hold_untouched(tmp, failures)
         _test_run_apt_detached(tmp, failures)
         _test_link_guard(tmp, failures)
+        _test_link_checked_before_install(tmp, failures)
         _test_wpasupplicant_pin(tmp, failures)
         _test_fstab_bind_line(tmp, failures)
     for f in failures:
         print(f"  FAIL: {f}")
-    print(f"bootstrap_network_safety: {len(failures)} failure(s) across 6 cases")
+    print(f"bootstrap_network_safety: {len(failures)} failure(s) across 7 cases")
     return not failures
 
 

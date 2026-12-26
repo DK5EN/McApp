@@ -4,7 +4,7 @@
 |---|---|
 | ID | POL-004 |
 | Status | REVIEWED (approved by owner 2026-11-10) |
-| Last changed | 2026-11-10 |
+| Last changed | 2026-12-26 (network-manager hold removed, operator decision) |
 | Owner | Martin Werner (approved 2026-11-10) |
 | Next review due | 2027-05-10 |
 | Applies to | the mcapp.local box and every managed box; `bootstrap/`, `scripts/update-runner.py` |
@@ -21,12 +21,12 @@ upgrade must not remove them. Each guard states what it is and how to check it.
 - **Why:** the `+rpt1` build forces SAE and drops the Zero 2 W off WiFi (ADR-0014).
 - **Do not** remove the pin, or upgrade wpasupplicant inline, until the removal criteria in the plan hold.
 
-### 1.2 network-manager hold
+### 1.2 network-manager: no hold
 
-- **What:** `apt-mark hold network-manager` on mcapp.local.
-- **Status:** the operator's decision (2026-10-25). The bootstrap holds it only during the apt phase and treats
-  a pre-existing hold as the operator's.
-- **Do not** unhold it. Removal needs the operator.
+- **What:** network-manager is not held, neither on mcapp.local nor by the bootstrap. It upgrades with the rest.
+- **Status:** the operator's decision (2026-12-26). It replaces the hold of 2026-10-25.
+- **Do not** put the hold back. The guard against WiFi loss is the wpasupplicant pin (1.1) and the link check
+  after each apt step.
 
 ### 1.3 Operator firewall file
 
@@ -71,7 +71,7 @@ ssh mcapp.local 'apt-mark showhold; ls /etc/apt/preferences.d/; grep -A2 wpasupp
 ssh mcapp.local 'test -f /var/lib/mcapp/reboot-required && echo "reboot required" || echo "up to date"'
 ```
 
-Expected: `network-manager` and `wpasupplicant` in the holds list (`wpasupplicant` for mcapp only), the pin file present,
+Expected: only `wpasupplicant` in the holds list (mcapp only), the pin file present,
 and `Pin: version 2:2.10-24`.
 
 ## 4. Exceptions
