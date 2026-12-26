@@ -34,6 +34,20 @@ jobs:
         # turns off for pull_request_target / workflow_run / release (cache
         # poisoning). The cache is enabled explicitly below and this workflow
         # triggers on none of those events, so the bump is a no-op for us.
+        id: uv
+        continue-on-error: true
+        uses: astral-sh/setup-uv@v10.3.2
+        with:
+          enable-cache: true
+
+      # The action reads its version list from raw.githubusercontent.com and does not retry: one
+      # 503 there turned the v2.2.8 run on main red before any test ran (2026-12-26).
+      - name: Wait before the second attempt
+        if: steps.uv.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install uv (second attempt)
+        if: steps.uv.outcome == 'failure'
         uses: astral-sh/setup-uv@v10.3.2
         with:
           enable-cache: true
