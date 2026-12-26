@@ -98,6 +98,7 @@ async def _push_cases(rec: Any) -> None:
         try:
             svc = env.service
             await svc.set_password(SECRET)
+            await svc.save_node(_NODE_IP, {}, SECRET)
 
             class _St:
                 awaiting_credentials = True

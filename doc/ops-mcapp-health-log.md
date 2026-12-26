@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §90, 2026-12-25 18:15 CET, pre-release sweep of `v2.2.7-dev.2` (1 h 42 min up), green, zero findings; W35 and W36 open.
+**Newest run:** §92, 2026-12-26 08:26 CET, pre-release sweep before production v2.2.8 (v2.2.8-dev.2, 19 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4263,3 +4263,48 @@ Measured values: last hour 7 `msg`, 110 `pos`, 335 signal rows; 0 unclassified, 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp` and `mcapp-ble` since the start, no tracebacks, no pending reboot marker. `vapid.json` 0600.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open, the kernel log was not read.
+
+## 91. 2026-12-25 18:27 CET — post-release sweep of production v2.2.7 (1 min after the deploy)
+
+**Verdict: green, zero findings.** Deployed from the webapp's Update page after a soak of under 2 h (§90).
+
+| Anchor   | Value                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Runner   | `[UPDATE-RUNNER] Finished: {"status": "success", "version": "v2.2.7", "slot": 1, "converge": "ok", "duration_s": 129}` |
+| Running  | `webapp/version.html` v2.2.7, slot-1 (= `current`), `mcapp` up since 18:26:40 CET; v2.2.7-dev.2 stays in slot-2        |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                                      |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                                               |
+| Package  | 3 runtime `.json` files and no `*_tests.py` in the slot; MeshCom 5 logs that it is off                                 |
+
+Measured values: 0 `msg` and 10 `pos` rows in the last 3 min; 26 635 messages, 176 stations, DB 99 MB + 2 MB WAL. `{CET}` beacon 447 s ago, heartbeat 22 s, uptime and coverage 24 h 100 %. `udp_target_kind` `config` 52 s after the start, `identified` was not awaited; no untrusted sources. Disk 12 %, MemAvailable 209 MB, swap 60 MB used, load 2.23 right after the start, 47.2 °C. RSS: `mcapp` 66 MB, `mcapp-ble` 46 MB, `caddy` 29 MB.
+
+Stall records of the last 2 h, both versions and the deploy included: `http` 5 stall + 1 critical (2.5 s), `loop_lag` 7 stall + 3 critical (1.4 s), `client_http` 5 stall + 1 critical. Counts only, the causes were not looked at.
+
+- **Checked in a browser on the live box:** the position and telemetry builders load the settings of DK5EN-98.
+- **Rollback:** only slot-2 (v2.2.7-dev.2) can be activated. Slot-0 has schema 50 and is refused against the schema 51 database.
+- **Not checked:** saving a frame setting to a real node, an App Link connect with a per-node password.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 92. 2026-12-26 08:26 CET — pre-release sweep before production v2.2.8 (v2.2.8-dev.2, 19 min up)
+
+**Verdict: green, zero findings. No soak:** the operator called the production release 19 min after the deploy of dev.2. dev.2 changes only the web app against dev.1, which ran for 16 min; the two backend commits since v2.2.7 have run for 35 min in total.
+
+| Anchor   | Value                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.8-dev.2, slot-2 (= `current`), `mcapp` up since 08:07:32 CET       |
+| Slots    | slot-0 v2.2.8-dev.1, slot-1 v2.2.7                                                            |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active             |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                      |
+| UDP      | `udp_target_kind` `identified`, one known source, no untrusted sources, no suppressed changes |
+
+Measured values: last 1 h 7 `msg`, 121 `pos`, 317 signal rows, 0 unclassified; 24 446 messages, 178 stations, DB 100 MB + 3 MB WAL. `{CET}` beacon 263 s ago, heartbeat 20 s, uptime and coverage 24 h 100 %. Disk 12 %, MemAvailable 185 MB, swap 26 MB used, load 0.17, 41.9 °C. RSS: `mcapp` 102 MB, `mcapp-ble` 47 MB, `caddy` 36 MB.
+
+- **`mcapp` RSS is higher than in §91** (102 MB against 66 MB). §91 was measured 1 min after the start, this one after 19 min with a browser connected, so the two are not comparable. To be compared again after some hours.
+- **Not measured:** stall records.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the last 12 h, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.

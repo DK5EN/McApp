@@ -89,10 +89,19 @@ async def _connect_cases(rig: _Rig, rec: Any) -> None:
     r = await rig.connect(A)
     rec("no password at all: no_password, no login", r["error_code"] == "no_password")
 
-    # A box from before the list: one stored password, link up, no saved node.
+    # A box from before the list: one stored password, and nobody knows whose it is.
     await rig.svc.set_password(PW[A])
+    r = await rig.connect(B)
+    rec(
+        "the password from before the node list is not tried at any node",
+        r["error_code"] == "no_password" and not node.logins and not await rig.nodes(),
+    )
+    # The link is up: it is that node's password, also when a connect is the first call.
     node.status.transport, node.status.peer = "applink", A
     node.status.state = ConnectionState.CONNECTED
+    r = await rig.connect(A)
+    rec("the connected node of an older install can reconnect", r["success"])
+    node.logins.clear()
     got = await rig.nodes()
     rec("the connected node of an older install joins the list", got[A]["active"])
     rec("and keeps its password", got[A]["password_set"])

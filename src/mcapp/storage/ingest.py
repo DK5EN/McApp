@@ -149,6 +149,7 @@ _ENRICH_COLUMNS: tuple[str, ...] = (
     "last_sending",
     "firmware",
     "fw_sub",
+    "echo_id",
 )
 
 # Bounded poll for the one case where the SECOND copy of a duplicate frame
@@ -708,6 +709,7 @@ class IngestMixin(StorageBase):
         last_sending: Any,
         firmware: Any,
         fw_sub: Any,
+        echo_id: str | None,
     ) -> frozenset[str]:
         """Fill NULL-only columns of an already-stored row from a duplicate
         transport copy of the same frame (UDP/BLE carry complementary halves
@@ -752,13 +754,13 @@ class IngestMixin(StorageBase):
             "last_sending": last_sending,
             "firmware": firmware,
             "fw_sub": fw_sub,
+            "echo_id": echo_id,
         }
         if all(val is None for val in incoming.values()):
             return frozenset()
 
         existing_rows = await self._query(
-            "SELECT rssi, snr, hw_id, lora_mod, max_hop, mesh_info, fcs_ok,"
-            " last_hw_id, last_sending, firmware, fw_sub FROM messages WHERE id = ?",
+            f"SELECT {', '.join(_ENRICH_COLUMNS)} FROM messages WHERE id = ?",  # noqa: S608 - identifiers from fixed tuple; values parameterized
             (row_id,),
         )
         if not existing_rows:
@@ -772,34 +774,10 @@ class IngestMixin(StorageBase):
         if not filled:
             return frozenset()
 
+        assignments = ", ".join(f"{col} = COALESCE({col}, ?)" for col in _ENRICH_COLUMNS)
         await self._mutate(
-            "UPDATE messages SET"
-            " rssi = COALESCE(rssi, ?),"
-            " snr = COALESCE(snr, ?),"
-            " hw_id = COALESCE(hw_id, ?),"
-            " lora_mod = COALESCE(lora_mod, ?),"
-            " max_hop = COALESCE(max_hop, ?),"
-            " mesh_info = COALESCE(mesh_info, ?),"
-            " fcs_ok = COALESCE(fcs_ok, ?),"
-            " last_hw_id = COALESCE(last_hw_id, ?),"
-            " last_sending = COALESCE(last_sending, ?),"
-            " firmware = COALESCE(firmware, ?),"
-            " fw_sub = COALESCE(fw_sub, ?)"
-            " WHERE id = ?",
-            (
-                rssi,
-                snr,
-                hw_id,
-                lora_mod,
-                max_hop,
-                mesh_info,
-                fcs_ok,
-                last_hw_id,
-                last_sending,
-                firmware,
-                fw_sub,
-                row_id,
-            ),
+            f"UPDATE messages SET {assignments} WHERE id = ?",  # noqa: S608 - identifiers from fixed tuple; values parameterized
+            (*(incoming[col] for col in _ENRICH_COLUMNS), row_id),
         )
         logger.debug(
             "Duplicate enrichment: msg_id=%s src_type=%s filled columns=%s",
@@ -2506,6 +2484,7 @@ class IngestMixin(StorageBase):
                         last_sending=last_sending,
                         firmware=firmware,
                         fw_sub=fw_sub,
+                        echo_id=echo_id,
                     )
                     # The duplicate's own signal reaches signal_log/
                     # station_positions only when it genuinely fills a gap
@@ -2754,6 +2733,11 @@ class IngestMixin(StorageBase):
             val = row.get(field)
             if val is not None and val != "":
                 data[field] = val
+        # Only when the text lost its `{NNN` (BLE copy stored first, counter
+        # filled from the duplicate); otherwise the text already carries it.
+        echo_id = row.get("echo_id")
+        if echo_id and not ACK_SUFFIX_RE.search(data["msg"] or ""):
+            data["echo_id"] = echo_id
         # ACK tracking flags
         if row.get("acked"):
             data["acked"] = 1
