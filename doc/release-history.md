@@ -1,48 +1,49 @@
 # Release History
 
-## v2.2.7 (2026-12-25)
+## v2.2.8 (2026-12-26)
 
-**Node Admin gets builders for the position frame, telemetry and APRS-IS weather, and every App Link node has its own password.** If you use App Link, type the password of each node once in Node Admin > Devices.
+**The message field is tidy again, a new "!cmd" button opens the list of commands, and long messages sent in numbered parts appear as one.** The button for emergency codes (MECP) is now off by default. If you use it, switch it on once in Settings > General > Emergency codes (MECP).
 
-> Update from the Update page as usual. The database schema goes to 51 by itself, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+> Update from the Update page as usual. The database schema stays at 51, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
 
 ### Highlights
 
-- **Build your frames (Node Admin > Frames).** Needs a node firmware that reports its settings with `--getset`; on older firmware the tab says so and changes nothing.
-  - **Position:** choose the sensor values and their order, with a preview and the size of the frame.
-  - **Telemetry:** up to five channels with label and unit. The formula is under "Advanced".
-  - **APRS-IS weather:** the fields of the report, the server and the account.
-- **Devices tab.** Lists the App Link nodes in your network with board, firmware and state, and connects to them. The connect dialog shows the same cards.
-- **One password per node.** McApp never tries the password of one node on another, and after an interruption it returns only to the last node it used.
-- **Node Admin shows more of what the node has stored.** Display, beeper, system and store node settings now show the value from the node instead of an empty field.
+- **Two lines next to the message field.** The destination is on top, one row of small buttons is below, and the text field is exactly as high. Translate is now a small button that shows the chosen language.
+- **"!cmd" button.** It opens the list of ! commands, such as `!wx` or `!mheard`, and leaves your typed text alone. Typing "!" as the first character still works.
+- **MECP button on request.** Settings explain what the emergency codes are for and have the switch for the button. The switch applies to one browser. Received emergency messages always show as cards, whether the button is on or off.
+- **Long messages in one piece.** When a station sends a text in numbered parts such as "(1/2)" and "(2/2)", they appear as one message.
 
 ### Backend (MCProxy)
 
-- **Saved App Link nodes** are stored with encrypted passwords and are only reachable from your own network.
-- **The new settings packets of the node** are kept and shown again after a page reload.
-- Dependency update: `sse-starlette` 4.0.2.
+- **Message counter of personal messages.** The node removes the counter before it passes a message on over Bluetooth. McApp now takes it from the second copy that arrives over the network; the web app needs it to join the parts.
+- **App Link:** McApp no longer tries the password stored before v2.2.7 at a node that has no password of its own.
+- Dependency update: `regex`.
 
 ### Frontend (webapp)
 
-- **Pins card** (Node Admin > BLE > Power & Hardware): all GPIO numbers and the board LED in one place, with a warning when two functions use the same pin.
-- **Moved:** the APRS-IS settings are in the Frames tab when the node supports it. The old telemetry page is gone.
-- **Power sensor units corrected.** Shunt voltage, current and power are shown in mV, mA and mW.
+- **Command list:** it no longer fills in the input of the previous command. Before, `!wx D` could come back in the next command and be sent by mistake.
+- **Help page:** explains the "!cmd" button and where to switch on the MECP button.
+- Small dependency updates.
 
 ### Known gaps
 
-- **Saving from the Frames tab was only tested with a simulated node.** Reading was checked on a real Heltec V3 (2026-12-25). "Saved on the node" appears only when the node reports the new value.
-- **Connecting with the new per-node passwords was not tested with a real node.**
-- **Free pins are not listed.** The firmware does not report them yet. The node refuses a pin its board does not have.
+- **Not yet checked on a real phone or in Safari.** The new layout was measured in Chromium at phone and desktop width, in light and dark.
+- **Joined long messages were tested with simulated messages only.**
 
 ### Upgrade notes
 
-- **App Link users:** the password stored so far belongs to no particular node, so the Devices tab asks for it once per node.
-- If the new tabs are missing, reload the page or accept the update banner.
+- If the old layout still shows, reload the page or accept the update banner.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.7 (2026-12-25)
+
+- Node Admin builds the position frame, telemetry and APRS-IS weather report (node firmware with `--getset`), and lists the App Link nodes in a Devices tab.
+- Every App Link node has its own password; type each one once in Node Admin > Devices.
+- Schema 51, `SYSTEM_EPOCH` 10, push contract v14.
 
 ### v2.2.6 (2026-12-25)
 

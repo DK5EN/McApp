@@ -5,6 +5,45 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.7 (2026-12-25)
+
+**Node Admin gets builders for the position frame, telemetry and APRS-IS weather, and every App Link node has its own password.** If you use App Link, type the password of each node once in Node Admin > Devices.
+
+> Update from the Update page as usual. The database schema goes to 51 by itself, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+
+### Highlights
+
+- **Build your frames (Node Admin > Frames).** Needs a node firmware that reports its settings with `--getset`; on older firmware the tab says so and changes nothing.
+  - **Position:** choose the sensor values and their order, with a preview and the size of the frame.
+  - **Telemetry:** up to five channels with label and unit. The formula is under "Advanced".
+  - **APRS-IS weather:** the fields of the report, the server and the account.
+- **Devices tab.** Lists the App Link nodes in your network with board, firmware and state, and connects to them. The connect dialog shows the same cards.
+- **One password per node.** McApp never tries the password of one node on another, and after an interruption it returns only to the last node it used.
+- **Node Admin shows more of what the node has stored.** Display, beeper, system and store node settings now show the value from the node instead of an empty field.
+
+### Backend (MCProxy)
+
+- **Saved App Link nodes** are stored with encrypted passwords and are only reachable from your own network.
+- **The new settings packets of the node** are kept and shown again after a page reload.
+- Dependency update: `sse-starlette` 4.0.2.
+
+### Frontend (webapp)
+
+- **Pins card** (Node Admin > BLE > Power & Hardware): all GPIO numbers and the board LED in one place, with a warning when two functions use the same pin.
+- **Moved:** the APRS-IS settings are in the Frames tab when the node supports it. The old telemetry page is gone.
+- **Power sensor units corrected.** Shunt voltage, current and power are shown in mV, mA and mW.
+
+### Known gaps
+
+- **Saving from the Frames tab was only tested with a simulated node.** Reading was checked on a real Heltec V3 (2026-12-25). "Saved on the node" appears only when the node reports the new value.
+- **Connecting with the new per-node passwords was not tested with a real node.**
+- **Free pins are not listed.** The firmware does not report them yet. The node refuses a pin its board does not have.
+
+### Upgrade notes
+
+- **App Link users:** the password stored so far belongs to no particular node, so the Devices tab asks for it once per node.
+- If the new tabs are missing, reload the page or accept the update banner.
+
 ## v2.2.6 (2026-12-25)
 
 **The weather page shows temperature and humidity again for stations that only send their second temperature sensor.** Nobody needs to act.

@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §91, 2026-12-25 18:27 CET, post-release sweep of production v2.2.7 (1 min after the deploy), green, zero findings; W35 and W36 open.
+**Newest run:** §92, 2026-12-26 08:26 CET, pre-release sweep before production v2.2.8 (v2.2.8-dev.2, 19 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4285,5 +4285,26 @@ Stall records of the last 2 h, both versions and the deploy included: `http` 5 s
 - **Not checked:** saving a frame setting to a real node, an App Link connect with a per-node password.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the start, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 92. 2026-12-26 08:26 CET — pre-release sweep before production v2.2.8 (v2.2.8-dev.2, 19 min up)
+
+**Verdict: green, zero findings. No soak:** the operator called the production release 19 min after the deploy of dev.2. dev.2 changes only the web app against dev.1, which ran for 16 min; the two backend commits since v2.2.7 have run for 35 min in total.
+
+| Anchor   | Value                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.8-dev.2, slot-2 (= `current`), `mcapp` up since 08:07:32 CET       |
+| Slots    | slot-0 v2.2.8-dev.1, slot-1 v2.2.7                                                            |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active             |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 11                      |
+| UDP      | `udp_target_kind` `identified`, one known source, no untrusted sources, no suppressed changes |
+
+Measured values: last 1 h 7 `msg`, 121 `pos`, 317 signal rows, 0 unclassified; 24 446 messages, 178 stations, DB 100 MB + 3 MB WAL. `{CET}` beacon 263 s ago, heartbeat 20 s, uptime and coverage 24 h 100 %. Disk 12 %, MemAvailable 185 MB, swap 26 MB used, load 0.17, 41.9 °C. RSS: `mcapp` 102 MB, `mcapp-ble` 47 MB, `caddy` 36 MB.
+
+- **`mcapp` RSS is higher than in §91** (102 MB against 66 MB). §91 was measured 1 min after the start, this one after 19 min with a browser connected, so the two are not comparable. To be compared again after some hours.
+- **Not measured:** stall records.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the last 12 h, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
