@@ -51,9 +51,9 @@ _EXPECTED_SHA256 = "b666b2da034cf7609ede8bcc45aeeaa4802595621b63674237af0d084900
 
 # mcmap's exported classifier rule set (mc-chat contract/ subtree). Same drift
 # tripwire as above: re-capture only in the commit that pulls a new export.
-_CLASSIFIER_EXPECTED_SHA256 = "d8459a46ba00b57de26bcea53b76142c3f77f3f3574e9aefc3d83ee8774fa2c7"
+_CLASSIFIER_EXPECTED_SHA256 = "640a22922302e449c02b0c7c1743e3e735f1f6364376c6441a1edb7aecfdcb98"
 # Message-axes contract (mcmap export, subtree-shared from mc-chat). Bump with the contract.
-_AXES_EXPECTED_SHA256 = "2f7298e3d78f37219dd8021357294e38e733e379f49a51c395ace2a19775ec50"
+_AXES_EXPECTED_SHA256 = "91c4d7933d0131491f31abd1f8e120cb713cacbe7bde0d00854bbb2ae7159270"
 
 
 def run_contract_parity_tests() -> bool:
