@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §93, 2026-12-26 08:57 CET, post-release sweep of production v2.2.8 (3 min up), green, zero findings; W35 and W36 open.
+**Newest run:** §94, 2026-12-30 12:12 CET, pre-release sweep before production v2.2.9 (13 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4331,5 +4331,28 @@ Measured values: last 1 h 18 `msg`, 107 `pos`, 315 signal rows, 0 unclassified; 
 - **`mcapp` RSS is 98 MB 2 min after the start** with two clients, against 66 MB in §91 1 min after the start. Same level as v2.2.8-dev.2 (102 MB, §92). To be compared after some hours.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the update, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 94. 2026-12-30 12:12 CET — pre-release sweep before production v2.2.9 (v2.2.9-dev.1, 13 min up)
+
+**Verdict: green, zero findings. No soak:** the operator called the production release 13 min after the deploy of dev.1. The dependency updates of the release were made after this sweep and have not run on the box: `sse-starlette` 5.0.1, `numpy` 2.6.0, `anyio` 4.17.0, `regex`, `timezonefinder`, `annotated-types` and one webapp package.
+
+dev.1 was cut by the `dev-release` workflow, started by hand with `force`, and installed with a full `mcapp.sh` run (exit 0). The WiFi link stayed up.
+
+| Anchor   | Value                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| Running  | `webapp/version.html` v2.2.9-dev.1, slot-0 (= `current`), `mcapp` up since 11:59:07 CET           |
+| Slots    | slot-1 v2.2.8, slot-2 v2.2.8-dev.2                                                                |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                 |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 12 with `backfill_done:v12` |
+| UDP      | `udp_target_kind` `first_seen`, one known source, no untrusted sources, no suppressed changes     |
+
+Measured values: last 1 h 5 `msg`, 74 `pos`, 204 signal rows, 0 unclassified; 22 738 messages, 181 stations, DB 106 MB + 5 MB WAL. `{CET}` beacon 134 s ago, heartbeat 14 s, uptime and coverage 24 h 100 %. Disk 12 %, MemAvailable 213 MB, swap 50 MB used, load 0.18, 44.0 °C. RSS: `mcapp` 84 MB, `mcapp-ble` 33 MB, `caddy` 20 MB, no client connected.
+
+- **Reclassify after the new contract:** 22 722 rows from 12:00:08 to 12:06:34. The six newest NETZFREQUENZ messages have topic `alert` and origin rule `machine-rule`.
+- **Stall records of the last 2 h**, deploy included: `handler` 7 stall (longest 1.2 s), `loop_lag` 3 stall + 3 critical (longest 1.5 s). The causes were not looked at.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the last 24 h, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 24 h.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
