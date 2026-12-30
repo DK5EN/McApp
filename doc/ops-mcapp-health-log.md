@@ -1,6 +1,6 @@
 # McApp production health log — mcapp.local
 
-**Newest run:** §94, 2026-12-30 12:12 CET, pre-release sweep before production v2.2.9 (13 min up), green, zero findings; W35 and W36 open.
+**Newest run:** §95, 2026-12-30 12:29 CET, post-release sweep of production v2.2.9 (4 min up), green, zero findings; W35 and W36 open.
 
 ## Verifiziert 2026-11-10
 
@@ -4354,5 +4354,28 @@ Measured values: last 1 h 5 `msg`, 74 `pos`, 204 signal rows, 0 unclassified; 22
 - **Stall records of the last 2 h**, deploy included: `handler` 7 stall (longest 1.2 s), `loop_lag` 3 stall + 3 critical (longest 1.5 s). The causes were not looked at.
 
 Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` in the last 24 h, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 24 h.
+
+Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
+
+## 95. 2026-12-30 12:29 CET — post-release sweep of production v2.2.9 (4 min up)
+
+**Verdict: green, zero findings.** Installed from the Update page. CI `tests` passed on `main` and `development`.
+
+| Anchor   | Value                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| Runner   | `Finished: {"status": "success", "version": "v2.2.9", "slot": 2, "converge": "ok", "duration_s": 143}`    |
+| Running  | `webapp/version.html` v2.2.9, slot-2 (= `current`), `mcapp` up since 12:25:52 CET                         |
+| Slots    | slot-0 v2.2.9-dev.1, slot-1 v2.2.8                                                                        |
+| Restarts | `NRestarts` 0 on `mcapp` and `mcapp-ble`; `mcapp mcapp-ble caddy lighttpd` active                         |
+| Versions | schema 51 (DB) = `LATEST_SCHEMA_VERSION`, system epoch 10, classifier 12 on all rows                      |
+| Package  | exactly 3 test and JSON files in the slot; `sse-starlette` 5.0.1, `numpy` 2.6.0, `anyio` 4.17.0 installed |
+| Browser  | after the reload no waiting service worker, no console errors; messages and positions show                |
+
+Measured values: last 1 h 4 `msg`, 78 `pos`, 191 signal rows, 0 unclassified; 22 717 messages, 181 stations, DB 106 MB + 1 MB WAL. `{CET}` beacon 572 s ago at 12:29:41, so the last one is from before the restart; heartbeat 4 s, uptime and coverage 24 h 100 %. BLE connected 9 s after the start of `mcapp`. `udp_target_kind` `first_seen` after the first UDP frame, as after earlier updates, no untrusted sources. Disk 12 %, MemAvailable 191 MB, swap 35 MB used, load 1.70 right after the start, 49.4 °C. RSS: `mcapp` 92 MB, `mcapp-ble` 48 MB, `caddy` 26 MB, one client connected.
+
+- **`sse-starlette` 5 on the box:** 21 position and status frames reached `mcapp` over the BLE stream in the first 4 min.
+- **Stall records around the update:** critical `http` and `client_http` up to 4.3 s, the last at 12:26:23, 31 s after the start. None after 12:27:30.
+
+Absent signals: zero WARNING-or-higher journal lines from `mcapp`, `mcapp-ble` and `caddy` since the update, no failed units, no `mmc`, `brcmfmac`, OOM or undervoltage lines in the kernel log of the last 12 h.
 
 Watch points: W32, W33, W34 and W35 stay open, not re-measured; W36 stays open.
