@@ -5,6 +5,40 @@ as the GitHub release body and rendered on the webapp's Update page, so it keeps
 the newest release only. These are the notes as they were published, unchanged, newest first;
 each production release adds the section it condenses at the top.
 
+## v2.2.8 (2026-12-26)
+
+**The message field is tidy again, a new "!cmd" button opens the list of commands, and long messages sent in numbered parts appear as one.** The button for emergency codes (MECP) is now off by default. If you use it, switch it on once in Settings > General > Emergency codes (MECP).
+
+> Update from the Update page as usual. The database schema stays at 51, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+
+### Highlights
+
+- **Two lines next to the message field.** The destination is on top, one row of small buttons is below, and the text field is exactly as high. Translate is now a small button that shows the chosen language.
+- **"!cmd" button.** It opens the list of ! commands, such as `!wx` or `!mheard`, and leaves your typed text alone. Typing "!" as the first character still works.
+- **MECP button on request.** Settings explain what the emergency codes are for and have the switch for the button. The switch applies to one browser. Received emergency messages always show as cards, whether the button is on or off.
+- **Long messages in one piece.** When a station sends a text in numbered parts such as "(1/2)" and "(2/2)", they appear as one message.
+
+### Backend (MCProxy)
+
+- **Message counter of personal messages.** The node removes the counter before it passes a message on over Bluetooth. McApp now takes it from the second copy that arrives over the network; the web app needs it to join the parts.
+- **App Link:** McApp no longer tries the password stored before v2.2.7 at a node that has no password of its own.
+- Dependency update: `regex`.
+
+### Frontend (webapp)
+
+- **Command list:** it no longer fills in the input of the previous command. Before, `!wx D` could come back in the next command and be sent by mistake.
+- **Help page:** explains the "!cmd" button and where to switch on the MECP button.
+- Small dependency updates.
+
+### Known gaps
+
+- **Not yet checked on a real phone or in Safari.** The new layout was measured in Chromium at phone and desktop width, in light and dark.
+- **Joined long messages were tested with simulated messages only.**
+
+### Upgrade notes
+
+- If the old layout still shows, reload the page or accept the update banner.
+
 ## v2.2.7 (2026-12-25)
 
 **Node Admin gets builders for the position frame, telemetry and APRS-IS weather, and every App Link node has its own password.** If you use App Link, type the password of each node once in Node Admin > Devices.

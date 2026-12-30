@@ -1,43 +1,49 @@
 # Release History
 
-## v2.2.8 (2026-12-26)
+## v2.2.9 (2026-12-30)
 
-**The message field is tidy again, a new "!cmd" button opens the list of commands, and long messages sent in numbered parts appear as one.** The button for emergency codes (MECP) is now off by default. If you use it, switch it on once in Settings > General > Emergency codes (MECP).
+**Alarm messages about the power grid frequency ("NETZFREQUENZ") are now recognised as automatic alerts.** A small maintenance release: nothing to do after the update.
 
-> Update from the Update page as usual. The database schema stays at 51, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 11.
+> Update from the Update page as usual. The database schema stays at 51, `SYSTEM_EPOCH` stays at 10, push contract v14, classifier 12.
 
 ### Highlights
 
-- **Two lines next to the message field.** The destination is on top, one row of small buttons is below, and the text field is exactly as high. Translate is now a small button that shows the chosen language.
-- **"!cmd" button.** It opens the list of ! commands, such as `!wx` or `!mheard`, and leaves your typed text alone. Typing "!" as the first character still works.
-- **MECP button on request.** Settings explain what the emergency codes are for and have the switch for the button. The switch applies to one browser. Received emergency messages always show as cards, whether the button is on or off.
-- **Long messages in one piece.** When a station sends a text in numbered parts such as "(1/2)" and "(2/2)", they appear as one message.
+- **NETZFREQUENZ alarms get the topic "alert".** This covers every level, from VORWARNUNG to ENTWARNUNG.
+  - Before: a VORWARNUNG had no topic, and an ENTWARNUNG counted as written by a person.
+  - Now: all of them count as sent by a machine. If you hide automatic messages, these alarms are hidden too.
+- **Stored messages are sorted again once.** This runs in the background after the update and took about 6 minutes for 22,700 messages on a Raspberry Pi Zero 2 W. McApp works normally meanwhile.
 
 ### Backend (MCProxy)
 
-- **Message counter of personal messages.** The node removes the counter before it passes a message on over Bluetooth. McApp now takes it from the second copy that arrives over the network; the web app needs it to join the parts.
-- **App Link:** McApp no longer tries the password stored before v2.2.7 at a node that has no password of its own.
-- Dependency update: `regex`.
+- **Installer:** a full run of the installer now also upgrades the network-manager package.
+  - The Wi-Fi link can drop for a moment. The installer checks that the connection is back before it goes on.
+  - The Update page does not upgrade system packages, so it is not affected.
+- **Installer:** if you put `wpasupplicant` on hold yourself, it stays on hold. Before, the installer could release it.
+- Dependency updates, among them `sse-starlette` 5, `numpy`, `anyio` and `regex`.
 
 ### Frontend (webapp)
 
-- **Command list:** it no longer fills in the input of the previous command. Before, `!wx D` could come back in the next command and be sent by mistake.
-- **Help page:** explains the "!cmd" button and where to switch on the MECP button.
-- Small dependency updates.
+- Dependency updates only, no visible change.
 
 ### Known gaps
 
-- **Not yet checked on a real phone or in Safari.** The new layout was measured in Chromium at phone and desktop width, in light and dark.
-- **Joined long messages were tested with simulated messages only.**
+- **Short test time.** The pre-release ran for less than an hour on one Raspberry Pi Zero 2 W before this release.
+- **The last dependency updates came after that run.** They passed the automatic tests, but had not run on a Raspberry Pi before this release.
 
 ### Upgrade notes
 
-- If the old layout still shows, reload the page or accept the update banner.
+- If the old version still shows, reload the page or accept the update banner.
 
 ## Earlier releases, in brief
 
 One entry per release. The full notes as published are in
 [`doc/archive/release-history-full.md`](https://github.com/DK5EN/McApp/blob/development/doc/archive/release-history-full.md).
+
+### v2.2.8 (2026-12-26)
+
+- The message field is two lines high with a "!cmd" button for the command list, and long messages sent in numbered parts appear as one.
+- The button for emergency codes (MECP) is off by default; switch it on in Settings > General.
+- Schema 51, `SYSTEM_EPOCH` 10, push contract v14.
 
 ### v2.2.7 (2026-12-25)
 

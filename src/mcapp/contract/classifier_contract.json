@@ -3,7 +3,7 @@
   "taxonomy_version": 8,
   "source": {
     "repo": "mcmap",
-    "commit": "9ff2e66478d24822a5e136c627bfff7dcedff776"
+    "commit": "b1a94328ba3060bae1d346ea613639a8530f336a"
   },
   "topics": [
     {
@@ -139,6 +139,15 @@
       "name": "Alert bot",
       "scope": "msg",
       "pattern": "^(?:(?:Toscana[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+)?ALLERTA[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+(?:METEO|GIALLA|ARANCIONE|ROSSA|REGIONALE)(?:(?<=[A-Za-z0-9_])(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]))|(?:ALARM|WARNUNG|ENTWARNUNG|BEENDET|ALERTE|FIN D'ALERTE)[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+[A-Z]{2}:|[^\\n]*\\|[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*alert\\.swiss[\\t\\n\\x0b\\x0c\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*(?![\\s\\S]))",
+      "flags": "",
+      "tag": "alert",
+      "machine": true
+    },
+    {
+      "priority": 19.1,
+      "name": "NETZFREQUENZ alarm bot",
+      "scope": "msg",
+      "pattern": "^NETZFREQUENZ[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(?:VORWARNUNG|WARNUNG|KRITISCH|EXTREM[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+KRITISCH|ENTWARNUNG)(?::[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\p{Nd}{2}[.,]\\p{Nd}{1,3}[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*Hz(?:[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\(wieder normal\\))?|[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\|[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\p{Nd}{2}[.,]\\p{Nd}{1,3}[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*Hz[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\|[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\p{Nd}{4}-\\p{Nd}{2}-\\p{Nd}{2}[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+\\p{Nd}{2}:\\p{Nd}{2}:\\p{Nd}{2}(?:[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+[A-Z]{2,5})?)[\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
       "flags": "",
       "tag": "alert",
       "machine": true
@@ -5865,6 +5874,21 @@
       "machine_rules": []
     },
     {
+      "text": "NETZFREQUENZ WARNUNG: 49.890 Hz",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
       "text": "Hier in Musterort kam eben die Entwarnung",
       "from": "XX1ABC-1",
       "to": "ALL",
@@ -6965,6 +6989,152 @@
         "test"
       ],
       "machine_rules": []
+    },
+    {
+      "text": "NETZFREQUENZ VORWARNUNG: 49.943 Hz",
+      "from": "OE3BCB-5",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ KRITISCH: 49.790 Hz",
+      "from": "OE3BCB-5",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ ENTWARNUNG: 49.979 Hz (wieder normal)",
+      "from": "OE3BCB-5",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot",
+        "Alert all-clear word"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ VORWARNUNG | 49.940 Hz | 2026-12-27 09:35:34 MEZ",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ WARNUNG | 49.850 Hz | 2026-12-27 09:35:01 MEZ",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ KRITISCH | 49.600 Hz | 2026-12-27 09:34:19 MEZ",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ EXTREM KRITISCH | 49.450 Hz | 2026-12-27 09:33:37 MEZ",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ ENTWARNUNG | 50.000 Hz | 2026-12-27 09:35:58 MEZ",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot",
+        "Alert all-clear word"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "NETZFREQUENZ WARNUNG | 49.850 Hz | 2027-07-01 09:35:01",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "directed": false,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ]
+    },
+    {
+      "text": "🚨 NETZFREQUENZ WARNUNG | 49.897 Hz | 2026-12-26 22:00:24 MEZ 🚨",
+      "from": "OE3BCB-10",
+      "to": "ALL",
+      "rules": [],
+      "directed": false,
+      "topics": [],
+      "machine_rules": []
     }
   ],
   "origin_vectors": [
@@ -7035,6 +7205,65 @@
       "format_signals": [
         "unit-values",
         "mostly-prose"
+      ],
+      "carries_values": true,
+      "origin": "machine",
+      "rule": "machine-rule"
+    },
+    {
+      "text": "NETZFREQUENZ EXTREM KRITISCH: 49.450 Hz",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "timing": null,
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "format_dominant": "PROSE",
+      "format_signals": [
+        "mostly-prose"
+      ],
+      "carries_values": true,
+      "origin": "machine",
+      "rule": "machine-rule"
+    },
+    {
+      "text": "NETZFREQUENZ ENTWARNUNG: 49.979 Hz (wieder normal)",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "timing": "jittered",
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "format_dominant": "PROSE",
+      "format_signals": [
+        "mostly-prose"
+      ],
+      "carries_values": true,
+      "origin": "machine",
+      "rule": "machine-rule"
+    },
+    {
+      "text": "NETZFREQUENZ WARNUNG | 49.850 Hz | 2026-12-27 09:35:01 MEZ",
+      "from": "XX1ABC-1",
+      "to": "ALL",
+      "timing": "jittered",
+      "topics": [
+        "alert"
+      ],
+      "machine_rules": [
+        "NETZFREQUENZ alarm bot"
+      ],
+      "format_dominant": "MEASUREMENT",
+      "format_signals": [
+        "pipe-fields",
+        "clock",
+        "mostly-data"
       ],
       "carries_values": true,
       "origin": "machine",

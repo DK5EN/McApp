@@ -86,13 +86,13 @@ _BOOTSTRAP_DIR = _REPO / "bootstrap"
 _MCAPP_SH = _BOOTSTRAP_DIR / "mcapp.sh"
 _LIB_DIR = _BOOTSTRAP_DIR / "lib"
 
-# The files source_libs() sources, in the order it sources them --
-# reused verbatim by _make_real_bootstrap_tarball() (case 9) so the packaged
-# fixture tree is the real, current lib set rather than a hand-rolled stand-in.
+# The files source_libs() sources, in order (network_guard.sh comes in through packages.sh).
+# _make_real_bootstrap_tarball() (case 9) packages these real files, not stand-ins.
 _REAL_LIB_FILES = (
     "detect.sh",
     "config.sh",
     "system.sh",
+    "network_guard.sh",
     "packages.sh",
     "deploy.sh",
     "health.sh",

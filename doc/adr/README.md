@@ -46,7 +46,7 @@ clarifications go in an `Amendment (date)` section at the end.
 | [ADR-0011](ADR-0011-node-admin-rm1.md)                    | Node Admin: RM1 remote administration                        | Accepted                      | 2026-10-05 |
 | [ADR-0012](ADR-0012-blocklist-retroactive.md)             | Blocklist applies to stored history                          | Accepted                      | 2026-08-30 |
 | [ADR-0013](ADR-0013-web-push-without-pywebpush.md)        | Web Push without pywebpush                                   | Accepted                      | 2026-09-28 |
-| [ADR-0014](ADR-0014-network-safety-wpasupplicant-pin.md)  | Network safety: wpasupplicant pin, held network packages     | Accepted                      | 2026-09-18 |
+| [ADR-0014](ADR-0014-network-safety-wpasupplicant-pin.md)  | Network safety: wpasupplicant pin and hold                   | Accepted                      | 2026-09-18 |
 | [ADR-0015](ADR-0015-gateway-uptime-ledger.md)             | Gateway uptime as a ledger of gap and dark runs              | Accepted (amended 2026-11-06) | 2026-08-21 |
 | [ADR-0016](ADR-0016-homegrown-test-runner.md)             | Homegrown test runner instead of pytest                      | Accepted (see review-log Q3)  | 2026-07-12 |
 | [ADR-0017](ADR-0017-system-epoch-converge.md)             | System epoch: converge only what changed                     | Accepted                      | 2026-08-08 |

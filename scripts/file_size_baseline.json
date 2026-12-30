@@ -4,7 +4,7 @@
   "ble_service/src/main.py": 1661,
   "bootstrap/lib/deploy.sh": 1039,
   "bootstrap/lib/health.sh": 635,
-  "bootstrap/lib/packages.sh": 1067,
+  "bootstrap/lib/packages.sh": 930,
   "bootstrap/lib/system.sh": 1805,
   "bootstrap/mcapp.sh": 970,
   "bootstrap/ssl-tunnel-setup.sh": 749,

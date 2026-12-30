@@ -93,9 +93,10 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: webapp/package-lock.json
-      # Keep in sync with "packageManager" in webapp/package.json.
+      # The npm version comes from "packageManager" in webapp/package.json.
       - if: steps.check.outputs.release == 'true'
-        run: npm install -g npm@12.2.2
+        run: npm install -g "$(node -p "require('./package.json').packageManager")"
+        working-directory: webapp
       - if: steps.check.outputs.release == 'true'
         run: npm ci
         working-directory: webapp

@@ -1,11 +1,11 @@
-# ADR-0014: Network safety: wpasupplicant pin, held network packages
+# ADR-0014: Network safety: wpasupplicant pin and hold
 
 | Field | Value |
 |---|---|
 | Status | Accepted. Pin in force until the removal criteria in the plan hold. |
-| Date | 2026-09-18 (system epoch 5) |
+| Date | 2026-09-18 (system epoch 5); amended 2026-12-26: network-manager no longer held |
 | Deciders | Martin Werner |
-| Affects | `bootstrap/lib/packages.sh` (`hold_network_packages`, `configure_wpasupplicant_pin`, `run_apt_detached`), `bootstrap/lib/system.sh` (`verify_link_state`, `configure_journald`) |
+| Affects | `bootstrap/lib/network_guard.sh` (`hold_network_packages`, `run_apt_detached`, `verify_link_state`), `bootstrap/lib/packages.sh` (`install_apt_deps`), `bootstrap/lib/system.sh` (`configure_wpasupplicant_pin`, `configure_journald`) |
 | Supersedes | the unrestricted in-session `apt-get upgrade` |
 | Superseded by | - |
 
@@ -19,14 +19,18 @@ WPA2/WPA3 transition-mode access point, so mcapp.local dropped off the network
 
 ## Decision
 
-1. **wpasupplicant and network-manager are never upgraded inline.** `hold_network_packages` puts them on
+1. **wpasupplicant is never upgraded inline.** `hold_network_packages` puts it on
    `apt-mark hold` for the apt phase. `report_deferred_network_upgrades` prints what was kept back.
    An operator's existing hold is never released.
+   **network-manager is not held** (operator, 2026-12-26). It was not the cause of the outage, and the
+   hold kept fixes away, for example `1.52.1-1+rpt5` against empty netplan files after a power loss.
+   Its postinst restarts the link for a few seconds; points 3 and 4 cover that.
 2. **wpasupplicant is pinned to Debian `2:2.10-24` on trixie**, priority 1001
    (`/etc/apt/preferences.d/mcapp-wpasupplicant`). The rest of the system still upgrades.
 3. **apt runs under `systemd-run --wait --collect`**, so a dropped SSH session cannot interrupt dpkg.
    The exit status is captured with `|| rc=$?`.
-4. **The default route must be back after the apt phase** (`verify_link_state`, 45 s), or the run stops.
+4. **The default route must be back after the upgrade and again after the install** (`verify_link_state`,
+   45 s), or the run stops.
 5. **A changed `key_mgmt` is warned about**, naming the 2026-09-18 cause.
 6. **The journal is persistent** (16 MB, bind-mounted from `/var/lib/mcapp/journal`), so the next outage
    leaves evidence. Boards with an armbian or orangepi ramlog service are excluded (epoch 6).
